@@ -36,7 +36,7 @@ echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) views: $VIEWS"
 
 GEN=(); command -v ninja >/dev/null 2>&1 && GEN=(-G Ninja)
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then
-  cmake -S "$SRC" -B "$BUILD" "${GEN[@]}" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
+  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
     -DAIVERSE_BUILD_TESTS=ON || exit 1
 fi
 cmake --build "$BUILD" --config Release --target aiverse_renderbench aiverse_rt_scene_contract_tests || exit 1
