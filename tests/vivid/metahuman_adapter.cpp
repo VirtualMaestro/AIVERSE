@@ -2,6 +2,7 @@
 // AIVERSE_METAHUMAN_SAMPLES lists glTF/GLB paths (';'-separated) — the
 // verification run on KINGSTON uses the local Ada / Bruce exports (not vendored).
 #include "engine/character/vivid/MetaHumanAdapter.h"
+#include "engine/data/Json.h"
 #include "engine/character/vivid/Face.h"
 #include "engine/character/vivid/HumanAppearance.h"
 #include "engine/character/vivid/HumanFaceShape.h"
@@ -48,6 +49,59 @@ int main(){
         vivid::applyMetaHumanRig(rig,s,pose);
         const float angle=2.f*std::acos(std::clamp(std::fabs(pose[6].r.w),0.f,1.f));
         check(std::fabs(angle-.5f)<1e-3f,"half joint must take half the base rotation");
+    }
+    {   // Companion material spec: roles and the uniform-cloth fallback; hidden eye shell.
+        render::Model c=m;c.materials[6].baseTex=3;
+        vivid::HumanAppearance look;
+        const auto spec=Json::parse(R"({"materials":[
+            {"material_name":"f_med_nrw_top_shirt_nrm_cinematic_lambert1","kind":"cloth","params":{"diffuse_color_1":[0.2,0.3,0.4,1],"roughness":0.7}},
+            {"material_name":"ada_facemesh_eyelashes_shader_shader","kind":"face","face_slot":"eyelashes","params":{}},
+            {"material_name":"ada_facemesh_eyeLeft_shader_shader","kind":"face","params":{"eye_pole_uv":[0.5,0.5]}},
+            {"material_name":"nope","kind":"skin"}]})");
+        check(vivid::applyMetaHumanMaterialSpec(c,spec,look)==3,"spec materials not matched");
+        check(look.materials.at("f_med_nrw_top_shirt_nrm_cinematic_lambert1")=="cloth"&&
+              look.materials.at("ada_facemesh_eyelashes_shader_shader")=="lashes"&&
+              look.materials.at("ada_facemesh_eyeLeft_shader_shader")=="eyes","spec roles");
+        check(c.materials[6].baseTex==-1&&std::fabs(c.materials[6].baseColor.y-0.3f)<1e-6f&&std::fabs(c.materials[6].roughness-0.7f)<1e-6f,
+              "cloth region mask not replaced by the authored colour");
+        check(vivid::hideMetaHumanMaterials(c,r)==1&&c.materials[2].baseColor.w==0&&!c.materials[2].castShadow,"eye shell not hidden");
+        check(vivid::applyMetaHumanMaterialSpec(c,Json::parse("[]"),look)==0,"malformed spec accepted");
+    }
+    {   // Unskinned groom cards attach to the head joint keeping their bind; blended cards become masked.
+        render::Model g;
+        auto add=[&](const char* name,int parent,render::float3 t){render::Node n;n.name=name;n.parent=parent;n.t=t;g.nodes.push_back(n);};
+        add("root",-1,{0,0,0});add("head",0,{0,1.6f,0});add("Hair_S_Casual_CardsMesh_Group0_LOD0",-1,{0.1f,1.7f,0});
+        add("Body",-1,{0,0,0});
+        render::MeshDef hm;hm.name="Hair_S_Casual_CardsMesh_Group0_LOD0";g.meshes.push_back(hm);g.nodes[2].mesh=0;
+        render::MeshDef bm;bm.name="Body";g.meshes.push_back(bm);g.nodes[3].mesh=1;
+        render::Material hair;hair.name="Hair_S_Casual_CardsMesh_Group0_LOD0_CardMat";hair.alpha=render::AlphaMode::Blend;g.materials.push_back(hair);
+        g.finalize();
+        check(vivid::bindMetaHumanGrooms(g)==1&&g.nodes[2].parent==1&&g.nodes[3].parent==-1,"hair card not attached to the head");
+        check(std::fabs(g.bindWorld[2].at(0,3)-0.1f)<1e-5f&&std::fabs(g.bindWorld[2].at(1,3)-1.7f)<1e-5f,"card bind moved");
+        check(vivid::bindMetaHumanGrooms(g)==0,"attached twice");
+        check(vivid::maskMetaHumanCards(g)==1&&g.materials[0].alpha==render::AlphaMode::Mask,"card not alpha-tested");
+    }
+    {   // Body skin under a garment is culled; exposed skin and the garment stay.
+        render::Model c;
+        render::Node root;root.name="root";c.nodes.push_back(root);
+        auto quad=[&](const char* name,const char* material,float z,float x0) {
+            render::MeshDef mesh;mesh.name=name;render::Primitive p;
+            p.firstVertex=uint32_t(c.vertices.size());p.firstIndex=uint32_t(c.indices.size());
+            for(int k=0;k<4;++k){render::ModelVertex v;v.pos={x0+float(k&1)*0.02f,float(k>>1)*0.02f,z};v.nrm={0,0,1};c.vertices.push_back(v);}
+            for(uint32_t i:{0u,1u,2u,1u,3u,2u})c.indices.push_back(p.firstVertex+i);
+            p.vertexCount=4;p.indexCount=6;p.material=int(c.materials.size());
+            render::Material mat;mat.name=material;c.materials.push_back(mat);
+            mesh.primitives.push_back(p);c.meshes.push_back(mesh);
+            render::Node n;n.name=name;n.parent=0;n.mesh=int(c.meshes.size())-1;n.skin=0;c.nodes.push_back(n);
+        };
+        c.skins.resize(1);c.skins[0].joints={0};
+        quad("f_body","f_med_nrw_body_MI_BodySynthesized",0.0f,0.0f);      // under the shirt
+        quad("f_body_hand","f_med_nrw_body_MI_BodySynthesized",0.0f,0.5f); // exposed (no garment near)
+        quad("shirt","f_med_nrw_top_shirt_nrm_cinematic_lambert1",0.01f,0.0f);
+        c.finalize();
+        check(vivid::cullMetaHumanBodyUnderClothing(c)==2,"covered body triangles not culled");
+        check(c.meshes[0].primitives[0].indexCount==3&&c.meshes[1].primitives[0].indexCount==6&&c.meshes[2].primitives[0].indexCount==6,
+              "culling touched exposed skin or the garment");
     }
     render::Model plain;render::Node hips{};hips.name="Hips";plain.nodes.push_back(hips);render::MeshDef x;x.name="Body";plain.meshes.push_back(x);
     check(!vivid::adaptMetaHuman(plain).detected,"non-MetaHuman detected");

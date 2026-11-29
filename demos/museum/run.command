@@ -1,0 +1,221 @@
+#!/bin/bash
+# AIVERSE museum: build renderbench (+ walking) and the TerraWeave exporter on KINGSTON, export the
+# atrium tree and grass, render every camera with Metal, then open the museum to walk around.
+#   ./run.command          build if needed, stills, then walk
+#   ./run.command walk     only walk        ./run.command stills   only stills
+#   ./run.command tour     camera tour      ./run.command video   tour rendered to an mp4
+#        (a .mode file next to this script overrides the default)
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="$(cd "$HERE/../.." && pwd)"
+SCENE="$HERE/scene"
+MODE="${1:-all}"
+[ $# -eq 0 ] && [ -f "$HERE/.mode" ] && MODE="$(cat "$HERE/.mode")"
+
+K=""
+for v in "/Volumes/KINGSTON" "/Volumes/KINGSTON 1"; do
+  if [ -d "$v" ] && [ -w "$v" ]; then K="$v"; break; fi
+done
+if [ -z "$K" ]; then echo "KINGSTON is not mounted or not writable - stopping (no internal-disk fallback)."; read -r -p "Enter to close"; exit 1; fi
+OUT="$K/AIVERSE-builds/material-showcase"
+BUILD="$OUT/renderbench-release"
+CAP="$OUT/museum-captures"
+mkdir -p "$OUT" "$CAP" "$OUT/tmp"
+export TMPDIR="$OUT/tmp"
+# Python for the generators: the system python3 when it has numpy and Pillow, else a venv on KINGSTON.
+PY=python3
+if ! python3 -c "import numpy, PIL" >/dev/null 2>&1; then
+  VENV="$OUT/pyenv"
+  [ -x "$VENV/bin/python3" ] || python3 -m venv "$VENV" || { echo "python3 -m venv failed"; exit 1; }
+  "$VENV/bin/python3" -c "import numpy, PIL" >/dev/null 2>&1 || "$VENV/bin/python3" -m pip install -q numpy Pillow \
+    || { echo "could not install numpy and Pillow into $VENV"; exit 1; }
+  PY="$VENV/bin/python3"
+fi
+exec > >(tee -a "$OUT/museum-run.log" "$HERE/run.log") 2>&1
+if [ "$(git -C "$SRC" config --get core.sparseCheckout)" = true ]; then git -C "$SRC" sparse-checkout disable || exit 1; fi
+echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
+
+# Local MetaHuman exports for hall 6 (VIVID gallery; gitignored, never committed): Draco is decoded into
+# the KINGSTON build folder; the generator reads $AIVERSE_MUSEUM_METAHUMANS/index.json. Without them (or
+# without node) the gallery uses VIVID's procedural humans and says so.
+MH_IN="$HERE/assets-incoming/metahumans"; MH_OUT="$OUT/metahumans"
+if [ -d "$MH_IN" ]; then
+  "$PY" "$SRC/tools/renderbench/museum_metahumans.py" "$MH_IN" "$MH_OUT" --install-tooling \
+    || echo "MetaHumans not prepared: the VIVID gallery uses procedural humans"
+fi
+export AIVERSE_MUSEUM_METAHUMANS="$MH_OUT"
+
+# Regenerate when the generator (or a room content module) is newer than the scene, or when the scene
+# predates content streaming (no "streaming" block); scene/terra and scene/strata/cooked are kept.
+NEWER=""
+[ -f "$SCENE/scene.json" ] && NEWER="$(find "$SRC/tools/renderbench" \( -name 'museum_*.py' -o -path '*museum_rooms/*.py' -o -name material_showcase.py \) -newer "$SCENE/scene.json" | head -1)"
+[ -f "$SCENE/scene.json" ] && ! grep -q '"streaming"' "$SCENE/scene.json" && NEWER="${NEWER:-no streaming block}"
+[ -f "$SCENE/scene.json" ] && [ -f "$MH_OUT/index.json" ] && [ "$MH_OUT/index.json" -nt "$SCENE/scene.json" ] && NEWER="${NEWER:-MetaHuman packages}"
+if [ ! -f "$SCENE/scene.json" ] || [ -n "$NEWER" ]; then
+  echo "--- generating the museum ${NEWER:+(changed: $NEWER)}"
+  "$PY" "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
+elif [ "$SRC/tools/renderbench/museum_showcase.py" -nt "$SCENE/scene.json" ]; then
+  # A changed generator (materials, lights, shadow settings) must reach the scene; the STRATA cook
+  # (content-checked) and the TerraWeave export are kept.
+  echo "--- regenerating the museum (generator is newer than scene.json)"
+  "$PY" "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
+fi
+
+echo "--- building aiverse_renderbench and aiverse_terraweave_vegetation"
+GEN=(); command -v ninja >/dev/null && GEN=(-G Ninja)
+# AIVERSE_ENABLE_PHYSICS: Box3D character controller for --walk (optional engine module, off by default).
+# AIVERSE_BUILD_AUTOLOD: the meshoptimizer worker aiverse_lod_simplify for the LOD gallery (hall 5).
+if [ ! -f "$BUILD/CMakeCache.txt" ] || ! grep -q '^AIVERSE_ENABLE_PHYSICS:BOOL=ON' "$BUILD/CMakeCache.txt" \
+   || ! grep -q '^AIVERSE_BUILD_AUTOLOD:BOOL=ON' "$BUILD/CMakeCache.txt"; then
+  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_AUTOLOD=ON || { echo "CONFIGURE FAILED"; exit 1; }
+fi
+cmake --build "$BUILD" --target aiverse_renderbench aiverse_terraweave_vegetation aiverse_lod_simplify -j "$(sysctl -n hw.ncpu)" || { echo "BUILD FAILED"; exit 1; }
+BIN="$(find "$BUILD" -name aiverse_renderbench -type f -perm -111 | head -1)"
+VEG="$(find "$BUILD" -name aiverse_terraweave_vegetation -type f -perm -111 | head -1)"
+echo "binaries: $BIN $VEG"
+# LOD gallery: offline autoLOD chains with the engine tool (tools/models/autolod.py); without them the
+# renderer's runtime autoLOD builds the chains at load.
+LODW="$(find "$BUILD" -name aiverse_lod_simplify -type f -perm -111 | head -1)"
+if [ -n "$LODW" ]; then
+  "$PY" "$SRC/tools/renderbench/museum_rooms/lod_gallery.py" autolod "$SCENE" --worker "$LODW" || echo "autoLOD step failed: runtime autoLOD is used"
+fi
+
+if [ ! -d "$SCENE/terra" ]; then
+  echo "--- TerraWeave: exporting the atrium tree and grass"
+  MAT="$("$PY" "$SRC/tools/pkg/aiverse_pkg.py" fetch vegetation-pbr 2>>"$OUT/museum-run.log" | tail -1)"
+  echo "vegetation-pbr: $MAT"
+  EXPORT="$OUT/terra-export-$(date +%Y%m%d-%H%M%S)"
+  ARGS=(--out "$EXPORT" --catalog botanical --variants 1 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100 --ground "$SCENE/terra-ground.json")
+  [ -d "$MAT/textures" ] && ARGS+=(--materials "$MAT/textures")
+  "$VEG" "${ARGS[@]}" && cp -R "$EXPORT" "$SCENE/terra" || echo "TerraWeave export failed: the museum opens without the tree"
+fi
+"$PY" - "$SCENE" "$SRC" <<'PY'
+# Put the exported tree and grass into scene.json (largest oak-like broadleaf; all grass patches).
+import json, os, sys
+scene = sys.argv[1]; path = os.path.join(scene, "scene.json"); s = json.load(open(path))
+root = os.path.join(scene, "terra")
+models = [m for m in s["models"] if not m.get("id", "").startswith("terra")]
+if os.path.isdir(root):
+    files = sorted(f for f in os.listdir(root) if f.endswith((".gltf", ".glb")))
+    cat = {}
+    if os.path.exists(os.path.join(root, "catalog.json")):
+        cat = json.load(open(os.path.join(root, "catalog.json")))
+        print("terra catalog keys:", list(cat)[:12])
+    grass = [f for f in files if "grass" in f.lower()]
+    trees = [f for f in files if f not in grass]
+    pick = None
+    if True:
+        for entry in (cat.get("prototypes") or cat.get("trees") or []):
+            if isinstance(entry, dict) and str(entry.get("species", entry.get("kind", ""))).lower() in ("oak", "maple", "willow"):
+                pick = entry.get("file") or entry.get("model") or entry.get("path"); break
+    pick = pick or (trees[0] if trees else None)
+    print("terra files:", files[:40]); print("tree:", pick, "grass:", grass)
+    if pick:   # the mature oak is ~25 m wide: scale it to fit inside the ramp (radius 8 m)
+        models.append({"id": "terra-tree", "path": "terra/" + pick, "translation": [0, 0.3, 0], "scale": 0.58, "bake": False})
+        # Walk mode: the same oak grows, ages and dies from the bottom bar (apps/renderbench/WalkTree.h);
+        # its trunk and low limbs collide. Seed and species come from the exporter catalog.
+        entry = next((e for e in (cat.get("trees") or []) if isinstance(e, dict) and e.get("file") == pick), {})
+        s.setdefault("walk", {})["tree"] = {"asset": "terra/" + pick, "preset": str(entry.get("kind", "oak")),
+            "seed": str(entry.get("seed", "2718")), "scale": 0.58, "translation": [0, 0.3, 0],
+            "matureTicks": 100, "lifespanTicks": 400, "maxAgeTicks": 500, "ageTicks": 100, "steps": 28,
+            "ticksPerSecond": 25, "collider": {"minRadiusCm": 4, "maxLowestPointCm": 1200}}
+    offsets = {e["file"]: [e.get("xCm", 0) / 100, 0, e.get("zCm", 0) / 100] for e in cat.get("grass", []) if isinstance(e, dict)}
+    for g in grass:
+        models.append({"id": "terra-grass-" + g, "path": "terra/" + g, "translation": offsets.get(g, [0, 0, 0]), "bake": False})
+s["models"] = models
+# --walk bottom bar: morning/day/evening/night presets (keys 1-4), kept in demos/museum/time-of-day.json.
+s.setdefault("walk", {}).setdefault("timeOfDay", "../time-of-day.json")
+font = os.path.join(sys.argv[2], "engine", "assets", "fonts", "ui.ttf")   # Latin + Cyrillic for the walk bar
+if os.path.exists(font): s.setdefault("walk", {})["font"] = font
+json.dump(s, open(path, "w"), indent=1)
+PY
+
+run_cam() { AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/scene.json" --profile full "$@"; }
+# Eye adaptation (postfx autoExposure) meters only with this flag; stills keep the fixed exposure.
+# Temporal resolve without the legacy scene jitter: measured 3-5x less frame-to-frame flicker on Metal.
+run_live() { AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1} AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam "$@"; }
+# STRATA builds its cluster hierarchy on first load (minutes for ~1.4 M triangles): cook it once
+# into scene/strata/cooked (strata.json "cooked"), later loads read it in well under a second.
+if [ -f "$SCENE/strata.json" ] && [ ! -d "$SCENE/strata/cooked" ]; then
+  echo "--- STRATA: cooking the cluster hierarchy once (a few minutes)"
+  mkdir -p "$SCENE/strata/cooked.tmp"
+  AIVERSE_STRATA_COOK_OUT="$SCENE/strata/cooked.tmp" run_cam --camera 0 --warmup 2 --samples 1 --output "$CAP/cook.json"
+  echo "exit $? cook"; mv "$SCENE/strata/cooked.tmp" "$SCENE/strata/cooked"; ls -la "$SCENE/strata/cooked"
+  touch "$SCENE/strata/cooked/.lod-gallery"
+elif [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]; then
+  # Older cook without the LOD gallery statue: cooked sources load, the missing one is built and added.
+  echo "--- STRATA: adding the LOD gallery statue to the cook"
+  AIVERSE_STRATA_COOK_OUT="$SCENE/strata/cooked" run_cam --camera 0 --warmup 2 --samples 1 --output "$CAP/cook-lod.json"
+  echo "exit $? cook-lod"; touch "$SCENE/strata/cooked/.lod-gallery"
+fi
+if [ "$MODE" = all ] || [ "$MODE" = stills ] || [ "$MODE" = verify ]; then
+  n=$("$PY" -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
+  for ((i=0;i<n;i++)); do
+    echo "--- camera $i"
+    run_cam --camera "$i" --warmup 300 --samples 30 --output "$CAP/camera-$i.json" --capture "$CAP/camera-$i.ppm"
+    echo "exit $? camera $i"
+    mkdir -p "$HERE/captures"; sips -s format png "$CAP/camera-$i.ppm" --out "$HERE/captures/camera-$i.png" >/dev/null 2>&1; cp "$CAP/camera-$i.json" "$HERE/captures/" 2>/dev/null
+  done
+  mkdir -p "$HERE/captures"
+  for f in "$CAP"/camera-*.ppm; do sips -s format png "$f" --out "$HERE/captures/$(basename "${f%.ppm}").png" >/dev/null 2>&1; done
+  cp "$CAP"/camera-*.json "$HERE/captures/" 2>/dev/null
+  echo "STILLS DONE"
+fi
+if [ "$MODE" = diag ] || [ "$MODE" = verify ]; then
+  # Shimmer diagnosis: 16 consecutive frames of a frozen camera per variant (one effect off each).
+  D="$HERE/diag"; mkdir -p "$D"
+  "$PY" - "$SCENE" "$D" <<'PY'
+import json, os, sys, copy
+scene, out = sys.argv[1], sys.argv[2]; base = json.load(open(os.path.join(scene, "scene.json")))
+base["width"], base["height"] = 960, 540
+def drop(s, kind): s["postfx"]["effects"] = [e for e in s["postfx"]["effects"] if e["type"] != kind]
+variants = {"base": lambda s: None, "noTaa": lambda s: drop(s, "temporalResolve"), "noSsr": lambda s: drop(s, "screenSpaceReflections"),
+            "noAo": lambda s: drop(s, "ambientOcclusion"), "noVol": lambda s: s["volumetricLight"].update(enabled=False),
+            "noLuma": lambda s: s.pop("luma"), "noGi": lambda s: s.pop("dynamicGI")}
+for name, f in variants.items():
+    s = copy.deepcopy(base); f(s); json.dump(s, open(os.path.join(scene, f"diag-{name}.json"), "w"), indent=1)
+PY
+  NCAM=$("$PY" -c "import json,sys;print(len(json.load(open(sys.argv[1]))['cameras']))" "$SCENE/scene.json")
+  CAMS="${DIAG_CAMS:-0 5}"; [ "$MODE" = verify ] && CAMS="$(seq 0 $((NCAM-1)) | tr '\n' ' ')"
+  for cam in $CAMS; do for v in ${DIAG_VARIANTS:-base}; do
+    rm -rf "$D/$v-$cam"; mkdir -p "$D/$v-$cam"
+    AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-$v.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 \
+      --sequence "$D/$v-$cam" --output "$D/$v-$cam.json" >/dev/null 2>&1
+    echo "diag $v cam $cam exit $? $("$PY" "$SRC/tools/renderbench/temporal_noise.py" "$D/$v-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
+  done; done
+  for cam in $CAMS; do   # slow pan: flicker/strobing while the camera moves
+    rm -rf "$D/move-$cam"; mkdir -p "$D/move-$cam"
+    AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-base.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 --motion-yaw 0.0004 \
+      --sequence "$D/move-$cam" --output "$D/move-$cam.json" >/dev/null 2>&1
+    echo "diag move cam $cam exit $? $("$PY" "$SRC/tools/renderbench/temporal_noise.py" "$D/move-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
+  done
+fi
+if [ "$MODE" = walktest ] || [ "$MODE" = verify ]; then   # autopilot: up the ramp into hall 2, report and capture
+  AIVERSE_WALK_AUTOPILOT=1 run_cam --walk --warmup 30 --samples 30 --output "$CAP/walktest.json" --capture "$CAP/walktest.ppm"
+  echo "exit $? walktest"; mkdir -p "$HERE/captures"; cp "$CAP/walktest.json" "$HERE/captures/"
+  sips -s format png "$CAP/walktest.ppm" --out "$HERE/captures/walktest.png" >/dev/null 2>&1
+fi
+if [ "$MODE" = video ] || [ "$MODE" = verify ]; then   # offline camera tour: fixed 1/30 s steps, every frame read back, then H.264
+  V="$OUT/video"; rm -rf "$V/frames"; mkdir -p "$V/frames"
+  echo "--- video: rendering the camera tour frame by frame into $V/frames"
+  AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1} AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam --tour "$SCENE/tour.json" --warmup 120 --samples 30 --video "$V/frames" --video-fps 30 --output "$CAP/video.json"
+  echo "exit $? video ($(ls "$V/frames" | wc -l | tr -d ' ') frames)"
+  FF="$(command -v ffmpeg || ls /opt/homebrew/bin/ffmpeg /usr/local/bin/ffmpeg 2>/dev/null | head -1)"
+  if [ -n "$FF" ]; then
+    "$FF" -y -loglevel error -framerate 30 -i "$V/frames/frame_%06d.ppm" -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -movflags +faststart "$V/museum-tour.tmp.mp4" \
+      && mv "$V/museum-tour.tmp.mp4" "$V/museum-tour.mp4" && mkdir -p "$HERE/captures" && cp "$V/museum-tour.mp4" "$HERE/captures/" && rm -rf "$V/frames" \
+      && echo "VIDEO DONE: $HERE/captures/museum-tour.mp4"
+  else
+    echo "VIDEO FRAMES READY (no ffmpeg on this Mac): $V/frames"
+  fi
+fi
+if [ "$MODE" = tour ]; then
+  run_live --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$CAP/tour.json"; echo "exit $? tour"
+fi
+if [ "$MODE" = all ] || [ "$MODE" = walk ]; then
+  echo "--- walk: click the window to capture the mouse; Esc releases it, Esc again quits"
+  run_live --walk --warmup 60 --samples 30 --output "$CAP/walk.json"
+  echo "exit $? walk"
+fi
+echo "=== finished $(date)"

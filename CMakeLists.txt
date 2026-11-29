@@ -250,6 +250,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             ecs_multiworld_test
             ecs_scene_load_coordinator_test
             ecs_scene_resource_pipeline_test
+            ecs_scene_streaming_cells_test
             ecs_shared_static_components_test
             ecs_prefab_static_catalog_test
             ecs_static_scene_integration_test
@@ -1093,6 +1094,23 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_motionweave_core_tests tests/animation/motionweave_core.cpp)
     target_link_libraries(aiverse_motionweave_core_tests PRIVATE AIVERSE::MotionWeave aiverse_zstd_dec)
     add_test(NAME motionweave_core COMMAND aiverse_motionweave_core_tests)
+    # Procedural mannequin body, root-motion route and ground-adaptive foot IK (museum hall 6).
+    add_executable(aiverse_motionweave_locomotion_presentation_tests tests/animation/locomotion_presentation.cpp)
+    target_link_libraries(aiverse_motionweave_locomotion_presentation_tests PRIVATE AIVERSE::MotionWeave aiverse_zstd_dec)
+    add_test(NAME motionweave_locomotion_presentation COMMAND aiverse_motionweave_locomotion_presentation_tests)
+    # Museum range weapon assets (third-party GLBs outside the repository): importer probe.
+    add_executable(aiverse_museum_range_assets tests/render/museum_range_assets.cpp)
+    target_link_libraries(aiverse_museum_range_assets PRIVATE aiverse_models aiverse_zstd_dec)
+    add_test(NAME museum_range_assets COMMAND aiverse_museum_range_assets)
+    set_tests_properties(museum_range_assets PROPERTIES SKIP_RETURN_CODE 77)
+    add_executable(aiverse_impact_marks_test tests/render/impact_marks_test.cpp)
+    target_link_libraries(aiverse_impact_marks_test PRIVATE aiverse_models)
+    add_test(NAME impact_marks COMMAND aiverse_impact_marks_test)
+    if(TARGET aiverse_fx AND TARGET aiverse_audio)
+        add_executable(aiverse_museum_range_content_test tests/render/museum_range_content_test.cpp)
+        target_link_libraries(aiverse_museum_range_content_test PRIVATE aiverse_fx aiverse_audio)
+        add_test(NAME museum_range_content COMMAND aiverse_museum_range_content_test)
+    endif()
 endif()
 
 # MotionWeave persistent host workers (no worker startup in simulation).
@@ -1291,11 +1309,18 @@ set(AIVERSE_RUNTIME_SRC
     engine/platform/PlatformCommon.cpp
     engine/render/Renderer3D.cpp
     engine/render/Renderer3DModels.cpp
+    engine/render/RtMaterials.cpp
     engine/render/GeometryScene.cpp
     engine/render/Lights.cpp
     engine/render/QualityGovernor.cpp
     engine/render/Renderer3DReflect.cpp
+    engine/render/Renderer3DMirror.cpp
+    engine/render/Renderer3DProbes.cpp
     engine/render/Renderer3DTrace.cpp
+    engine/render/Renderer3DRayTracing.cpp
+    engine/render/RtScene.cpp
+    engine/render/RtReflections.cpp
+    engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
 list(APPEND AIVERSE_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/PrismaScreenLighting.cpp)
@@ -1352,7 +1377,7 @@ if(AIVERSE_VULKAN)
     add_subdirectory(third_party/glslang)
     add_library(aiverse_gfx_vulkan STATIC engine/gfx/vulkan/VkApi.cpp engine/gfx/vulkan/VkShaderCompiler.cpp engine/gfx/vulkan/VkSurface.cpp
         engine/gfx/vulkan/GfxVulkan.cpp engine/gfx/vulkan/VkResources.cpp engine/gfx/vulkan/VkDraw.cpp
-        engine/gfx/vulkan/VkCompute.cpp)
+        engine/gfx/vulkan/VkCompute.cpp engine/gfx/vulkan/VkRayTracing.cpp engine/gfx/vulkan/VkTextureTable.cpp)
     target_include_directories(aiverse_gfx_vulkan PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
     target_compile_definitions(aiverse_gfx_vulkan PUBLIC AIVERSE_WITH_VULKAN=1)
     target_link_libraries(aiverse_gfx_vulkan PRIVATE aiverse_glslang PUBLIC ${CMAKE_DL_LIBS})
@@ -1360,10 +1385,68 @@ if(AIVERSE_VULKAN)
         add_executable(aiverse_vulkan_tests tests/render/vulkan_tests.cpp)
         target_link_libraries(aiverse_vulkan_tests PRIVATE aiverse_gfx_vulkan)
         add_test(NAME vulkan_backend COMMAND aiverse_vulkan_tests)
+        # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
+        add_executable(aiverse_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
+        target_link_libraries(aiverse_rt_vulkan_accel_tests PRIVATE aiverse_gfx_vulkan)
+        add_test(NAME rt_vulkan_accel COMMAND aiverse_rt_vulkan_accel_tests)
+        set_tests_properties(rt_vulkan_accel PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
+        # GL_EXT_ray_query debug kernel -> SPIR-V 1.4 and the debug blit, CPU only (vendored glslang).
+        add_executable(aiverse_rt_shader_compile_tests tests/render/rt_shader_compile.cpp)
+        target_link_libraries(aiverse_rt_shader_compile_tests PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME rt_shader_compile COMMAND aiverse_rt_shader_compile_tests)
+        set_tests_properties(rt_shader_compile PROPERTIES LABELS "Render")
+        # Bindless texture tables (RT materials): descriptor indexing on the real driver, skip without one.
+        add_executable(aiverse_vulkan_texture_table_test tests/render/vulkan_texture_table.cpp engine/render/RtMaterials.cpp)
+        target_link_libraries(aiverse_vulkan_texture_table_test PRIVATE aiverse_gfx_vulkan)
+        add_test(NAME vulkan_texture_table COMMAND aiverse_vulkan_texture_table_test)
+        set_tests_properties(vulkan_texture_table PROPERTIES LABELS "Render;RT")
+        # RT material/instance tables (CPU) and surface G-buffer / RT hit shader compile (vendored glslang).
+        add_executable(aiverse_rt_material_tables_test tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp)
+        target_include_directories(aiverse_rt_material_tables_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME rt_material_tables COMMAND aiverse_rt_material_tables_test)
+        add_executable(aiverse_rt_gbuffer_shader_compile_test tests/render/rt_gbuffer_shader_compile.cpp)
+        target_link_libraries(aiverse_rt_gbuffer_shader_compile_test PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME rt_gbuffer_shader_compile COMMAND aiverse_rt_gbuffer_shader_compile_test)
+        set_tests_properties(rt_material_tables rt_gbuffer_shader_compile PROPERTIES LABELS "Render;RT;Prisma")
+        # Surface G-buffer through the real Renderer3D + PRISMA on the Vulkan device (skips without a driver).
+        add_executable(aiverse_rt_gbuffer_vulkan_test tests/render/rt_gbuffer_vulkan.cpp)
+        target_link_libraries(aiverse_rt_gbuffer_vulkan_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_gbuffer_vulkan COMMAND aiverse_rt_gbuffer_vulkan_test)
+        set_tests_properties(rt_gbuffer_vulkan PROPERTIES LABELS "Render;RT;Prisma")
+        # RT reflections (rt/reflections): catalog/params/plan, kernel -> SPIR-V, derived SSR hit (CPU).
+        add_executable(aiverse_rt_reflections_params_test tests/render/rt_reflections_params.cpp)
+        target_link_libraries(aiverse_rt_reflections_params_test PRIVATE aiverse_runtime aiverse_glslang)
+        add_test(NAME rt_reflections_params COMMAND aiverse_rt_reflections_params_test)
+        # Hit materials through the TLAS, off-screen mirror reflection (full / hybrid), energy, no-RT device.
+        add_executable(aiverse_rt_reflections_vulkan_test tests/render/rt_reflections_vulkan.cpp)
+        target_link_libraries(aiverse_rt_reflections_vulkan_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_reflections_vulkan COMMAND aiverse_rt_reflections_vulkan_test)
+        set_tests_properties(rt_reflections_vulkan PROPERTIES SKIP_RETURN_CODE 77)
+        add_executable(aiverse_rt_denoise_vulkan_test tests/render/rt_denoise_vulkan.cpp)
+        target_link_libraries(aiverse_rt_denoise_vulkan_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_denoise_vulkan COMMAND aiverse_rt_denoise_vulkan_test)
+        set_tests_properties(rt_denoise_vulkan PROPERTIES SKIP_RETURN_CODE 77)
+        # Reflection chain RT -> box probe -> environment on one mirror floor (integration/rt-20261129).
+        add_executable(aiverse_rt_reflection_chain_vulkan_test tests/render/rt_reflection_chain_vulkan.cpp)
+        target_link_libraries(aiverse_rt_reflection_chain_vulkan_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_reflection_chain_vulkan COMMAND aiverse_rt_reflection_chain_vulkan_test)
+        set_tests_properties(rt_reflection_chain_vulkan PROPERTIES SKIP_RETURN_CODE 77)
+        # Hit lighting = raster lighting: one point lamp, closed room, wall vs its mirror image (integration/rt-20261129).
+        add_executable(aiverse_rt_hit_lighting_vulkan_test tests/render/rt_hit_lighting_vulkan.cpp)
+        target_link_libraries(aiverse_rt_hit_lighting_vulkan_test PRIVATE aiverse_runtime)
+        add_test(NAME rt_hit_lighting_vulkan COMMAND aiverse_rt_hit_lighting_vulkan_test)
+        set_tests_properties(rt_hit_lighting_vulkan PROPERTIES SKIP_RETURN_CODE 77)
+        set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan rt_hit_lighting_vulkan PROPERTIES LABELS "Render;RT;Prisma")
         add_executable(aiverse_lighting_vulkan_compute_shader tests/render/lighting_vulkan_compute_shader.cpp)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
         add_test(NAME lighting_vulkan_compute_shader COMMAND aiverse_lighting_vulkan_compute_shader)
         set_tests_properties(lighting_vulkan_compute_shader PROPERTIES LABELS "Lighting")
+        # Screen-space reflection shaders (forward water/model SSR, PRISMA pass): GLSL ES 3.00, GLSL 3.30
+        # and SPIR-V front ends, CPU only (no driver needed).
+        add_executable(aiverse_ssr_shader_compile_test tests/render/ssr_shader_compile.cpp)
+        target_link_libraries(aiverse_ssr_shader_compile_test PRIVATE aiverse_gfx_vulkan aiverse_glslang)
+        add_test(NAME ssr_shader_compile COMMAND aiverse_ssr_shader_compile_test)
+        set_tests_properties(ssr_shader_compile PROPERTIES LABELS "Lighting;Prisma")
 
         # Real headless Vulkan VIVID ID/depth + async one-pixel RHI oracle.
         # No driver is a registered SKIP, not an invented GPU PASS.
@@ -1969,6 +2052,12 @@ endif()
 # Self-contained headless software device. Native consumers opt in explicitly.
 add_library(aiverse_gfx_cpu STATIC engine/gfx/cpu/GfxCpu.cpp)
 target_include_directories(aiverse_gfx_cpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+if(AIVERSE_BUILD_TESTS)   # ray tracing CPU contracts (instances, BLAS cache, masks, userId), no GPU
+    add_executable(aiverse_rt_scene_contract_tests tests/render/rt_scene_contract.cpp engine/render/RtScene.cpp)
+    target_link_libraries(aiverse_rt_scene_contract_tests PRIVATE aiverse_gfx_cpu)
+    add_test(NAME rt_scene_contract COMMAND aiverse_rt_scene_contract_tests)
+    set_tests_properties(rt_scene_contract PROPERTIES LABELS "Render")
+endif()
 if((AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_RENDER_SDK) AND AIVERSE_DESKTOP)
     add_library(aiverse_headless_model_frame STATIC engine/render/HeadlessModelFrame.cpp)
     target_link_libraries(aiverse_headless_model_frame PUBLIC aiverse_models PRIVATE aiverse_gfx_cpu aiverse_zstd_dec)
@@ -2084,8 +2173,9 @@ if(AIVERSE_BUILD_TESTS)
     target_link_libraries(aiverse_tests PRIVATE aiverse_terrain_detail)   # terrain detail surface tests (agent-terrain)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game_view)   # fog of war look parsing (view, no GPU)
     # view.entity_fx draw tests: the 3D renderer against a recording gfx::Device (no GPU; platform stubs in tests.cpp)
-    target_sources(aiverse_tests PRIVATE engine/render/Renderer3D.cpp engine/render/Renderer3DModels.cpp engine/render/Lights.cpp
-        engine/render/Renderer3DReflect.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp)
+    target_sources(aiverse_tests PRIVATE engine/render/Renderer3D.cpp engine/render/Renderer3DModels.cpp engine/render/RtMaterials.cpp engine/render/Lights.cpp
+        engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)   # agent-lightbake
     target_sources(aiverse_tests PRIVATE engine/ui/UiLua.cpp)    # UI Lua sandbox (no RmlUi)
@@ -2883,6 +2973,13 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         aiverse_engine aiverse_world AIVERSE::libraries)
     add_test(NAME ecs_hitscan_resolution_test
         COMMAND aiverse_ecs_hitscan_resolution_test)
+    # Reactive targets (museum range hall and any native project): zones, reset, gating, replay.
+    add_executable(aiverse_ecs_reactive_targets_test
+        tests/ecs_reactive_targets_test.cpp)
+    target_link_libraries(aiverse_ecs_reactive_targets_test PRIVATE
+        aiverse_engine aiverse_world AIVERSE::lib_ecs_reactive_targets)
+    add_test(NAME ecs_reactive_targets_test
+        COMMAND aiverse_ecs_reactive_targets_test)
     # NEREID Water stage 1: native shared ECS sampling in unrelated host modules.
     add_executable(aiverse_ecs_nereid_water_test tests/ecs_nereid_water_test.cpp)
     target_link_libraries(aiverse_ecs_nereid_water_test PRIVATE
@@ -3348,6 +3445,15 @@ if(AIVERSE_BUILD_HDR_TESTS AND AIVERSE_DESKTOP)
     endif()
 endif()
 
+# Ray tracing through Renderer3D (frustum-independent RT selection, registered objects) on an
+# offscreen Vulkan device: lavapipe ray query in CI/dev, SKIP 77 without it.
+if(AIVERSE_BUILD_TESTS AND AIVERSE_VULKAN AND AIVERSE_PLATFORM STREQUAL "linux")
+    add_executable(aiverse_rt_renderer_vulkan_tests tests/render/rt_renderer_vulkan.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_link_libraries(aiverse_rt_renderer_vulkan_tests PRIVATE aiverse_runtime)
+    add_test(NAME rt_renderer_vulkan COMMAND aiverse_rt_renderer_vulkan_tests)
+    set_tests_properties(rt_renderer_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
+endif()
+
 # Headless Vulkan host of the same HDR / GI scene (Linux, Android device push).
 if(AIVERSE_BUILD_HDR_TESTS AND AIVERSE_VULKAN AND AIVERSE_PLATFORM MATCHES "^(linux|android)$")
     add_executable(aiverse_hdr_vulkan tests/render/hdr_vulkan.cpp $<TARGET_OBJECTS:aiverse_runtime>)
@@ -3362,7 +3468,7 @@ if(AIVERSE_BUILD_HDR_TESTS AND AIVERSE_VULKAN AND AIVERSE_PLATFORM MATCHES "^(li
             ENVIRONMENT "AIVERSE_COMPUTE_GI_VERIFY=1;AIVERSE_COMPUTE_GI_CASCADES=3")
         set_tests_properties(lighting_compute_gi_scroll_vulkan PROPERTIES
             ENVIRONMENT "AIVERSE_COMPUTE_GI_VERIFY=1;AIVERSE_COMPUTE_GI_CASCADES=2;AIVERSE_COMPUTE_GI_SCROLL=1")
-        foreach(_fx dof motion ao ssr flare smaa distort streaks halation haze fsr histogram)
+        foreach(_fx dof motion ao ssr ssr_gbuffer flare smaa distort streaks halation haze fsr histogram)
             add_test(NAME prisma_${_fx}_vulkan COMMAND aiverse_hdr_vulkan)
             set_tests_properties(prisma_${_fx}_vulkan PROPERTIES ENVIRONMENT "AIVERSE_PRISMA_EFFECT_TEST=${_fx}"
                 LABELS "Lighting;GPU;Vulkan;Prisma" TIMEOUT 120 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
@@ -3375,7 +3481,7 @@ if(AIVERSE_BUILD_HDR_TESTS AND AIVERSE_VULKAN AND AIVERSE_PLATFORM MATCHES "^(li
         add_test(NAME lighting_luma_vulkan COMMAND aiverse_hdr_vulkan)
         set_tests_properties(lighting_luma_vulkan PROPERTIES ENVIRONMENT "AIVERSE_LUMA_VERIFY=1"
             LABELS "Lighting;GPU;Vulkan" TIMEOUT 180 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
-            PASS_REGULAR_EXPRESSION "Luma GPU 11:.*PASS|HDR Vulkan: skipped" FAIL_REGULAR_EXPRESSION "FAIL")
+            PASS_REGULAR_EXPRESSION "Luma GPU 14:.*PASS|HDR Vulkan: skipped" FAIL_REGULAR_EXPRESSION "FAIL")
         set_tests_properties(lighting_dynamic_gi_vulkan lighting_compute_gi_vulkan lighting_compute_gi_cascades_vulkan lighting_compute_gi_scroll_vulkan
             PROPERTIES LABELS "Lighting;GPU;Vulkan" TIMEOUT 120 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
             PASS_REGULAR_EXPRESSION "Dynamic GI GPU 5:.*PASS|HDR Vulkan: skipped" FAIL_REGULAR_EXPRESSION "FAIL")
@@ -3869,6 +3975,11 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     target_include_directories(aiverse_static_light_grid_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     aiverse_keep_test_asserts(aiverse_static_light_grid_test)
     add_test(NAME static_light_grid COMMAND aiverse_static_light_grid_test)
+    add_executable(aiverse_walk_controls_test tests/render/WalkControls.cpp)   # renderbench --walk time of day + light switches
+    target_include_directories(aiverse_walk_controls_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_walk_controls_test PRIVATE aiverse_engine)
+    aiverse_keep_test_asserts(aiverse_walk_controls_test)
+    add_test(NAME walk_controls COMMAND aiverse_walk_controls_test)
     add_executable(aiverse_camera_tour_test tests/render/CameraTour.cpp)
     target_link_libraries(aiverse_camera_tour_test PRIVATE aiverse_engine)
     aiverse_keep_test_asserts(aiverse_camera_tour_test)
@@ -3880,7 +3991,21 @@ if(AIVERSE_BUILD_RENDERBENCH AND AIVERSE_DESKTOP)
     execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE BENCH_REV OUTPUT_STRIP_TRAILING_WHITESPACE)
     add_executable(aiverse_renderbench apps/renderbench/main.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_renderbench PRIVATE aiverse_runtime)
-    target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_REVISION="${BENCH_REV}" AIVERSE_BENCH_BUILD="${CMAKE_BUILD_TYPE}")
+    target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_REVISION="${BENCH_REV}" AIVERSE_BENCH_BUILD="${CMAKE_BUILD_TYPE}"
+        AIVERSE_BENCH_ENGINE_ASSETS="${AIVERSE_ENGINE_ASSETS}")   # --walk control bar: engine UI font
+    if(TARGET aiverse_physics)   # --walk: engine kinematic character over the scene geometry
+        target_link_libraries(aiverse_renderbench PRIVATE AIVERSE::physics)
+        target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_WALK=1)
+        # Hall 6 shooting range (apps/renderbench/WalkRange.h): shared reactive targets, SpectraFX, audio.
+        if(TARGET aiverse_fx AND TARGET aiverse_audio AND TARGET aiverse_world)
+            target_link_libraries(aiverse_renderbench PRIVATE aiverse_fx aiverse_audio aiverse_world AIVERSE::lib_ecs_reactive_targets)
+            target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_RANGE=1)
+        endif()
+    endif()
+    if(TARGET aiverse_vivid_human)   # recipe "vivid": VIVID digital humans (apps/renderbench/VividHumans.h)
+        target_link_libraries(aiverse_renderbench PRIVATE aiverse_vivid_human aiverse_vivid_render)
+        target_compile_definitions(aiverse_renderbench PRIVATE AIVERSE_BENCH_VIVID=1)
+    endif()
     if(AIVERSE_PLATFORM STREQUAL "macos")
         add_executable(aiverse_renderbench_gl apps/renderbench/gl_mac.mm engine/gfx/gl/GfxGL.cpp $<TARGET_OBJECTS:aiverse_runtime>)
         target_link_libraries(aiverse_renderbench_gl PRIVATE aiverse_runtime "-framework OpenGL")
@@ -4023,6 +4148,32 @@ endif()
 if(AIVERSE_BUILD_HDR_TESTS AND AIVERSE_DESKTOP)
     add_executable(aiverse_shadow_batches tests/render/shadow_batches.cpp $<TARGET_OBJECTS:aiverse_runtime>)
     target_link_libraries(aiverse_shadow_batches PRIVATE aiverse_runtime)
+endif()
+
+# Local reflection probes: GPU-free box projection, selection, packing and JSON in CTest.
+if(AIVERSE_BUILD_TESTS)
+    add_executable(aiverse_reflection_probes_test tests/render/reflection_probes.cpp)
+    target_include_directories(aiverse_reflection_probes_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_reflection_probes_test PRIVATE aiverse_engine)
+    add_test(NAME reflection_probes_unit COMMAND aiverse_reflection_probes_test)
+    set_tests_properties(reflection_probes_unit PROPERTIES LABELS "Renderer3D;Lighting" TIMEOUT 60)
+endif()
+# Real backend (window / Xvfb): `aiverse_reflection_probes_gpu <prefix>` bakes a probe and checks the floor pixels.
+if(AIVERSE_DESKTOP AND (AIVERSE_BUILD_HDR_TESTS OR AIVERSE_BUILD_TESTS))
+    add_executable(aiverse_reflection_probes_gpu tests/render/reflection_probes_gpu.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_include_directories(aiverse_reflection_probes_gpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_reflection_probes_gpu PRIVATE aiverse_runtime aiverse_game)
+endif()
+
+# Planar mirrors: GPU-free math/JSON in CTest; `aiverse_planar_mirror <prefix>` is the real-backend check.
+if(AIVERSE_DESKTOP AND (AIVERSE_BUILD_HDR_TESTS OR AIVERSE_BUILD_TESTS))
+    add_executable(aiverse_planar_mirror tests/render/planar_mirror.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_include_directories(aiverse_planar_mirror PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_planar_mirror PRIVATE aiverse_runtime aiverse_game)
+    if(AIVERSE_BUILD_TESTS)
+        add_test(NAME planar_mirror_unit COMMAND aiverse_planar_mirror --unit)
+        set_tests_properties(planar_mirror_unit PROPERTIES LABELS "Renderer3D" TIMEOUT 60)
+    endif()
 endif()
 
 # CPU material palette regression is part of ordinary desktop CTest.
@@ -5145,6 +5296,18 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(aiverse_wind_rig_glsl_test PRIVATE aiverse_glslang aiverse_engine)
         add_test(NAME wind_rig_glsl COMMAND aiverse_wind_rig_glsl_test)
         set_tests_properties(wind_rig_glsl PROPERTIES LABELS "RENDER;WIND;SHADERS")
+        # Shared light GLSL (static light grid, baked point shadows) on GL 3.3, ES 3.00 and 4.50.
+        add_executable(aiverse_light_shaders_glsl_test tests/render/light_shaders_glsl_test.cpp)
+        target_include_directories(aiverse_light_shaders_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_light_shaders_glsl_test PRIVATE aiverse_glslang)
+        add_test(NAME light_shaders_glsl COMMAND aiverse_light_shaders_glsl_test)
+        set_tests_properties(light_shaders_glsl PROPERTIES LABELS "RENDER;LIGHTS;SHADERS")
+        # Sun shadow receiver-plane slope bound (shadowAtSurface) in the model FS, GLSL/MSL twins.
+        add_executable(aiverse_sun_shadow_slope_glsl_test tests/render/sun_shadow_slope_glsl_test.cpp)
+        target_include_directories(aiverse_sun_shadow_slope_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_sun_shadow_slope_glsl_test PRIVATE aiverse_glslang)
+        add_test(NAME sun_shadow_slope_glsl COMMAND aiverse_sun_shadow_slope_glsl_test)
+        set_tests_properties(sun_shadow_slope_glsl PROPERTIES LABELS "RENDER;LIGHTS;SHADERS")
     endif()
     add_executable(aiverse_terraweave_model_test tests/terraweave_model_test.cpp)
     target_link_libraries(aiverse_terraweave_model_test PRIVATE aiverse_models aiverse_zstd_dec)
@@ -5180,6 +5343,19 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_terraweave_streaming_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec)
     aiverse_keep_test_asserts(aiverse_terraweave_streaming_test)
     add_test(NAME terraweave_streaming COMMAND aiverse_terraweave_streaming_test)
+    # Natural limb curvature, growth/senescence stages and limb capsules (+ Box3D bodies).
+    add_executable(aiverse_terraweave_tree_lifecycle_test tests/terraweave_tree_lifecycle_test.cpp)
+    target_link_libraries(aiverse_terraweave_tree_lifecycle_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec)
+    aiverse_keep_test_asserts(aiverse_terraweave_tree_lifecycle_test)
+    add_test(NAME terraweave_tree_lifecycle COMMAND aiverse_terraweave_tree_lifecycle_test)
+    if(TARGET aiverse_physics)
+        add_executable(aiverse_terraweave_tree_lifecycle_physics_test tests/terraweave_tree_lifecycle_test.cpp)
+        target_compile_definitions(aiverse_terraweave_tree_lifecycle_physics_test PRIVATE AIVERSE_TERRAWEAVE_TEST_WITH_PHYSICS=1)
+        target_link_libraries(aiverse_terraweave_tree_lifecycle_physics_test PRIVATE
+            aiverse_models aiverse_world aiverse_zstd_dec AIVERSE::physics)
+        aiverse_keep_test_asserts(aiverse_terraweave_tree_lifecycle_physics_test)
+        add_test(NAME terraweave_tree_lifecycle_physics COMMAND aiverse_terraweave_tree_lifecycle_physics_test)
+    endif()
     if(TARGET aiverse_physics)
         add_executable(aiverse_terraweave_streaming_physics_test tests/terraweave_streaming_test.cpp)
         target_compile_definitions(aiverse_terraweave_streaming_physics_test PRIVATE AIVERSE_TERRAWEAVE_TEST_WITH_PHYSICS=1)
@@ -5383,6 +5559,15 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     endforeach()
 endif()
 
+# LumaWeave Exact tier: fitted bounded clusters, admission, moving-light choreography (CPU).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_lighting_lumaweave_exact_test tests/render/lumaweave_exact.cpp)
+    target_include_directories(aiverse_lighting_lumaweave_exact_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_lighting_lumaweave_exact_test PRIVATE aiverse_engine)
+    add_test(NAME lighting_lumaweave_exact COMMAND aiverse_lighting_lumaweave_exact_test)
+    set_tests_properties(lighting_lumaweave_exact PROPERTIES LABELS "Lighting")
+endif()
+
 # Exercise the real CPU GI atlas -> PBR receiver, beyond source-string checks.
 if(AIVERSE_BUILD_TESTS AND AIVERSE_BUILD_HDR_TESTS AND AIVERSE_DESKTOP)
     add_test(NAME lighting_dynamic_gi_gpu COMMAND aiverse_hdr_scene)
@@ -5515,7 +5700,7 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_BUILD_HDR_TESTS AND AIVERSE_PLATFORM STREQUAL
     add_test(NAME lighting_luma_gpu COMMAND aiverse_hdr_scene)
     set_tests_properties(lighting_luma_gpu PROPERTIES ENVIRONMENT "AIVERSE_LUMA_VERIFY=1"
         LABELS "Lighting;GPU" TIMEOUT 180 RUN_SERIAL TRUE
-        PASS_REGULAR_EXPRESSION "Luma GPU 11:.*PASS" FAIL_REGULAR_EXPRESSION "FAIL")
+        PASS_REGULAR_EXPRESSION "Luma GPU 14:.*PASS" FAIL_REGULAR_EXPRESSION "FAIL")
 endif()
 
 if(AIVERSE_BUILD_TESTS AND TARGET aiverse_renderbench AND AIVERSE_PLATFORM STREQUAL "macos")

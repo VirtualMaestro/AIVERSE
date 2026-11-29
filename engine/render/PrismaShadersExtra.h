@@ -131,10 +131,30 @@ inline const char* kAoApply = R"(
     RETURN(vec4(mix(p2.rgb * color.rgb, color.rgb, ao), color.a));
 )";
 
-// ---- Screen-space reflections. TEX0 = colour, TEX1 = device depth.
+// ---- Screen-space reflections. TEX0 = colour (after transparents: alpha-blended glass is
+// reflected), TEX1 = device depth (transparent objects that write depth after blending included).
 // p0 = (intensity, maxDistance, thickness, steps)
 // p1 = (minNormalY, fresnel, edgeFade, refine steps)
-// p2 = (1/depth width, 1/depth height, roughness, -)
+// p2 = (1/depth width, 1/depth height, roughness, jitter frame index: 0 = static pattern)
+// The ray is clipped in front of the camera and to the screen, then marched in equal screen steps
+// (perspective-correct) from a static per-pixel interleaved-gradient offset (no shimmer): no slices.
+// A hit is a crossing from in front of the depth buffer to behind it, refined by bisection and
+// accepted within `thickness` behind the surface and in front of the receiver's tangent plane; rays
+// passing behind an object keep marching (no stretched columns). Uncertain hits fade out; colour is
+// read with a 2x2 footprint, roughness gathers an 8-tap cone whose taps are limited to twice the
+// centre's luma, so HDR LED strips and highlights never turn into fireflies.
+inline const char* kSsrHelpers = R"(
+PF_FN vec3 pxSsrClamp(vec3 c) {
+    c = max(c, vec3(0.0));
+    float l = pxLuma(c);
+    return l > 32.0 ? c * (32.0 / l) : c;
+}
+PF_FN float pxSsrDistance(float len, float t, float k0, float k1) { return len * t * k1 / max(mix(k0, k1, t), 0.00000001); }
+PF_FN vec3 pxSsrTapLimit(vec3 c, float lim) {
+    float l = pxLuma(c);
+    return l > lim ? c * (lim / l) : c;
+}
+)";
 inline const char* kSsr = R"(
     vec2 uv = TUV(s);
     vec4 color = TEX0(uv);
@@ -152,60 +172,115 @@ inline const char* kSsr = R"(
     vec3 ddy = abs(dU - d) < abs(d - dD) ? pU - P : P - pD;
     vec3 N = normalize(cross(ddx, ddy));
     vec3 toCam = cam.xyz - P;
-    vec3 V = toCam / max(length(toCam), 0.0001);
+    float viewDist = length(toCam);
+    vec3 V = toCam / max(viewDist, 0.0001);
     if (dot(N, V) < 0.0) N = -N;
     if (N.y < p1.x) RETURN(color);
     vec3 R = reflect(-V, N);
     float cosTheta = clamp(dot(N, V), 0.0, 1.0);
     float schlick = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
     float reflectance = p0.x * mix(1.0, schlick, p1.y);
-    float jitter = pxHash(floor(s / e) + vec2(px.w * 5.0, px.w * 11.0));
-    P += N * (length(toCam) * 0.002);
-    vec3 prev = P;
+    // Interleaved gradient noise (not white noise), static per pixel (p2.w = 0 from Prisma.cpp), so a
+    // still or slowly moving camera does not shimmer.
+    vec2 jp = floor(s / e) + vec2(p2.w * 5.588238, p2.w * 5.588238);
+    float jitter = fract(52.9829189 * fract(dot(jp, vec2(0.06711056, 0.00583715))));
+    P += N * (viewDist * 0.002);
+    // Clip in front of the camera (clip w > 0.05), then to the screen.
+    float len = p0.y;
+    float w0 = vp0.w * P.x + vp1.w * P.y + vp2.w * P.z + vp3.w;
+    float wr = vp0.w * R.x + vp1.w * R.y + vp2.w * R.z;
+    if (wr < -0.000001) len = min(len, max(w0 - 0.05, 0.0) / -wr * 0.98);
+    vec3 E = P + R * len;
+    vec4 c0 = vp0 * P.x + vp1 * P.y + vp2 * P.z + vp3;
+    vec4 c1 = vp0 * E.x + vp1 * E.y + vp2 * E.z + vp3;
+    if (len < 0.001 || c0.w <= 0.000001 || c1.w <= 0.000001) RETURN(color);
+    float k0 = 1.0 / c0.w;
+    float k1 = 1.0 / c1.w;
+    vec2 s0 = c0.xy * k0 * 0.5 + 0.5;
+    vec2 dir = c1.xy * k1 * 0.5 + 0.5 - s0;
+    float tEnd = 1.0;
+    if (dir.x > 0.000001) tEnd = min(tEnd, (1.0 - s0.x) / dir.x); else if (dir.x < -0.000001) tEnd = min(tEnd, -s0.x / dir.x);
+    if (dir.y > 0.000001) tEnd = min(tEnd, (1.0 - s0.y) / dir.y); else if (dir.y < -0.000001) tEnd = min(tEnd, -s0.y / dir.y);
+    float spanPx = length(dir / e) * max(tEnd, 0.0);
+    if (spanPx < 2.0) RETURN(color);
+    float steps = clamp(ceil(spanPx * 0.5), 4.0, max(p0.w, 4.0));
+    float dt = tEnd / steps;
     float prevT = 0.0;
-    vec3 hitUv = vec3(-1.0);
-    float hitT = 0.0;
+    float prevZ = viewDist;
+    bool front = true;
+    vec2 hitUv = vec2(-1.0);
+    float hitD = 0.0;
+    float hitConf = 0.0;
     for (int i = 0; i < 96; i++) {
-        if (float(i) >= p0.w) break;
-        // Quadratic spacing: fine steps near the surface (contact reflections),
-        // coarse ones far away.
-        float f = (float(i) + 0.5 + jitter * 0.5) / max(p0.w, 1.0);
-        float t = f * f * p0.y;
-        vec3 Q = P + R * t;
-        vec3 q = pxProject(Q, vp0, vp1, vp2, vp3, cam.w);
-        if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 || q.z < 0.0 || q.z > 1.0) break;
-        float sd = TEX1(TUV(q.xy)).r;
-        if (sd >= 0.99999) { prev = Q; prevT = t; continue; }
-        vec3 S = pxWorld(q.xy, sd, ivp0, ivp1, ivp2, ivp3, cam.w);
-        float delta = length(Q - cam.xyz) - length(S - cam.xyz);
-        if (delta > 0.0 && delta < max(p0.z, (t - prevT) * 1.5)) {
-            // Binary refinement between the last free point and the hit.
-            vec3 a = prev, b = Q;
-            for (int k = 0; k < 6; k++) {
+        if (float(i) >= steps) break;
+        float t = (float(i) + 1.0 - jitter) * dt;
+        vec2 q = s0 + dir * t;
+        vec3 Q = P + R * pxSsrDistance(len, t, k0, k1);
+        float qz = length(Q - cam.xyz);
+        float sd = TEX1(TUV(q)).r;
+        float behind = sd >= 0.99999 ? -1.0 : qz - length(pxWorld(q, sd, ivp0, ivp1, ivp2, ivp3, cam.w) - cam.xyz);
+        if (behind <= 0.0) { front = true; prevT = t; prevZ = qz; continue; }
+        if (front) {
+            // Bisection between the last sample in front and this one behind.
+            float lo = prevT;
+            float hi = t;
+            for (int k = 0; k < 8; k++) {
                 if (float(k) >= p1.w) break;
-                vec3 m = (a + b) * 0.5;
-                vec3 mq = pxProject(m, vp0, vp1, vp2, vp3, cam.w);
-                float md = TEX1(TUV(mq.xy)).r;
-                vec3 ms = pxWorld(mq.xy, md, ivp0, ivp1, ivp2, ivp3, cam.w);
-                if (length(m - cam.xyz) - length(ms - cam.xyz) > 0.0) b = m; else a = m;
+                float m = 0.5 * (lo + hi);
+                vec2 mq = s0 + dir * m;
+                vec3 M = P + R * pxSsrDistance(len, m, k0, k1);
+                float md = TEX1(TUV(mq)).r;
+                if (md < 0.99999 && length(M - cam.xyz) > length(pxWorld(mq, md, ivp0, ivp1, ivp2, ivp3, cam.w) - cam.xyz)) hi = m; else lo = m;
             }
-            hitUv = pxProject(b, vp0, vp1, vp2, vp3, cam.w);
-            hitT = t / p0.y;
-            break;
+            vec2 hq = s0 + dir * hi;
+            vec3 H = P + R * pxSsrDistance(len, hi, k0, k1);
+            float hd = TEX1(TUV(hq)).r;
+            vec3 S = pxWorld(hq, hd, ivp0, ivp1, ivp2, ivp3, cam.w);
+            float gap = length(H - cam.xyz) - length(S - cam.xyz);
+            float thick = p0.z + abs(qz - prevZ) * exp2(-p1.w);
+            float plane = dot(S - P, N);
+            float tol = 0.002 + 0.001 * viewDist;
+            if (hd < 0.99999 && gap < thick && plane > tol) {
+                hitUv = hq;
+                hitD = length(H - P);
+                // Uncertain hits (near the thickness limit, grazing the receiver plane at contacts)
+                // fade to the scene colour instead of speckling.
+                hitConf = (1.0 - smoothstep(0.5 * thick, thick, gap)) * smoothstep(tol, 4.0 * tol + 0.03, plane);
+                break;
+            }
         }
-        prev = Q;
+        front = false;
         prevT = t;
+        prevZ = qz;
     }
     if (hitUv.x < 0.0) RETURN(color);
-    vec2 edge = min(hitUv.xy, vec2(1.0) - hitUv.xy);
-    float fade = smoothstep(0.0, p1.z, min(edge.x, edge.y)) * (1.0 - hitT * hitT);
-    vec3 reflected = TEX0(TUV(hitUv.xy)).rgb;
-    if (p2.z > 0.001) {
-        // Cheap roughness: four taps spread with the travelled distance.
-        vec2 spread = e * (1.0 + 24.0 * p2.z * hitT * 4.0);
-        reflected = (reflected * 2.0 +
-                     TEX0(TUV(hitUv.xy + vec2(spread.x, 0.0))).rgb + TEX0(TUV(hitUv.xy - vec2(spread.x, 0.0))).rgb +
-                     TEX0(TUV(hitUv.xy + vec2(0.0, spread.y))).rgb + TEX0(TUV(hitUv.xy - vec2(0.0, spread.y))).rgb) / 6.0;
+    vec2 edge = min(hitUv, vec2(1.0) - hitUv);
+    float fade = smoothstep(0.0, p1.z, min(edge.x, edge.y)) * (1.0 - smoothstep(0.7, 1.0, hitD / p0.y)) * hitConf;
+    // 2x2 footprint (energy preserving): thin bright lines are antialiased, not single-pixel specks.
+    vec2 hp = e * 0.75;
+    vec3 reflected = 0.25 * (pxSsrClamp(TEX0(TUV(clamp(hitUv + hp, vec2(0.0), vec2(1.0)))).rgb) +
+                             pxSsrClamp(TEX0(TUV(clamp(hitUv - hp, vec2(0.0), vec2(1.0)))).rgb) +
+                             pxSsrClamp(TEX0(TUV(clamp(hitUv + vec2(hp.x, -hp.y), vec2(0.0), vec2(1.0)))).rgb) +
+                             pxSsrClamp(TEX0(TUV(clamp(hitUv + vec2(-hp.x, hp.y), vec2(0.0), vec2(1.0)))).rgb));
+    float cone = p2.z * p2.z * hitD * 0.5;
+    if (cone > 0.001) {
+        // Glossy lobe: cone footprint at the hit, 8 taps on a golden-angle spiral; each tap is limited
+        // to twice the centre's luma, so one hot tap (LED strip, highlight) is not a firefly.
+        vec3 side = normalize(cross(V, abs(V.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+        vec3 HC = P + R * hitD;
+        vec2 rs = pxProject(HC + side * cone, vp0, vp1, vp2, vp3, cam.w).xy - pxProject(HC, vp0, vp1, vp2, vp3, cam.w).xy;
+        float rad = min(length(rs), 0.03);
+        if (rad > 1.5 * e.x) {
+            float lim = max(2.0 * pxLuma(reflected), 0.3);
+            vec3 acc = reflected * 2.0;
+            float a = jitter * 6.2831853;
+            for (int k = 0; k < 8; k++) {
+                float ang = a + float(k) * 2.3999632;
+                float rr = rad * sqrt((float(k) + 0.5) / 8.0);
+                acc += pxSsrTapLimit(pxSsrClamp(TEX0(TUV(clamp(hitUv + vec2(cos(ang), sin(ang)) * rr, vec2(0.0), vec2(1.0)))).rgb), lim);
+            }
+            reflected = acc * 0.1;
+        }
         fade *= 1.0 - 0.5 * p2.z;
     }
     RETURN(vec4(mix(color.rgb, reflected, clamp(reflectance * fade, 0.0, 1.0)), color.a));

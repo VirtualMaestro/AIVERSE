@@ -4250,7 +4250,7 @@ Shaders of the multi-pass effects live in `engine/render/PrismaShadersExtra.h`
 | Effect | Runs | Passes / where | Notes |
 |---|---|---|---|
 | `ambientOcclusion` | Medium+ | AO buffer at size/2 (directions x steps per `aoPlan`), 9-tap depth-aware upsample + apply | normals reconstructed from depth; world radius, `maxPixels` cap, `maxDistance` fade, occlusion colour |
-| `screenSpaceReflections` | High | 1 full-size pass | depth-buffer ray march in world space + binary refine; surfaces chosen by reconstructed normal (`minNormalY`), Schlick fresnel, edge/distance fade, cheap `roughness` |
+| `screenSpaceReflections` | High | 1 full-size pass | depth-buffer ray march in equal screen steps with per-pixel/per-frame jitter + crossing bisection (2026-11-29, see below); surfaces chosen by reconstructed normal (`minNormalY`), Schlick fresnel, edge/distance fade, cone `roughness` |
 | `lensFlare` | Medium+ | bright pass, ghosts + halo, blur at size/4 (High: /2) | composite adds it before tone mapping; `dirt` multiplies flare **and bloom** by a dirt texture (`dirtTexture`, PNG) or procedural smudges |
 | `smaa` | Medium+ | edges, weights, blend after the composite (display-referred) | SMAA 1x (luma edges, orthogonal search, corner rounding; no diagonals), lookup textures `third_party/smaa` (MIT); replaces FXAA when both are listed |
 | `lensDistortion` | Low+ | composite | barrel (+) / pincushion (-), Panini (half-FOV from the frame's inverse view-projection), zoom `scale`, chromatic fringe; black outside |
@@ -4284,6 +4284,103 @@ halation haze fsr histogram` (phase 0 without, phase 1 with the effect; it must 
 encoded and change the frame in its direction), `prisma_style_presets_fresh`.
 Handoff: `docs/handoffs/prisma-stage-99-new-effects.md`.
 
+## Stage 99.1 — screen-space reflections without slices (2026-11-29)
+
+Both SSR paths share one algorithm: the PRISMA `screenSpaceReflections` pass
+(`PrismaShadersExtra.h` `kSsr`) and the renderer's forward SSR of the trace tier
+(`Shaders.h` `AIVERSE_GLSL_SSR_AT` / `AIVERSE_MSL_SSR`: `ssrWater` for water, `ssrTrace`
+with the material roughness for glossy PBR models, `AIVERSE_MODEL_SSR`).
+
+- The ray is clipped in front of the camera and to the viewport, then marched in equal
+  screen steps (perspective-correct depth) from a per-pixel, per-frame offset that
+  `temporalResolve` averages. The forward path no longer ignores the recipe: 4..64 steps
+  (was a fixed 24-step cap with x1.12 geometric world steps), PRISMA up to the tier cap.
+- A hit is a crossing from in front of the depth buffer to behind it, refined by bisection
+  (forward 6, PRISMA `ssrPlan.refine`) and accepted only within `thickness` behind the
+  surface and in front of the receiver's tangent plane. Rays passing behind an object keep
+  marching (no stretched columns); the start surface cannot hit itself (no black holes in
+  convex chrome/gold objects).
+- Roughness gathers a cone footprint (5 taps rotated per pixel), HDR texels are clamped
+  (luma 32) so thin bright lines stay stable. A miss returns `hit = 0`: models keep their
+  environment/probe specular (`ambSpec`), water its planar reflection; the model blend
+  uses the same split-sum weight as `ambSpec` and fades out between roughness 0.45 and 0.8.
+- Glass: the PRISMA pass reads the colour after transparents and the depth after
+  `kDrawTransparent` objects wrote theirs, so alpha-blended glass is reflected on floors.
+  The forward model path reads the opaque capture (it shades before transparents; no
+  feedback) and therefore does not see glass.
+- One recipe: `PostProcess::screenReflectionRay` (implemented by `Prisma`, forwarded by
+  `PrismaScreenLighting` and `LumaWeavePostProcess`) hands the authored effect's
+  `maxDistance`/`thickness`/`steps` to `Renderer3D` each frame; without the effect,
+  `Renderer3D::setScreenReflections` (defaults 48 m / 0.6 m / 32 steps) applies.
+
+Test: `ssr_shader_compile` (GLSL ES 3.00, GLSL 3.30, Vulkan SPIR-V front ends, CPU only).
+Handoff: `docs/handoffs/museum-ssr-2026-11-29.md`.
+
+### Stage 99.2 — firefly-free, stable SSR (2026-11-29)
+
+Bright emissive strips (LED bars, luma up to 32 after the clamp) and lit spheres left sparse
+white speckles and dust in polished floors, and the pattern changed every frame. Causes: the
+glossy cone sampled 5 taps rotated per pixel, so one tap landing on an HDR strip outweighed the
+other five (firefly); the PRISMA pass used white-noise ray jitter (`pxHash`) and both paths
+re-seeded the jitter every frame although `temporalResolve` is opt-in; hits at the thickness
+limit or grazing the receiver plane at sphere contacts were accepted or rejected per pixel
+(binary); the forward model path traced along the normal-mapped normal, so neighbouring floor
+pixels sent rays in pixel-scale different directions.
+
+- Colour at the hit is read with an energy-preserving 2x2 footprint (`ssrColorSoft`), so thin
+  bright lines are antialiased; the glossy lobe gathers 8 taps on a golden-angle spiral (radius
+  cap 3 % of the screen), each limited to twice the centre's luma, at least 0.3 (`ssrTapLimit`, PRISMA
+  `pxSsrTapLimit`): a lone hot tap no longer forms a speck. (A Karis 1/(1+luma) weighting was
+  tried first: it removed the LED strips' reflections entirely, because a thin strip always
+  shares its footprint with dark texels.)
+- Soft hit confidence: `hit *= (1 - smoothstep(0.5 t, t, gap)) * smoothstep(tol, 4 tol + 3 cm, plane)`
+  so uncertain hits fade to the fallback (environment/probe for models, scene colour for PRISMA).
+- Jitter: interleaved gradient noise, static per pixel in both paths (PRISMA `p2.w` = 0): a
+  per-frame pattern shimmers wherever the temporal neighbourhood clamp keeps the current frame.
+- Models trace along `normalize(mix(geometricNormal, n, 0.35))` and widen the cone by the
+  removed normal-map detail (`roughT`), GLSL and MSL in step.
+
+### Stage 99.3 — no strobing: temporal resolve by default, resolved bloom (2026-11-29)
+
+The museum strobed: the whole frame pulsed and fine edges, texture and the horizon shimmered.
+- `PrismaScreenLighting::jittered()` applied a Halton sub-pixel jitter to the scene camera on
+  every HDR High frame whenever canonical `temporalResolve` was not requested (it needed
+  `AIVERSE_PRISMA_TEMPORAL=1`). The legacy path now never jitters the scene camera; its history
+  only stabilises frame-varying lighting noise.
+- `temporalResolve` runs by default when authored, on HDR High (`prismaOptIn`:
+  `AIVERSE_PRISMA_TEMPORAL=0` is a kill switch). Jitter (`AIVERSE_PRISMA_JITTER=1`) and
+  upscaling stay opt-in.
+- Why full TAA (temporal + jitter) was noisier than temporal alone: bloom, lens flare, streaks,
+  halation, tilt-shift and sun shafts read `src` BEFORE the temporal resolve, i.e. the
+  unresolved jittered frame, so the halos of HDR LED strips followed the jitter. The resolve
+  now runs after shutter blur and DoF and before those passes.
+- `kTemporalResolve` with jitter: a history depth inside the current 3x3 depth range is kept
+  (sub-pixel edges change receiver between phases), depth edges lower the history weight only
+  under real motion, and only large luma outliers lower colour confidence.
+
+Flicker (coordinator metric: mean |a-2b+c| over 16 frames, lower is better; GL llvmpipe,
+960x540, museum cameras 0 and 12, still / `--motion-yaw 0.0004`):
+
+| | cam 0 still | cam 0 move | cam 12 still | cam 12 move |
+|---|---|---|---|---|
+| before, default (legacy jitter) | 1.636 | 1.694 | 1.876 | 1.917 |
+| before, TEMPORAL=1 JITTER=1 | 1.941 | 1.950 | 1.628 | 1.649 |
+| after, default (temporal, no jitter) | **0.720** | **0.885** | **0.791** | 1.137 |
+| after, JITTER=1 | 0.876 | 1.048 | 0.978 | **1.105** |
+
+Handoff: `docs/handoffs/museum-ssr-2026-11-29.md`.
+
+### Stage 99.2 — SSR miss falls back to a local reflection probe (2026-11-29)
+
+Where the forward model SSR misses, `ambSpec` now comes from the box-projected local reflection
+probe of the room when the pixel lies in a probe box (`Renderer3D::setReflectionProbes`, map/recipe
+`"reflectionProbes"`, `engine/render/ReflectionProbes.h`), otherwise from the global environment /
+hemisphere as before. The PRISMA `screenSpaceReflections` pass returns the source colour on a miss,
+which already contains that `ambSpec`, so both SSR paths improve without a change to the march.
+The probe is captured with the same lit model shaders into the scene's linear format (no PRISMA, no
+exposure), so SSR hit and probe are in the same units; the blend weight is unchanged. Handoff:
+`docs/handoffs/museum-probes-2026-11-29.md`; rendering notes in `docs/agents/lighting.md`.
+
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)
 
 SpectraGpuVolumeRenderer.h + SpectraVolumeRenderShaders.h consume current GpuGasGrid cells and solid mask directly, no CPU voxel readback. Compute uses existing TextureResources layout, separate RGBA16F storage output, matching opaque scene depth/color, inverse VP reconstruction and AABB clipping, camera-inside/ortho-compatible ray construction, trilinear fields, Beer-Lambert extinction, HDR temperature emission, ambient/sun Henyey-Greenstein scattering and bounded density self-shadowing, up to four explicit point lights. Bounds: 128 primary steps, 8 shadow steps, <=4,194,304 pixels; one volume per dispatch. Canonical Device ledger output (8 B/pixel) and fence retirement. PRISMA generic frame/view-scoped one-shot SceneHdrContributor callback after local fog before metering/bloom/tonemap; host owns renderer, no PRISMA volume shader or effect duplicate. HDR-capable native Metal/Vulkan only; no silent LDR fallback, no automatic host/Studio wiring yet, no scene shadow-map sampling, no unified overlapping media, no transparent-depth correctness or performance claims. Existing allocator fixture sources test HDR emission >1, opaque clipping, empty grid, allocation return and Vulkan shader compilation. CMake/CTest/shader/real GPU/visual acceptance NOT RUN. Next unified volume graph and Studio/scene host integration.
@@ -4302,3 +4399,87 @@ Declare 1–12 named targets and one producer per target. A target's optional di
 SpectraFX additive emitters and trails accept `blendSpace:"display"`; the default is `linear`. Renderer3D replays prepared particle geometry after PRISMA tone mapping and before HUD, using original scene depth. PRISMA remains the only tone-map owner. Source alpha, fog and opaque occlusion remain active; display contributions do not feed HDR bloom/exposure or temporal effects. Other blend modes reject display space. GPU-only execution must reject this mode; ordinary graph routing uses CPU presentation.
 
 Actual Metal pixel cases and the three-scene Metal/WebGL example are retained under `docs/evidence/issues-additive-metal-20261127` and `docs/evidence/issues-material-effects-{metal,web}-20261127`. Windows/Vulkan and mobile hardware remain unverified. Main integration and publication are separate final steps. See `demos/material-effects` and `docs/particles.md`.
+
+## RT reflections, stages 2–3 — hit materials and shared surface G-buffer (2026-11-29, rt/materials)
+
+`screenSpaceReflections` gains three parameters: `surfaceGBuffer` (0 default, 1 = request the shared surface
+G-buffer), `roughCutoff` (0.8) and `metallicBoost` (1). With `surfaceGBuffer: 1` on an HDR frame,
+`Prisma::wantsSurfaceGBuffer()` asks Renderer3D for the G-buffer; the opaque model pass is then drawn in an MRT
+pass over the same scene colour/depth and also writes `SurfaceGBuffer.h` (RGBA16F: octahedral world normal,
+roughness, metallic; zero where no model surface). SSR uses that normal per pixel (depth reconstruction stays
+the fallback on terrain, lit meshes, sky), fades reflections out above `roughCutoff` and reflects metals at full
+intensity (`metallicBoost`). `PrismaStats::ssrSurfaceGBuffer` reports use. The G-buffer variant is derived from
+the current `kSsr` text at build time (`gbuffer::prismaSsrBody`), so the depth recipe exists once. Without the
+parameter nothing is allocated and model shader sources are byte-identical.
+
+Example: `"postfx": {"effects": [{"type": "screenSpaceReflections", "surfaceGBuffer": 1}]}`.
+Native consumers (stage 4 RT pass) call `Renderer3D::setSurfaceGBufferRequested(true)` and read
+`Renderer3D::surfaceGBuffer()`. RT hit materials (`RtMaterials.h`, `RtHitShading.h`) and bindless texture tables
+(`gfx::Device::createTextureTable`) are described in `docs/handoffs/rt-materials-2026-11-29.md`.
+
+## Ray-traced reflections — `rayTracedReflections` (2026-11-29, rt/reflections stages 4 + 6)
+
+Hardware ray-traced reflections from the surface G-buffer through the Renderer3D TLAS (`RtScene`: every
+drawn / registered rigid object within the ray distance, off screen too), hit materials and textures from the
+RT tables (`RtMaterials.h`, bindless), sun + environment/hemisphere + split-sum environment specular at the
+hit (optional shadow ray). The composite **replaces** the environment specular the model shader added:
+`scene + (L_rt * W - E) * confidence * fade(maxRoughness) * intensity`, with `W` (split-sum weight) and `E`
+(environment specular radiance) written by the same opaque model pass as MRT attachments 2/3 (specular
+G-buffer, `SurfaceGBuffer.h`). Rays that miss keep the raster environment, so nothing is added twice.
+
+```json
+"postfx": {"hdr": "on", "effects": [
+  {"type": "screenSpaceReflections", "intensity": 1.0, "surfaceGBuffer": 1},
+  {"type": "rayTracedReflections", "mode": "hybrid", "resolutionScale": 0.5, "maxRoughness": 0.5}
+]}
+```
+
+Parameters: `intensity` (1), `mode` `hybrid` (default: SSR hit image first, rays only where SSR confidence is
+below `ssrAccept` 0.9; rays that all miss keep an SSR hit for geometry that is not in the TLAS) or `full`
+(rays for every model pixel up to `maxRoughness`), `resolutionScale` (0.5; 1/8 steps), `maxRoughness` (0.5,
+smooth fade from 0.75 x), `rayDistance` (0 = `Renderer3D::setRayTracingDistance`, default 64 m),
+`shadowRays` (false), `samplesPerPixel` (1..4), `temporal` (true: depth reprojection + 3x3 clamp, history per
+view id like the temporal resolve), `ssrAccept` (0.9). High tier by default (Heavy). While it runs the SSR
+composite is skipped (in hybrid SSR only feeds the hit image). Requirements: HDR frame, a device with ray
+tracing and bindless textures (Vulkan `VK_KHR_ray_query` + descriptor indexing, Metal Apple GPU with
+`supportsRaytracing` + argument buffers tier 2); otherwise `wantsRayTracedReflections()` is false, nothing is
+allocated, the frame is byte-identical to the frame without the effect and the effect report gives the reason
+(e.g. `device has no ray tracing`). `PrismaStats::rtReflections / rtHybrid / rtTemporal / rtWidth / rtHeight /
+rtInstances / rtReason`. Renderbench: `--rt-reflections off|ssr|hybrid|full` on any scene;
+`tools/renderbench/rt_reflections.command`. Details, limits and the denoiser interface:
+`docs/handoffs/rt-reflections-2026-11-29.md`.
+
+### Bounces and denoiser (2026-11-29, rt/denoise)
+
+`bounces` (1..4, default 1): a reflection ray that hits a smooth lit surface (roughness at most
+`bounceMaxRoughness`, 0 = `maxRoughness`) continues — mirror ray below roughness 0.05, else GGX VNDF with its
+own noise dimension. At every hit the path keeps direct sun, diffuse ambient, rim and emissive; the hit's
+split-sum environment specular keeps the share `1 - wc` and the continuation replaces the share
+`wc = 1 - smoothstep(0.75 bmr, bmr, roughness)`; throughput `*= (F0 A + B) * occlusion * wc` (never above 1,
+so energy cannot grow with the bounce count), early exit below 0.02, a miss / the last segment ends in that
+environment specular. Capped per quality tier: High 4, Medium 2, Low 1 (`QualityGovernor` lowers the tier).
+`bounces: 1` is byte-for-byte the stage-4 result. Measured: `PrismaStats::rtBounces / rtMeanPathLength /
+rtRaysPerTracedPixel / rtTracedShare` (async readback of the aux image every 30 frames).
+
+Denoiser (`denoise`, default true; `RtDenoise.h`, compute on Vulkan and Metal, no ML), between the ray pass
+and the composite, per view (history per camera through `CameraPostFxPool`):
+1. temporal: firefly clamp (`fireflyClamp` x the neighbours' mean luminance, 0 = off), reprojection by the
+   virtual reflected point (surface + view ray x hit distance) and by the surface (very rough surfaces),
+   rejection by reflector plane distance / normal / roughness / off screen (disocclusion, moved objects), YCoCg
+   variance clipping, history length per pixel up to `historyFrames` (32; mirrors keep none);
+2. `denoiseIterations` (3, 0..5, tier cap 5/3/2) a-trous passes, edge-stopping on plane / normal / roughness /
+   luminance variance, spatial radius = the GGX lobe footprint on screen (roughness, hit distance); mirrors
+   pass through;
+3. depth- and normal-aware upsample to the scene size when `resolutionScale < 1`.
+History reset: first frame, camera cut (> 12 units) or a turn above 45° in one frame, resize, failed frame,
+denoiser off. `denoise: false` keeps the stage-4 minimal temporal clamp (`temporal`); `denoise` with
+`temporal: false` is spatial only. Stats `rtDenoise / rtDenoiseIterations / rtDenoisePasses / rtHistoryReset /
+rtDenoiseReason`; renderbench report `rtReflections.{bounces, meanPathLength, denoise, ...}`.
+
+```json
+{"type": "rayTracedReflections", "mode": "hybrid", "bounces": 2, "denoise": true,
+ "denoiseIterations": 3, "historyFrames": 32, "fireflyClamp": 4}
+```
+
+Sweeps: `tools/renderbench/rt_reflections.command "" denoise` / `"" bounces`, `RT_BOUNCES=2 RT_DENOISE=0 ...`.
+Details, tests and limits: `docs/handoffs/rt-denoise-2026-11-29.md`.

@@ -40,6 +40,8 @@
 #include "Shaders.h"
 #include "BakedShaders.h"
 #include "GiDynamicShaders.h"
+#include "ReflectionProbeShaders.h"
+#include "ModelEnvironmentShaders.h"
 
 namespace aiverse::render::shaders {
 
@@ -47,7 +49,7 @@ namespace aiverse::render::shaders {
     "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
     "struct Inst { mat4 model; vec4 tint; vec4 team; vec4 draw; vec4 anim; vec4 lod; };\n" \
     "layout(std140) uniform U0 { Inst u_inst[AIVERSE_INST]; };\n" \
-    AIVERSE_GLSL_FRAME \
+    AIVERSE_GLSL_MODEL_FRAME \
     "layout(std140) uniform U2 { vec4 m_base; vec4 m_emissive; vec4 m_pbr; vec4 m_misc; vec4 m_uv0; vec4 m_uv1; vec4 m_light; vec4 m_reveal; vec4 m_revealAxis; vec4 m_eyeOptics; };\n" \
     "#if defined(SKINNED)\n" \
     "layout(std140) uniform U3 { vec4 u_joints[240]; };\n" \
@@ -210,17 +212,8 @@ uniform mediump sampler2D tex6;
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
 uniform highp sampler2D tex13;
 layout(std140) uniform U6 { vec4 u_environment; };
-vec3 environmentBand(vec3 d,float band) {
-    float u=fract(atan(d.z,d.x)/6.28318530718+0.5+u_environment.x/6.28318530718);
-    float v=acos(clamp(d.y,-1.0,1.0))/3.14159265359;
-    float atlasHeight=float(textureSize(tex13,0).y);
-    return texture(tex13,vec2((1.0+u*128.0)/130.0,(band*66.0+1.0+v*64.0)/atlasHeight)).rgb*u_environment.y;
-}
-vec2 environmentBrdf(float ndv,float rough,vec2 fallback) {
-    if(textureSize(tex13,0)!=ivec2(130,460))return fallback;
-    return texture(tex13,vec2((1.0+clamp(ndv,0.0,1.0)*128.0)/130.0,(331.0+clamp(rough,0.0,1.0)*128.0)/460.0)).rg;
-}
-#endif
+)" AIVERSE_GLSL_ENVIRONMENT_BAND R"(#endif
+)" AIVERSE_GLSL_REFLECTION_PROBES R"(
 #if defined(LIGHTMAP)
 uniform mediump sampler2D tex7;
 uniform mediump sampler2D tex8;
@@ -290,6 +283,14 @@ void main() {
     int rank=((lp.x & 1) ^ (lp.y & 1))*8+(lp.y & 1)*4+((lp.x>>1) ^ (lp.y>>1))*2+(lp.y>>1);
     float noise=(float(rank)+0.5)/16.0;
     if(v_lod.y>0.5 ? noise<v_lod.x : noise>=v_lod.x)discard;
+#endif
+#if defined(STUDIO_DEBUG_VIEW)
+#if STUDIO_DEBUG_VIEW == 10
+    // LOD levels: instance tint = selected LOD colour, lit from the camera; after the
+    // LOD dither so a transition shows both levels' colours.
+    float lodLight = 0.3 + 0.7 * abs(dot(normalize(v_nrm), normalize(u_camPos.xyz - v_wpos)));
+    o_color = vec4(rtsEncodeScene(v_tint.rgb * lodLight), 1.0); return;
+#endif
 #endif
 #if defined(OUTLINE)
 #if defined(ALPHAMASK)
@@ -407,6 +408,12 @@ void main() {
 #endif
     ao *= mod(m_misc.w,8.0) > 1.5 ? (mod(m_misc.w,8.0) > 3.5 && !gl_FrontFacing ? v_col.r : v_col.a) : 1.0;   // +4: back-face AO in red
     rough = clamp(rough, 0.045, 1.0);
+    // Specular anti-aliasing (Kaplanyan & Hoffman 2016): widen GGX alpha^2 by the screen-space
+    // variance of the shading normal. Flat surfaces are unchanged; sub-pixel curvature (cloth
+    // seams, collars, normal-mapped weave) no longer sparkles or shimmers frame to frame.
+    { vec3 dnx = dFdx(n), dny = dFdy(n);
+      float a2 = rough*rough*rough*rough + min(0.5*(dot(dnx,dnx)+dot(dny,dny)), 0.18);
+      rough = sqrt(sqrt(clamp(a2, 0.0, 1.0))); }
     metallic = clamp(metallic, 0.0, 1.0);
 
     vec3 L = normalize(u_sunDir.xyz);
@@ -475,6 +482,12 @@ void main() {
     env=mix(environmentBand(R,lo),environmentBand(R,min(lo+1.0,3.0)),fract(band))*ambientVisibility;
     AB=environmentBrdf(ndv,rough,AB);
 #endif
+#if defined(AIVERSE_REFLECTION_PROBES)
+    // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
+    float probeTotal;
+    vec3 probeSpec = reflectionProbeSpecular(v_wpos, R, rough, probeTotal);
+    if (probeTotal > 0.0) env = mix(env, probeSpec, probeTotal);
+#endif
     vec3 ambSpec = env * (F0 * AB.x + AB.y);
 #endif
     vec3 direct = sun * ndl * sh;
@@ -482,7 +495,11 @@ void main() {
 #if defined(LIGHTMAP)
     if (giMode == 3) { amb = max(lm - sun * ndl * (1.0 - sh), min(lm, u_gi[3].rgb)); direct = vec3(0.0); }   // subtractive
 #endif
+#if defined(AIVERSE_REFLECTION_PROBES) && AIVERSE_Q > 0
+    ambSpec *= probeTotal > 0.0 ? mix(giOcc, 1.0, probeTotal) : giOcc;   // the probe saw its occluders
+#else
     ambSpec *= giOcc;
+#endif
     vec3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     // Add INDIRECT diffuse only: no extra sun, specular or baked base.
@@ -515,9 +532,16 @@ void main() {
     }
 #if AIVERSE_HDR && AIVERSE_Q > 0
     if (u_trace2.w > 1.5 && m_uv1.y < 0.5 && rough < 0.8) {
-        float hit; vec3 reflected = ssrWater(v_wpos + n * 0.02, n, V, hit);
-        vec3 fresnel = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);
-        col += (reflected * fresnel - ambSpec * ao) * hit * (1.0 - rough) * (1.0 - rough);
+        // SSR replaces the environment/probe specular where it hits (same split-sum weight);
+        // a miss (hit 0) keeps ambSpec, rough lobes fade back to it.
+        // Trace along a softened normal: pixel-scale normal-map detail would scatter neighbouring rays
+        // (speckled reflections); the removed detail widens the glossy cone instead.
+        vec3 ng = dot(shadowNormal, n) < 0.0 ? -shadowNormal : shadowNormal;
+        vec3 nt = normalize(mix(ng, n, 0.35));
+        float roughT = max(rough, min(2.0 * length(n - nt), 0.6));
+        float hit; vec3 reflected = ssrTrace(v_wpos + n * 0.02, nt, V, roughT, hit);
+        hit *= 1.0 - smoothstep(0.45, 0.8, rough);
+        col += (reflected * (F0 * AB.x + AB.y) - ambSpec) * ao * hit;
     }
 #endif
     col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;   // rim, keeps silhouettes readable from the RTS camera
@@ -651,7 +675,7 @@ void main() {
     "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
     "struct Inst { float4x4 model; float4 tint; float4 team; float4 draw; float4 anim; float4 lod; };\n" \
     "struct MU0 { Inst inst[AIVERSE_INST]; };\n" \
-    AIVERSE_MSL_FRAME \
+    AIVERSE_MSL_MODEL_FRAME \
     "struct MU2 { float4 base; float4 emissive; float4 pbr; float4 misc; float4 uv0; float4 uv1; float4 light; float4 reveal; float4 revealAxis; float4 eyeOptics; };\n" \
     "struct MU3 { float4 v[240]; };\n" \
     "struct MU4 { float4 w[16]; float4 channel[16]; float4 info; float4 info2; };\n" \
@@ -890,16 +914,8 @@ struct IcbPbrTextures {
 #endif
 
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
-static float3 environmentBand(texture2d<float> env,sampler smp,float4 params,float3 d,float band){
-    float u=fract(atan2(d.z,d.x)/6.28318530718f+0.5f+params.x/6.28318530718f);
-    float v=acos(clamp(d.y,-1.0f,1.0f))/3.14159265359f;
-    return env.sample(smp,float2((1.0f+u*128.0f)/130.0f,(band*66.0f+1.0f+v*64.0f)/float(env.get_height()))).rgb*params.y;
-}
-static float2 environmentBrdf(texture2d<float> env,sampler smp,float ndv,float rough,float2 fallback){
-    if(env.get_width()!=130u||env.get_height()!=460u)return fallback;
-    return env.sample(smp,float2((1.0f+clamp(ndv,0.0f,1.0f)*128.0f)/130.0f,(331.0f+clamp(rough,0.0f,1.0f)*128.0f)/460.0f)).rg;
-}
-#endif
+)" AIVERSE_MSL_ENVIRONMENT_BAND R"(#endif
+)" AIVERSE_MSL_REFLECTION_PROBES R"(
 fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
                         constant U1& f [[buffer(2)]], constant MU2& sourceMaterial [[buffer(3)]],
                         constant LightU& lu [[buffer(6)]],
@@ -930,6 +946,9 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
                         GI_FARGS
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
                         , constant float4& environment [[buffer(7)]], texture2d<float> tex13 [[texture(13)]], sampler s13 [[sampler(13)]]
+#endif
+#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR)
+                        , texture2d<float> reflectionProbeAtlas [[texture(REFLECTION_PROBE_SLOT)]]
 #endif
 #if defined(VIRTUAL_ALPHA_MASK) && !defined(AIVERSE_ICB_PBR)
                         , texture2d<float> tex15 [[texture(15)]],
@@ -1000,6 +1019,12 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     uint rank=((lp.x & 1u) ^ (lp.y & 1u))*8u+(lp.y & 1u)*4u+((lp.x>>1u) ^ (lp.y>>1u))*2u+(lp.y>>1u);
     float noise=(float(rank)+0.5)/16.0;
     if(in.lod.y>0.5 ? noise<in.lod.x : noise>=in.lod.x)discard_fragment();
+#endif
+#if defined(STUDIO_DEBUG_VIEW)
+#if STUDIO_DEBUG_VIEW == 10
+    float lodLight = 0.3 + 0.7 * abs(dot(normalize(in.nrm), normalize(f.camPos.xyz - in.wpos)));
+    return float4(rtsEncodeScene(in.tint.rgb * lodLight), 1.0);
+#endif
 #endif
 #if defined(OUTLINE)
 #if defined(ALPHAMASK)
@@ -1112,6 +1137,10 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #endif
     ao *= fmod(m.misc.w,8.0f) > 1.5 ? (fmod(m.misc.w,8.0f) > 3.5 && !frontFacing ? in.col.r : in.col.a) : 1.0;   // +4: back-face AO in red
     rough = clamp(rough, 0.045, 1.0);
+    // Specular anti-aliasing (Kaplanyan & Hoffman 2016), as in the GLSL path.
+    { float3 dnx = dfdx(n), dny = dfdy(n);
+      float a2 = rough*rough*rough*rough + min(0.5f*(dot(dnx,dnx)+dot(dny,dny)), 0.18f);
+      rough = sqrt(sqrt(clamp(a2, 0.0f, 1.0f))); }
     metallic = clamp(metallic, 0.0, 1.0);
 
     float3 L = normalize(f.sunDir.xyz);
@@ -1180,6 +1209,12 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     env=mix(environmentBand(tex13,s13,environment,R,lo),environmentBand(tex13,s13,environment,R,min(lo+1.0f,3.0f)),fract(band))*ambientVisibility;
     AB=environmentBrdf(tex13,s13,ndv,rough,AB);
 #endif
+#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR)
+    // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
+    float probeTotal;
+    float3 probeSpec = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, rough, probeTotal);
+    if (probeTotal > 0.0) env = mix(env, probeSpec, probeTotal);
+#endif
     float3 ambSpec = env * (F0 * AB.x + AB.y);
 #endif
     float3 direct = sun * ndl * sh;
@@ -1187,7 +1222,11 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #if defined(LIGHTMAP)
     if (giMode == 3) { amb = max(lm - sun * ndl * (1.0 - sh), min(lm, gi.gi[3].rgb)); direct = float3(0.0); }
 #endif
+#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR) && AIVERSE_Q > 0
+    ambSpec *= probeTotal > 0.0 ? mix(giOcc, 1.0, probeTotal) : giOcc;   // the probe saw its occluders
+#else
     ambSpec *= giOcc;
+#endif
     float3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     col += diff * dynamicGiAt(DYNAMIC_GI_TEXTURE,dgi,in.wpos,n) * ao;
@@ -1219,9 +1258,12 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     }
 #if AIVERSE_HDR && AIVERSE_Q > 0
     if (f.trace2.w > 1.5 && m.uv1.y < 0.5 && rough < 0.8) {
-        float hit; float3 reflected = ssrWater(f, tex11, s11, tex12, s12, in.wpos + n * 0.02, n, V, hit);
-        float3 fresnel = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);
-        col += (reflected * fresnel - ambSpec * ao) * hit * (1.0 - rough) * (1.0 - rough);
+        float3 ng = dot(shadowNormal, n) < 0.0f ? -shadowNormal : shadowNormal;
+        float3 nt = normalize(mix(ng, n, 0.35f));
+        float roughT = max(rough, min(2.0f * length(n - nt), 0.6f));
+        float hit; float3 reflected = ssrTrace(f, tex11, s11, tex12, s12, in.wpos + n * 0.02f, nt, V, roughT, hit);
+        hit *= 1.0f - smoothstep(0.45f, 0.8f, rough);
+        col += (reflected * (F0 * AB.x + AB.y) - ambSpec) * ao * hit;
     }
 #endif
     col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;

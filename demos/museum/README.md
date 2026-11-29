@@ -1,0 +1,178 @@
+# AIVERSE museum — walkable engine demo
+
+A round concrete atrium open to the sky through an oculus. A spiral ramp with a glass railing
+climbs 2.5 turns (11.25 m) along the wall; one themed hall branches off it every half turn, and a
+sign beside every door says what the hall shows. In the middle stands a TerraWeave oak on a bed of
+TerraWeave meadow grass, lit by the sun through the oculus with volumetric shafts.
+
+| Where | Height | What it shows |
+|---|---|---|
+| Atrium | 0 m | volumetric light, TerraWeave Arbor oak and meadow grass, dynamic GI, physical sky |
+| Hall 1 | 0 m | PBR materials: chrome, gold, brushed copper, lacquer, ceramic, walnut, steel, glass, emissive |
+| Hall 2 | 2.25 m | coloured point lights with baked shadows, neon strips |
+| Hall 3 | 4.5 m | dynamic GI: Cornell box, colour bleeding from the red and green walls |
+| Hall 4 | 6.75 m | glass and reflections: tinted glass on a mirror floor (SSR), a true planar mirror on the back wall, chrome |
+| Hall 5 | 9 m | STRATA virtual geometry: three sculptures, 1.4 M triangles (GeometryScene, STRATA on); 38 m LOD gallery behind them |
+| Hall 6 | 1.125 m | animation area (12 x 12 m): VIVID digital humans — four portrait busts (skin, eyes, hair, idle face and expressions) and two walking figures (MotionWeave walk, IK feet, clip blending); a 30 m shooting range lane with firing line and backstop |
+| Light corridor | 0 m | 1000 moving coloured lights (Luma Exact: every light evaluated per pixel, no sampling noise), 16 of them cast ray-traced shadows of the pillars; behind hall 1's back wall, 48 m long |
+| Dark room | 0 m | eye adaptation (auto exposure): dog-leg corridor off the atrium, dim exhibits, star ceiling |
+| Terrace | 11.25 m | view down into the atrium; a stair continues to the roof |
+| Roof | 15.4 m | roof deck with parapets around the drum and the oculus, sky, landscape to the horizon |
+
+Architecture: a 0.4 m thick drum with clean door reveals, a flat landing in front of every door,
+cast-concrete panels in three styles (regular cone tie holes, plugged ties, domed chrome studs),
+linear LED slots, a light line under the handrail. Wear is local: scuff decals at thresholds,
+benches and the stair, a walking line up the ramp; the floor itself is clean polished concrete.
+Outside: a paved plaza and meadow hills to the horizon with distance haze. A light switch sits
+beside every room entrance (data in `walk.switches` for walk mode).
+
+Room content can be added without editing the generator: `tools/renderbench/museum_rooms/<id>.py`
+with `build(hall, ctx)` (see `museum_rooms/__init__.py`); room frames are published in
+`scene.json` `museum.halls[]`. `python3 tools/renderbench/museum_check.py <scene>` checks the
+geometry (degenerate and coplanar overlapping surfaces, walk steps/headroom, oculus seam).
+`run.command` regenerates the scene when the generator is newer than `scene/scene.json`.
+
+## Walk
+
+Double-click `run.command` (macOS, Metal). The first run configures a KINGSTON build with
+`-DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON`, builds `aiverse_renderbench` and
+`aiverse_terraweave_vegetation`, exports the tree and grass, cooks the STRATA hierarchy once
+(several minutes; later loads take under a second), renders the stills and opens the museum.
+
+Controls: click the window to capture the mouse · WASD walk · Shift run · Space jump ·
+F fly (E / Q up and down, F again to land) · G streaming overlay · Esc releases the mouse, Esc again quits.
+
+Time of day: the bar at the bottom of the window has four buttons, **Утро · Morning**, **День · Day**,
+**Вечер · Evening**, **Ночь · Night**, also on keys **1 2 3 4** (keys work while the mouse is captured;
+release the mouse with Esc to click the buttons — a click on the bar never starts mouse look). A switch
+blends in 1.5 s: sun direction, colour and intensity, sky/ground ambient, physical sky (it follows the
+sun; sun radiance and cloud coverage per preset), volumetric shafts (density and tint) and the dynamic
+GI sun/sky (re-traced after each switch, the light builds up again over a few seconds). At night a
+moon-level light from above remains; the LED slots, point lights and emissive materials
+(`nightGlow`) light the halls. Presets are data: `demos/museum/time-of-day.json`, referenced from
+`scene.json` `walk.timeOfDay` (`run.command` adds the reference; an inline object works too).
+
+Light switches: a switch plate beside every hall entrance. Look at it from up to 1.5 m (a dot marks
+the centre of the view while the mouse is captured) and the hint **E — свет** appears; **E** or a
+left click toggles it (in fly mode only the click, E flies up). The rocker flips, the room's point
+lights fade off/on in 0.3 s and its LED strips dim with them. Point lights stay in the static light
+grid with their baked shadows: only their radiance records are rewritten and re-uploaded
+(`StaticLightGrid::setLightScale`, `LightSystem::updateStaticLightGrid`). Dynamic GI re-traces the
+room's bounce after each toggle. Data: `scene.json` `walk.switches` (written by the generator).
+
+Tree life cycle (bottom bar, `apps/renderbench/WalkTree.h`): T plays the oak's growth from a
+sprout through maturity, old age and death to a standing snag; `[` / `]` jump between stages;
+with the mouse released (Esc) the bar's stage buttons and age slider work. 28 age steps are
+generated by the engine (Arbor growth/canopy/deadwood) and uploaded once at start. The trunk
+and limbs thicker than 4 cm collide (capsules along the visible wood, rebuilt per step).
+
+Modes (`./run.command <mode>` or a `.mode` file): `walk`, `stills`, `tour`, `walktest`
+(autopilot up the ramp into hall 2, reports the final position), `diag` (16-frame temporal noise).
+
+## Shooting range (hall 6)
+
+The lane behind the firing-line counter of hall 6 (u 12..42) is a working range. Three weapons lie on
+rubber mats on the counter: the Springfield XD sub-compact (first-person arms rig), a T77 and an AKM
+(display only). At the counter: **E** picks up the pistol (E again puts it back; walking away from
+the counter returns it), **left click** fires, **R** reloads (10-round magazine, 60 in reserve).
+Six steel plates at 20, 28 and 36 m react to where they are hit: the upper face knocks a plate down
+(it stands up again after 3 s), an outer edge spins it on its post, a low hit makes it wobble. Holes
+stay on the plates and the backstop, sparks and dust fly, the scoreboard over the lane counts
+score, hits, shots and rounds left.
+
+- Logic: shared ECS library `engine/mechanics/EcsReactiveTargets.h` (`ecs-reactive-targets`, skill
+  `aiverse-ecs-reactive-targets`) over the shared hitscan resolution, ammo/reload and cadence
+  components, in a 60 Hz `Simulation`; host `apps/renderbench/WalkRange.h` (one `WalkHost::interact`
+  hook). Shots fire only with the pistol in hand inside the firing zone: the rest of the museum stays
+  a walk. Walls and the backstop stop shots through the Box3D walk collision.
+- Presentation: `render::Animator` plays the GLB's idle/walk/fire/reload clips; SpectraFX
+  `ParticleSystem` muzzle flash, sparks and dust; `render::ImpactMarkBuffer` holes; procedural synth
+  sounds through the engine `AudioEngine`; camera-attached crosshair and hit marker (red: knock-down).
+- Content: `tools/renderbench/museum_rooms/range.py` (posts, mats, key plaque, scoreboard frame,
+  credits sign, one light; data in `scene.json museum.halls[range].data.range`).
+- Weapon models are third-party, CC BY 4.0, not in this repository: put
+  `fps_pistol_animations.glb`, `t77_handgun.glb` and `akm.glb` into `demos/museum/assets-incoming/`
+  (gitignored; package draft and full attribution in `packages/museum-range-weapons/`). A missing
+  file only disables that weapon (stderr says which).
+
+Credits: "FPS pistol animations" by Cransh (arms "FP Arms" by bumstrum, pistol "Springfield Armory XD
+Mod.2 Sub-Compact" by raimeiyonke), "T77 Handgun" by 4d_Bob, "AKM" by suspensy — all CC BY 4.0,
+sketchfab.com.
+
+## How it is built
+
+- `tools/renderbench/museum_showcase.py` writes everything procedural, with `museum_arch.py`
+  (architecture on one shared angle grid: watertight, smooth normals) and `museum_textures.py`:
+  architecture (`museum.gltf`, ~38 k triangles: collision mesh and shadow casters), high-poly props,
+  glass and wear decals (`detail.gltf`), plaza and hills (`landscape.gltf`),
+  STRATA sculptures (`strata/*.gltf` + `strata.json`), signs (text in Inter from `third_party/fonts`),
+  PBR textures with wear, the renderbench recipe, a camera tour, the TerraWeave ground snapshot.
+- `run.command` exports `aiverse_terraweave_vegetation --catalog botanical` (oak scaled 0.58 to fit
+  inside the ramp, nine meadow grass patches) and puts them into `scene.json`.
+- renderbench gained `--walk` (`apps/renderbench/WalkHost.h`): the engine's kinematic capsule
+  `physics::stepCharacter` on a static Box3D mesh of the opaque architecture plus
+  `render::CameraLook`; the window renders at the display's real pixel size. Recipes also accept
+  `"geometryScene"` (GeometryScene with STRATA/HLOD) and per-model `"scale"`.
+- The mirror on the back wall of hall 4 is the engine's planar mirror (recipe `"planarMirrors"`,
+  `engine/render/PlanarMirror.h`): the hall is drawn once more from the camera reflected in the
+  mirror plane (clipped at the plane) into a 3/4-resolution target, only while the mirror is in view
+  and within 16 m; otherwise the polished panel behind it shows. Camera 8 `Hall4-Mirror` looks at it.
+- Every hall, the dark room and the atrium have a local reflection probe (recipe `"reflectionProbes"`,
+  `engine/render/ReflectionProbes.h`): box = the room, captured 2.5 m inside the door at 1.8 m a few
+  frames after load and again after a time-of-day change. Where SSR misses (looking down at a
+  floor: its reflected rays leave the top of the screen) glossy floors and metals reflect the box-
+  projected hall instead of the sky hemisphere. `AIVERSE_REFLECTION_PROBES=0` switches them off.
+  `run.command` regenerates the scene when the generator is newer than `scene/scene.json`.
+- Lighting: point lights in the static light grid with baked cube shadows (≤ 32 lights) instead of
+  Luma. Luma's screen-space light buffer is capped at 32–64 k pixels (1/8 of 1080p), which looked
+  pixelated and shimmered while moving; the grid is per-pixel at full resolution.
+- Light corridor (behind hall 1's back wall, camera `Corridor-Lights`, switch left of its door):
+  1000 moving Luma sources from recipe `"movingLights"` (`engine/render/LumaLightChoreography.h`,
+  data in `tools/renderbench/museum_rooms/corridor.py`), shaded with Luma `quality:"exact"` —
+  full resolution, every light of a cluster evaluated, no light sampling, no temporal history, so
+  nothing flickers — composed over the museum's static grid (`compose:"staticGrid"`; the 32 grid
+  lights are unchanged). Only the corridor's triangles cast Luma shadows (`region`). Metal/Vulkan;
+  on GL the corridor shows the light glows only. Lights follow the frame clock (`--video` fixed steps).
+
+## Content streaming
+
+The halls are not loaded at start. Each hall is a streaming cell (`"streaming"` in `scene.json`,
+written by the generator): its high-poly detail (`detail_<hall>.gltf` with its textures) and, in
+hall 5, the whole STRATA GeometryScene are decoded on a worker when the visitor comes within
+26 m (30 m for STRATA) of the hall, published on the render thread, and freed (after the GPU
+finished with them) beyond 34 m (38 m). A hall is seen only through its door, so from behind the
+door's plane (another hall above or below) it counts as invisible and is released. Movement is
+predicted 1.5 s ahead. While walking the content is resident before the door comes into view; in
+fly mode (F) fly up out of the oculus or behind a hall to watch halls go and come back.
+
+G shows a beacon above every door (grey unloaded, amber loading, green resident, red failed), the
+per-hall state and megabytes in the window title, and prints a table to the terminal. The run
+report (`walk` / `walktest` JSON) has `streaming`: per-hall state, loads, load times, resident
+and peak bytes, frames in which a non-resident hall was inside the view frustum (walking must
+be 0), and every event. `AIVERSE_STREAMING=off` loads everything at start (A/B).
+
+Not streamed: the architecture (`museum.gltf`, incl. hall props such as plinths and the Cornell
+box): it is the collision mesh and the input of the baked point shadows, light grid and dynamic GI.
+
+## Verified
+
+Mac Studio M3 Ultra, Metal, `--profile full`: eight stills complete; frozen-camera temporal noise
+0.61 (hall 1) and 1.52 (atrium, mostly foliage) mean RGB8 difference between frames; the autopilot
+walked from the spawn around the sign and planter, up the ramp and into hall 2 (feet at 2.245 m,
+22 of 23 waypoints; the last one is behind a pillar, which correctly blocked it).
+
+## Limits
+
+- Collision covers the opaque architecture, the oak's trunk and limbs; props, glass panels and
+  STRATA sculptures can be walked through (the railing kerb and handrail are solid).
+- Dynamic GI runs on the CPU backend (the GPU path fails on publication here).
+- Glass is alpha-blended (no refraction). Point-light shadows are baked cube maps (128 px; 256 for the
+  central atrium light, 192 in halls 2 and 3, 160 for the ramp uplights: `pointLights[].shadowResolution`),
+  filtered with a seam-continued tent PCF and a normal offset.
+- The atrium shell, hall walls and ceilings use two-sided materials so they cast the sun shadow (the sun
+  shadow pass culls back faces); the sun enters only through the oculus. STRATA sculptures are not in the
+  baked point-shadow geometry, so they cast no point-light shadows.
+- The planar mirror does not show the PRISMA sky, particles or terrain/custom renderers (none in hall 4);
+  one mirror is rendered per frame.
+- Luma is not used: its screen buffer resolution is too low for close-up hero lighting.
+- Windows/Vulkan, Web and mobile are not checked; the only HUD is the time-of-day bar — the signs are the guide.

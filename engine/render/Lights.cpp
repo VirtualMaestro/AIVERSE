@@ -154,6 +154,27 @@ bool LightSystem::setStaticRadiance(float3 points,float3 sun,float3 sky) {
     pointScale_=points;sunScale_=sun;skyScale_=sky;return true;
 }
 
+bool LightSystem::updateStaticLightGrid(const StaticLightGrid& grid,const std::vector<uint32_t>& changedTexels) {
+    if(changedTexels.empty())return true;
+    if(!dev_||!staticGrid_.valid()||grid.texels.empty()||grid.size.w!=2048||grid.texels.size()%2048||
+       grid.size.x!=gridSize_.x||grid.size.y!=gridSize_.y||grid.size.z!=gridSize_.z||grid.size.w!=gridSize_.w||
+       grid.origin.x!=gridOrigin_.x||grid.origin.y!=gridOrigin_.y||grid.origin.z!=gridOrigin_.z||grid.origin.w!=gridOrigin_.w)
+        return setStaticLightGrid(grid);
+    constexpr int width=2048;
+    const int rows=int(grid.texels.size()/width);
+    std::vector<int> dirty;dirty.reserve(changedTexels.size());
+    for(uint32_t t:changedTexels){if(t>=grid.texels.size())return false;dirty.push_back(int(t/width));}
+    std::sort(dirty.begin(),dirty.end());dirty.erase(std::unique(dirty.begin(),dirty.end()),dirty.end());
+    for(size_t i=0;i<dirty.size();){
+        size_t j=i+1;while(j<dirty.size()&&dirty[j]==dirty[j-1]+1)++j;   // contiguous row runs
+        gfx::TextureUploadDesc u;u.x=0;u.y=dirty[i];u.width=width;u.height=int(j-i);
+        u.rowPitchBytes=width*int(sizeof(float4));u.data=grid.texels.data()+size_t(dirty[i])*width;
+        if(u.y+u.height>rows||!dev_->updateTextureRegion(staticGrid_,u))return setStaticLightGrid(grid);
+        i=j;
+    }
+    return true;
+}
+
 bool LightSystem::setStaticLightGrid(const StaticLightGrid& grid) {
     if(!dev_ || !dev_->supports(gfx::PixelFormat::RGBA32F))return false;
     if(!grid.texels.empty()&&(grid.size.w!=2048||grid.texels.size()%2048||grid.texels.size()>4194304))return false;
@@ -309,6 +330,7 @@ void LightSystem::shutdown() {
 void LightSystem::begin(const Camera& cam, float aspect) {
     contacts_.clear();
     lights_.clear();
+    haloOnly_.clear();
     decals_.clear();
     shadowLight_ = -1;
     reflReady_ = false;
@@ -377,6 +399,13 @@ void LightSystem::replayPrepared(const PreparedFrame& frame) {
 void LightSystem::add(const PointLight& l) {
     if (quality_ == LightQuality::Off || lights_.size() >= kMaxLights || l.radius <= 0.01f || l.intensity <= 0.0f) return;
     lights_.push_back(l);
+}
+
+void LightSystem::addHalo(float3 pos, float size, float3 color, float alpha) {
+    if (quality_ == LightQuality::Off || size <= 0 || alpha <= 0 || haloOnly_.size() >= 4096) return;
+    if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z) || !std::isfinite(size) || !std::isfinite(alpha)) return;
+    PointLight l; l.pos = pos; l.color = color; l.halo = size; l.haloAlpha = alpha;
+    haloOnly_.push_back(l);
 }
 
 bool LightSystem::prepareSpotShadow() {
@@ -564,8 +593,7 @@ bool LightSystem::requestPlanarReflectionColorReadback(
            dev_->readColorTextureAsync(reflColor_, std::move(callback));
 }
 
-void LightSystem::bind(int uniformSlot, int textureSlot, int reflectionSlot) {
-    if (!dev_) return;
+gfx::TextureHandle LightSystem::prepareUniforms() {
     const bool useMap = mapReady_ && mapHasLights_ && quality_ != LightQuality::Off;
     u_.map[0] = mapX_; u_.map[1] = mapZ_; u_.map[2] = 1.0f / mapExtent_; u_.map[3] = useMap ? 1.0f : 0.0f;
     u_.info[1] = kMapRange;
@@ -583,9 +611,25 @@ void LightSystem::bind(int uniformSlot, int textureSlot, int reflectionSlot) {
     const float4 zero{};
     std::memcpy(u_.gridOrigin,grid?&gridOrigin_:&zero,sizeof(float4));
     std::memcpy(u_.gridSize,grid?&gridSize_:&zero,sizeof(float4));
+    return grid ? staticGrid_ : useMap ? map_ : black_;
+}
+
+void LightSystem::bind(int uniformSlot, int textureSlot, int reflectionSlot, bool mapReflections) {
+    if (!dev_) return;
+    const gfx::TextureHandle texture = prepareUniforms();
+    if (!mapReflections) u_.env[0] = 0.0f;
     dev_->setUniforms(uniformSlot, &u_, sizeof u_);
-    dev_->setTexture(textureSlot, grid ? staticGrid_ : useMap ? map_ : black_);
+    dev_->setTexture(textureSlot, texture);
     if (reflectionSlot >= 0) dev_->setTexture(reflectionSlot, reflReady_ ? reflColor_ : black_);
+}
+
+bool LightSystem::rayTracingSnapshot(LightUniforms& uniforms, gfx::TextureHandle& texture) {
+    if (!dev_) return false;
+    texture = prepareUniforms();
+    uniforms = u_;
+    uniforms.sky[1] = 0.0f;
+    uniforms.env[0] = 0.0f;   // the hit is shaded by rays: no light-map reflection estimate there either   // no planar water reflection lookup at a ray hit (screen-space texture)
+    return texture.valid();
 }
 
 void LightSystem::addContactShadow(float3 c, float hx, float hz, float strength, bool box, float softness) {
@@ -606,7 +650,7 @@ void LightSystem::drawHalos(const mat4& viewProj, bool decals) {
     }
     if (!dev_ || quality_ == LightQuality::Off || !haloPipe_.valid()) return;
     halos_.clear();
-    for (const PointLight& l : lights_) {
+    for (const auto* list : {&lights_, &haloOnly_}) for (const PointLight& l : *list) {
         if (l.halo <= 0 || l.haloAlpha <= 0) continue;
         const float3 r = camRight_ * l.halo, u = camUp_ * l.halo;
         // colour in display space: keep the hue, cap the brightness

@@ -112,6 +112,16 @@ public:
     // Procedural/offline callers may supply immutable CPU models instead of files.
     // Borrowed image handles must outlive the scene. GPU geometry is owned by the scene.
     void loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget=2000000);
+    // Streaming publication: sources decoded off-thread (loadModel on a worker) plus a
+    // reader for the rest (cooked STRATA, sources not prepared). Owner thread only.
+    void loadPrepared(gfx::Device& dev,const Json& json,std::map<std::string,std::unique_ptr<Model>> models,size_t vertexBudget,const FileReader& reader);
+    // Before retiring a scene that a Renderer3D drew: drop that renderer's pointer-keyed
+    // caches of every Model this scene owns (sources, HLOD proxies, STRATA aliases).
+    void detachRenderer(Renderer3D& renderer) const;
+    // Worker-safe CPU step for loadPrepared: the upload preparation the load itself would do for a
+    // source that every instance draws through STRATA (no generated LOD chain), so it does not run on
+    // the owner thread. Leaves any other source untouched (HLOD, geometry policies, auto/LOD routes).
+    static void prepareStrataSourceOffThread(const Json& json,const std::string& file,Model& model);
     // Full Device idle proof is required at final teardown. Live reload
     // instead moves old resident Models/HLOD proxies into the ordered queue.
     void shutdown(gfx::Device& dev);
@@ -384,6 +394,19 @@ public:
         return strataDebugStats_;
     }
     const Stats& stats() const { return stats_; }
+    // Opt-in per-instance report of the last main-camera draw (reset by draw()):
+    // what each instance submitted and, for STRATA, the detail of its selected
+    // cluster frontier. Also feeds Renderer3D's LOD-levels debug view
+    // (studio debug mode 10), which tints STRATA draws by meanCoarseness.
+    struct InstanceFrame {
+        std::string id;                 // instance "id" from the scene JSON
+        bool strata = false;            // drawn through the portable STRATA route
+        uint64_t triangles = 0;         // triangles of the submitted model (STRATA alias or source)
+        uint64_t sourceTriangles = 0;   // triangles of the full-detail source
+        strata::SelectionDepthSummary depth; // STRATA only
+    };
+    void setInstanceFrameReportEnabled(bool on) { instanceFrameReport_ = on; if (!on) instanceFrames_.clear(); }
+    const std::vector<InstanceFrame>& instanceFrames() const { return instanceFrames_; }
     const std::vector<std::string>& warnings() const { return warnings_; }
     static void validate(const Json& json);
     size_t instanceCount() const { return instances_.size(); }
@@ -393,7 +416,7 @@ private:
     struct Instance { Model* model=nullptr; mat4 world; GeometryPolicy policy; Model* surfaceProxy=nullptr; float proxyPixels=96; StaticModelCache cache,proxyCache; float3 min,max; uint32_t layers=1;
         // Instance "strata": 1 force STRATA, -1 force the LOD path, 0 auto (the
         // per-model decision). strataRoute: this instance draws through STRATA.
-        int8_t strataForce=0; bool strataRoute=true; };
+        int8_t strataForce=0; bool strataRoute=true; std::string id; };
     struct Group {
         std::vector<size_t> instances;
         int left=-1,right=-1;
@@ -497,6 +520,10 @@ private:
     strata::DebugViewOptions strataDebugView_{};
     bool strataDebugRightHalf_=false, strataDebugSuppressed_=false, strataInsetPass_=false;
     strata::DebugDrawStats strataDebugStats_{};
+    bool instanceFrameReport_=false;
+    std::vector<InstanceFrame> instanceFrames_;
+    // Last frontier summary per instance (kept while a plan is reused).
+    std::map<const Instance*,strata::SelectionDepthSummary> strataDepthSummaries_;
     bool strataDebugGeometryCapture_=false;
     std::map<const Model*,std::shared_ptr<strata::DebugGeometry>>
         strataDebugGeometry_;

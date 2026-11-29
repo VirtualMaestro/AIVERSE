@@ -1,5 +1,7 @@
 // Renderer3D: models (PBR materials, GPU skinning, alpha modes) — shader permutations, culling,
 // sorting and the per-draw uniform blocks. See ModelShaders.h for the uniform layouts.
+#include "RtMaterials.h"
+#include "SurfaceGBuffer.h"
 #include "Renderer3D.h"
 #include "BspVisibility.h"
 #include "../gfx/GpuTier.h"
@@ -108,6 +110,7 @@ static_assert(kJointFloats * 4 <= 4096, "joint palette must fit a 4 KB uniform b
 
 constexpr uint32_t kKeyDrawCallView = 32768;
 constexpr uint32_t kKeyModelEnvironment = 1u << 16;
+constexpr uint32_t kKeyReflectionProbes = 1u << 21; // ReflectionProbes.h atlas at the first free texture slot
 constexpr uint32_t kKeyDynamicGi = 1u << 25; // isolated opt-in model shader variant
 constexpr uint32_t kKeyMaterialInstancePalette = 1u << 27; // editor draw-call diagnostic shader permutation
 constexpr uint32_t kKeyModelVirtualTexture = 1u << 28;
@@ -424,6 +427,7 @@ void Renderer3D::retireModelPrograms() {
     // Pending native compiler jobs own their own cancellation semantics.
     // They are never mistaken for completed shader handles.
     pendingModelPipes_.clear();
+    surfaceGBufferBroken_ = false;   // new shader generation: retry the MRT permutation
     pendingColorWarms_.clear(); // invalidated pipeline handles must not be polled
     failedColorWarms_.clear(); // failures belong to this retired pipeline generation
     modelPipes_.clear();
@@ -469,6 +473,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool twoSided = !outline && it.mat->doubleSided;
     const bool giPhase = phase == 1 || phase == 2;
     const bool surfaceCapture=lumaSurfaceCapture_ && giPhase;
+    // Surface G-buffer MRT permutation: only inside Renderer3D's split opaque model pass.
+    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : 1) : 0;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
     const bool lightmap = giPhase && it.gi == 1, probes = giPhase && it.gi == 2;
     // tex13 is Shader Graph's first sampler; opt-in GI and graph materials
@@ -499,7 +505,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         modelError_="dynamic GI exceeds base PBR fragment texture budget";
         return {};
     }
-    const uint32_t shaderKey = (environment ? kKeyModelEnvironment : 0u) | (vtSampling ? kKeyModelVirtualTexture : 0u) |
+    const int usedTextureSlots=modelUsedTextureSlots(sampling,graph?graph->textures.size():0,shadow,dynamicGi,environment);
+    const int probeSlot=modelReflectionProbeSlot(usedTextureSlots,giPhase,shadow,materialCapture);
+    const uint32_t shaderKey = (environment ? kKeyModelEnvironment : 0u) | (probeSlot >= 0 ? kKeyReflectionProbes : 0u) | (vtSampling ? kKeyModelVirtualTexture : 0u) |
         (vtTrilinear ? kKeyModelVirtualTrilinear : 0u) |
         (alphaR8 ? kKeyModelVirtualAlpha : 0u) |
         gpuInstanceShaderBit | (materialCapture ? 0u : studioShaderBits) |
@@ -513,10 +521,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const ModelShaderKey skey{shaderKey, selectedGraph};
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt};
     const auto blendMode=blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -546,6 +554,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if (morph) defs += "#define MORPH 1\n";
         if (normalMap) defs += "#define NORMALMAP 1\n";
         if (environment) defs += "#define AIVERSE_MODEL_ENVIRONMENT 1\n";
+        if (probeSlot >= 0) defs += reflection_probe::defines(probeSlot);
         if (mask) defs += "#define ALPHAMASK 1\n";
         if (alphaR8) defs += "#define VIRTUAL_ALPHA_MASK 1\n";
         if (vtSampling) defs += "#define AIVERSE_MODEL_VT 1\n";
@@ -584,7 +593,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         if (lightmap || probes) defs += "#define AIVERSE_GIQ " + std::to_string(bakedQuality_ == BakedQuality::Low ? 1 : 2) + "\n";
         defs += "#define AIVERSE_Q " + std::to_string(int(matQuality_)) + "\n";
         std::string vs = defs + (shadow ? shaders::kModelShadowVS : shaders::kModelVS);
-        std::string fs = defs + (shadow ? shaders::kModelShadowFS : shaders::kModelFS);
+        std::string fs = defs + (probeSlot >= 0 ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +
+            (shadow ? shaders::kModelShadowFS : shaders::kModelFS);
         std::string msl = defs + (shadow ? shaders::kModelShadowMSL : shaders::kModelMSL);
         if(dynamicGi && vtSampling) {
             // Resolve names before the Vulkan source binding translator sees them.
@@ -708,8 +718,20 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelError_ = "model virtual-texture shader insertion failed";
             return {};
         }
+        // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
+        // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
+        if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || !gbuffer::injectModelMsl(msl) ||
+                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))))) {
+            modelError_ = "surface G-buffer model shader injection failed";
+            ShaderEntry failedEntry;
+            failedEntry.failed = true;
+            modelShaders_.push_back({skey, failedEntry});
+            modelPipes_.push_back({pkey, {}});
+            return {};
+        }
         gfx::ShaderDesc sd;
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
+        sd.linearTarget = gbufferMrt;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
         // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
         sd.uniformSlots = dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment) ? 7 : (shadow ? 5 : 6);
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :
@@ -717,6 +739,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             graphTextureSlot+int(graph->textures.size()) : shadow ? 9 : 13);
         sd.textureSlots=std::max(sd.textureSlots,dynamicGi ? dynamicGiTextureSlot+1 : 0);
         if(environment)sd.textureSlots=std::max(sd.textureSlots,14);
+        if(probeSlot>=0)sd.textureSlots=std::max(sd.textureSlots,probeSlot+1);
         sd.label = shadow ? "model shadow" : "model"; // U5/tex9: lights, tex10: height field
         ShaderEntry e;
         if (warmingPipelines_) e.job=dev_->createShaderAsync(sd);
@@ -773,6 +796,14 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.colorWrite = false;
         }
         pd.label = shadow ? "model shadow" : outline ? "model outline" : depthAfter ? "model depth" : "model";
+        if (gbufferMrt) {
+            pd.colorFormat = gfx::PixelFormat::RGBA16F;
+            pd.colorAttachmentCount = gbufferMrt == 2 ? 4 : 2;
+            pd.additionalColorFormats[0] = gfx::PixelFormat::RGBA16F;
+            pd.additionalColorFormats[1] = gfx::PixelFormat::RGBA16F;   // specular weight W (RT composite)
+            pd.additionalColorFormats[2] = gfx::PixelFormat::RGBA16F;   // environment specular E
+            pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : "model + surface G-buffer";
+        }
         if (warmingPipelines_) {
             auto job=dev_->createPipelineAsync(pd);
             if (!job(ph)) { pendingModelPipes_.push_back({pkey,std::move(job)}); warmingPending_=true; return {}; }
@@ -1198,6 +1229,8 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         return;
     }
     const bool customVertexStream = overrideStatus == ModelVertexOverrideStatus::Ready;
+    // Ray tracing selection happens here, before any culling (RtScene.h).
+    if (rtScene_) collectRayTracingModel(d, customVertexStream);
     // Initial acceptance gate: only dedicated, dynamic Metal source geometry.
     // Never participate in shared/static/persistent GPU command generation.
     if (customVertexStream &&
@@ -1294,7 +1327,20 @@ void Renderer3D::drawModel(const ModelDraw& d) {
     const bool inView = customVertexStream || unboundedDisplacement || (cache?modelBoxVisible(viewProj_,cache->min,cache->max):modelBoxVisible(viewProj_ * d.world, c - e - margin, c + e + margin));
     const bool inShadow = quality_ != ShadowQuality::Off && !(d.flags & kDrawNoCastShadow) && (d.tint.w >= 0.99f || (d.flags & kDrawKeepShadow)) && d.dissolve <= 0 &&
                           (customVertexStream || unboundedDisplacement || (cache?modelBoxVisible(lightViewProj_,cache->min,cache->max):modelBoxVisible(lightViewProj_ * d.world, c - e - margin, c + e + margin)));
-    if (!inView && !inShadow) return;
+    if (!inView && !inShadow) {
+        // A reflection probe bake this frame (Renderer3DProbes.cpp) re-culls rigid parts per cube face.
+        if (!probeCaptureKeep_ || customVertexStream || unboundedDisplacement) return;
+        float3 lo, hi;
+        if (cache) { lo = cache->min; hi = cache->max; }
+        else {
+            lo = {1e30f, 1e30f, 1e30f}; hi = {-1e30f, -1e30f, -1e30f};
+            for (int k = 0; k < 8; ++k) {
+                const float3 q = d.world.transformPoint({c.x + (k & 1 ? e.x : -e.x), c.y + (k & 2 ? e.y : -e.y), c.z + (k & 4 ? e.z : -e.z)});
+                lo = min3(lo, q); hi = max3(hi, q);
+            }
+        }
+        if (!probeCaptureKeeps(lo, hi)) return;
+    }
     const std::vector<mat4>& world = d.nodeWorld && d.nodeWorld->size() == m->nodes.size() ? *d.nodeWorld : m->bindWorld;
     const std::vector<Material>& mats = d.materials && d.materials->size() >= m->materials.size() ? *d.materials : m->materials;
     const bool usePose = d.pose && d.pose->size() == m->nodes.size();
@@ -1315,7 +1361,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
     const bool packetEligible = !customVertexStream && trackedModelCount_ == 0 &&
         staticRenderPacketsEnabled_ && !m->batching.independentShadowLod && !gpuPacketLod && !specialDraw &&
         staticRenderPacketDrawCandidate(d, activeDisplacement, bakedActive(),
-                                        lodDiagnosticsEnabled_, eligibility);
+                                        lodDiagnosticsEnabled_ || modelLodReportEnabled_, eligibility);
     const size_t packetStart = modelItems_.size();
     std::vector<int> packetSelectedMeshes;
     bool packetHasFade = false;
@@ -1442,6 +1488,17 @@ void Renderer3D::drawModel(const ModelDraw& d) {
     }
     if (packetEligible)
         packetSelectedMeshes.assign(m->nodes.size(), -1);
+    // Opt-in per-draw LOD report (index: entries may reallocate in this call).
+    size_t lodReportIndex = SIZE_MAX;
+    if (modelLodReportEnabled_ && d.persistentId != 0) {
+        for (size_t k = 0; k < modelLodReport_.size(); ++k)
+            if (modelLodReport_[k].persistentId == d.persistentId) { lodReportIndex = k; break; }
+        if (lodReportIndex == SIZE_MAX && modelLodReport_.size() < 4096) {
+            lodReportIndex = modelLodReport_.size();
+            modelLodReport_.push_back({});
+            modelLodReport_.back().persistentId = d.persistentId;
+        }
+    }
     for (int n : m->order) {
         if(d.nodeMask&&!(*d.nodeMask)[size_t(n)])continue;
         const Node& node = m->nodes[size_t(n)];
@@ -1609,6 +1666,14 @@ void Renderer3D::drawModel(const ModelDraw& d) {
             packetHasFade |= lodBlend.incoming >= 0;
         }
         ++modelStats_.lodNodes[std::min<size_t>(level, 3)];
+        if (lodReportIndex != SIZE_MAX && nodeView) {
+            auto& entry = modelLodReport_[lodReportIndex];
+            ++entry.visibleNodes;
+            ++entry.levels[std::min<size_t>(level, 3)];
+            if (lodBlend.incoming >= 0) ++entry.transitions;
+            if (!baseMesh.lods.empty()) ++entry.withChain;
+            entry.maxChainLevels = std::max(entry.maxChainLevels, uint32_t(baseMesh.lods.size()));
+        }
         if (lodDiagnosticsEnabled_ && nodeView) {
             ++modelStats_.cameraLodNodes[std::min<size_t>(level, 3)];
             if (baseMesh.lods.empty()) ++modelStats_.cameraNoLodChains;
@@ -1724,6 +1789,8 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                 }
             }
             if(!shadowOnly&&lodBlend.incoming>=0){it.lodThreshold=lodBlend.progress;it.lodInvert=(part==0);}
+            it.lodTintLevel=d.debugLodLevel>=0.f?d.debugLodLevel:baseMesh.lods.empty()?-1.f:
+                float(level+(part==1&&!shadowOnly&&lodBlend.incoming>=0?1u:0u));
             it.firstIndex = p.firstIndex; it.indexCount = p.indexCount;
             // Restrict GPU LOD to a single compatible rigid primitive in each
             // of exactly two meshes. Complex materials and fading stay on CPU.
@@ -1780,6 +1847,8 @@ void Renderer3D::drawModel(const ModelDraw& d) {
                 (bspCluster < 0 || meshIndex != node.mesh ||
                  m->bspVisibility->visible(bspCluster, originalPrimitive));
             it.inShadow = nodeShadow && it.castShadow && (shadowOnly||!separateShadow);
+            if (lodReportIndex != SIZE_MAX && it.inView && materialRole != 1 && shadowRole != 2)
+                modelLodReport_[lodReportIndex].cameraTriangles += p.indexCount / 3;
             it.joints = -1; it.baked = false; it.anim = anim; it.morph = -1;
             const bool skinnedPrim = node.skin >= 0 && !p.jointPalette.empty();
             if (skinnedPrim && canBake && node.skin == m->baked.skin) {
@@ -2041,10 +2110,12 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
                                    const float4& callColour, float* d,
                                    uint32_t instanceMaterial) const {
     const bool colourDraw = drawCallDebug_ && geometryMainView_ && (phase == 1 || phase == 2);
+    const bool lodColour = studioDebugMode_ == kStudioDebugLodLevels && geometryMainView_ && (phase == 1 || phase == 2);
+    const float3 lodRgb = lodColour ? lodDebugColor(x.lodTintLevel) : float3{1, 1, 1};
     std::memcpy(d, x.world.m, 16 * sizeof(float));
-    d[16] = colourDraw ? callColour.x : x.tint.x;
-    d[17] = colourDraw ? callColour.y : x.tint.y;
-    d[18] = colourDraw ? callColour.z : x.tint.z;
+    d[16] = colourDraw ? callColour.x : lodColour ? lodRgb.x : x.tint.x;
+    d[17] = colourDraw ? callColour.y : lodColour ? lodRgb.y : x.tint.y;
+    d[18] = colourDraw ? callColour.z : lodColour ? lodRgb.z : x.tint.z;
     d[19] = phase == 0 && (x.flags & kDrawKeepShadow) ? 1.f : x.tint.w;
     if (phase == 3) {
         d[20] = x.outline.x; d[21] = x.outline.y;
@@ -2103,10 +2174,15 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     const bool instanced = count > 1;
     gfx::PipelineHandle ph = modelPipeline(it, phase, instanced, gpuInstances, instancePalette);
+    // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
+    // from the next frame on instead of dropping models every frame.
+    if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) surfaceGBufferBroken_ = true;
     if (!ph.valid()) return false;
     if (!(ph == currentPipe_)) {
         dev_->setPipeline(ph); currentPipe_ = ph;
-        if (phase != 0) { lights.bind(5, 9); bindTrace(10); bindSceneTextures(11, 12); }
+        // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
+        // reflected ray" estimate (dynLight ds) is off for them while a traced scene is published (no double count).
+        if (phase != 0) { lights.bind(5, 9, -1, !(rtReflectionsFrame_ && phase == 1)); bindTrace(10); bindSceneTextures(11, 12); }
     }
     // Even if the model pipeline is already bound, another pass may have
     // changed the texture/uniform state. Always refresh this opt-in borrow.
@@ -2126,6 +2202,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if((phase==1||phase==2)&&modelEnvironment_.valid()){
         const float params[4]={modelEnvironmentRotation_,modelEnvironmentIntensity_,0.f,0.f};
         dev_->setUniforms(6,params,sizeof params);dev_->setTexture(13,modelEnvironment_);
+    }
+    if((phase==1||phase==2)&&reflectionProbesBound()){
+        // Same slot rule as modelPipeline (one free slot after every other sampler of the permutation).
+        const bool capture=lumaMaterialCapture_||lumaSurfaceCapture_;
+        const int used=modelUsedTextureSlots(sampling,activeGraph?activeGraph->textures.size():0,false,dynamicGi,
+                                             modelEnvironment_.valid());
+        const int slot=modelReflectionProbeSlot(used,true,false,capture);
+        if(slot>=0)dev_->setTexture(slot,probeAtlas_);
     }
     const int atlasSlot=sampling.atlasSlot,tableSlot=sampling.tableSlot;
     if(dynamicGi) {
@@ -2689,7 +2773,7 @@ void Renderer3D::prepareGpuModelDraws() {
         const char* flag = std::getenv("AIVERSE_GPU_AUTHORED_DRAWS");
         return flag && std::strcmp(flag, "1") == 0;
     }();
-    if (modelEnvironment_.valid() || !enabled || !gpuAuthoredDrawEnabled_ || !modelMultiDrawEnabled_ || !dev_ ||
+    if (modelEnvironment_.valid() || reflectionProbesBound() || !enabled || !gpuAuthoredDrawEnabled_ || !modelMultiDrawEnabled_ || !dev_ ||
         dev_->info().backend != gfx::Backend::Metal ||
         !dev_->supportsCompute() || !dev_->frameSerial()) return;
 
@@ -3480,7 +3564,7 @@ void Renderer3D::renderModels(int phase) {
         if (phase == 1 && !geometryMainView_) take = it.shadowRole != 2 && !blended && (it.vertexOverride.valid() || it.mat->shaderGraph || geometryBoxVisible(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax));
         // Reflection size cull (game.json "lod.reflectionCullPixels"): the
         // mirror is low-res and rippled, small rigid parts are not visible.
-        if (take && phase == 1 && !geometryMainView_ && reflectionCullPixels_ > 0.f && it.rigid &&
+        if (take && phase == 1 && !geometryMainView_ && !planarMirrorPass_ && reflectionCullPixels_ > 0.f && it.rigid &&
             it.joints < 0 && !it.vertexOverride.valid()) {
             const float diag = length(it.prim->boundsMax - it.prim->boundsMin);
             const float px = geometryErrorPixels(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax, diag,
@@ -3490,13 +3574,18 @@ void Renderer3D::renderModels(int phase) {
         // Kingston water: ground models must not cover the mirrored city.
         // This flat city puts the rainwater at y=.045. Fully submerged primitives
         // are omitted only from the reflection, retaining normal and shadow draws.
-        if (take && phase == 1 && !geometryMainView_) {
+        // Planar mirrors (any orientation) clip at their own plane instead.
+        if (take && phase == 1 && !geometryMainView_ && !planarMirrorPass_) {
             const auto center=(it.prim->boundsMin+it.prim->boundsMax)*.5f;
             const auto extent=(it.prim->boundsMax-it.prim->boundsMin)*.5f;
             const float top=it.world.transformPoint(center).y + std::abs(it.world.at(1,0))*extent.x + std::abs(it.world.at(1,1))*extent.y + std::abs(it.world.at(1,2))*extent.z;
             if(top<=.055f)take=false;
         }
         if ((it.materialRole == 1 && phase == 1) || (it.materialRole == 2 && phase != 1)) take = false;
+        // Probe capture: rigid geometry only (skinned / morphing / custom streams are dynamic), optionally static only.
+        if (take && probeBakePass_ && (!it.rigid || it.joints >= 0 || it.morph >= 0 || it.baked || it.vertexOverride.valid() ||
+                                       (probeStaticOnly_ && !(it.flags & kDrawStatic))))
+            take = false;
         if (take && phase != 0 && geometryMainView_ && it.geometry.occlusion && !it.vertexOverride.valid() && !it.mat->shaderGraph && it.joints < 0 && !it.baked && it.morph < 0 && it.outline.w == 0 &&
             geometryOcclusion_.hidden(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax)) {
             if (phase == 1 || phase == 2) ++geometryStats_.occluded;
@@ -4004,7 +4093,7 @@ void Renderer3D::renderModels(int phase) {
         }
     }
     if (phase == 1 && geometryMainView_ && !auxiliaryModelPass_ &&
-        !drawCallDebug_ && gpuModelCommandsReady_) {
+        !drawCallDebug_ && gpuModelCommandsReady_ && !surfaceGBufferPass_) {
         for (auto& group : gpuEncodedBatches_) {
             if (group.items.size() < 2) continue;
             // A region/atlas revision may have swapped after compute
@@ -4613,4 +4702,5 @@ void Renderer3D::drawGeometryBatch(const uint32_t* items, uint32_t count, int ph
     for (auto [begin,length] : runs) { it.firstIndex = begin; it.indexCount = length; drawModelBatch(items,count,phase); }
     it.firstIndex = first; it.indexCount = indices;
 }
+
 } // namespace aiverse::render
