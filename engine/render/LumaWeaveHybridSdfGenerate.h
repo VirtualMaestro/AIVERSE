@@ -11,8 +11,8 @@ struct SdfGeneratedBrick {
 // BVH must contain every relevant surface, not merely triangles inside brick.
 inline std::optional<SdfGeneratedBrick> generateSdfBrick(const SdfGrid& grid,
  const SdfBrickKey& key,const SdfBvh& bvh,uint32_t visitLimit,
- uint64_t sampleBudget,double sourceError){
- if(!grid.valid()||key.level>=grid.levels||!visitLimit||
+ uint64_t sampleBudget,double sourceError,double maxDistanceMeters=std::numeric_limits<double>::infinity()){
+ if(!(maxDistanceMeters>0)||!grid.valid()||key.level>=grid.levels||!visitLimit||
  !std::isfinite(sourceError)||sourceError<0)return std::nullopt;
  uint32_t n=grid.brickCells+3;uint64_t count=uint64_t(n)*n*n;
  if(count>sampleBudget)return std::nullopt;
@@ -26,8 +26,9 @@ inline std::optional<SdfGeneratedBrick> generateSdfBrick(const SdfGrid& grid,
   SdfVec3 p=origin+SdfVec3{(double(x)-1)*voxel,(double(y)-1)*voxel,(double(z)-1)*voxel};
   auto d=bvh.nearest(p,visitLimit);
   if(!d||!std::isfinite(*d)||*d<0||*d>std::numeric_limits<float>::max())return std::nullopt;
-  float f=float(*d);out.samples.push_back(f);
-  maxDistance=std::max(maxDistance,double(f));rounding=std::max(rounding,std::abs(double(f)-*d));
+  double clipped=std::min(*d,maxDistanceMeters);
+  float f=float(clipped);out.samples.push_back(f);
+  maxDistance=std::max(maxDistance,double(f));rounding=std::max(rounding,std::abs(double(f)-clipped));
  }
  // Lipschitz bound for trilinear reconstruction, plus caller-supplied
  // geometry and numeric error. Quantization error is added by pool.publish.
@@ -41,8 +42,8 @@ inline std::optional<SdfGeneratedBrick> generateSdfBrick(const SdfGrid& grid,
 }
 inline bool generateAndPublishSdfBrick(SdfBrickPool& pool,const SdfGrid& grid,
  const SdfBrickKey& key,uint64_t revision,const SdfBvh& bvh,uint32_t visits,
- uint64_t sampleBudget,double sourceError){
- auto brick=generateSdfBrick(grid,key,bvh,visits,sampleBudget,sourceError);
+ uint64_t sampleBudget,double sourceError,double maxDistanceMeters=std::numeric_limits<double>::infinity()){
+ auto brick=generateSdfBrick(grid,key,bvh,visits,sampleBudget,sourceError,maxDistanceMeters);
  if(!brick||brick->samples.size()!=pool.samplesPerBrick())return false;
  auto h=pool.reserve(key,revision);if(!h)return false;
  if(!pool.publish(*h,brick->samples.data(),brick->samples.size(),brick->scale,brick->error)){
