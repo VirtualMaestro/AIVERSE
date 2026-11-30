@@ -50,7 +50,7 @@ inline gfx::ComputeHandle createSdfReductionPipeline(gfx::Device& dev){
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)return {};
  auto m=sdfReductionMetal(),g=sdfReductionGLSL();gfx::ComputeDesc d{};
  d.msl=m.c_str();d.glsl=g.c_str();d.label="SDF parallel reduction";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=2;d.localSizeX=64;
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;
  return dev.createCompute(d);
 }
 inline bool dispatchSdfReduction(gfx::Device& dev,gfx::ComputeHandle p,
