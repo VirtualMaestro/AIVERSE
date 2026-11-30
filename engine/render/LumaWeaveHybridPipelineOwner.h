@@ -18,6 +18,7 @@ public:
   if(!dev.supportsCompute()||!dev.gpuHealthy())return false;
   if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)return false;
   device_=&dev;
+  pipelines_.streaming=createStreamingDepthPipeline(dev);
   pipelines_.depth=createDepthPipeline(dev);
   pipelines_.pack=createPackPipeline(dev);
   pipelines_.trace=createFusedPipeline(dev);
@@ -37,7 +38,7 @@ public:
  void shutdownAfterGpuIdle(){gate_.afterGpuIdle();release();}
 private:
  void release(){
-  if(device_)for(auto* p:{&pipelines_.depth,&pipelines_.pack,&pipelines_.trace,&pipelines_.resolve,&composite_})
+  if(device_)for(auto* p:{&pipelines_.depth,&pipelines_.pack,&pipelines_.trace,&pipelines_.resolve,&pipelines_.streaming,&composite_})
    if(p->valid())device_->destroyCompute(*p);
   composite_={};pipelines_={};device_=nullptr;gate_.afterGpuIdle();
  }
