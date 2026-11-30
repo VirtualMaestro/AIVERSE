@@ -86,6 +86,44 @@ public:
   }
   return std::nullopt;
  }
+ // Caller supplies the complete updated height snapshot and inclusive
+ // changed vertex rectangle. Changes outside that rectangle are forbidden.
+ bool update(const std::vector<double>& heights,uint32_t x0,uint32_t z0,uint32_t x1,uint32_t z1,uint64_t budget){
+  if(levels_.empty()||heights.size()!=uint64_t(nx_)*nz_||x0>x1||z0>z1||x1>=nx_||z1>=nz_)return false;
+  uint32_t a=x0?x0-1:0,b=z0?z0-1:0,c=std::min(x1,nx_-2),d=std::min(z1,nz_-2);
+  auto fits=[&](){
+   uint32_t i=a,j=b,k=c,m=d;
+   for(const auto& l:levels_){
+    uint64_t count=uint64_t(k-i+1)*(m-j+1);
+    if(k>=l.nx||m>=l.nz||count>budget)return false;
+    budget-=count;i/=2;j/=2;k/=2;m/=2;
+   }
+   return true;
+  };
+  if(!fits())return false;
+  for(uint32_t j=b;j<=d+1;++j)for(uint32_t i=a;i<=c+1;++i)
+   if(!std::isfinite(heights[size_t(j)*nx_+i]))return false;
+  for(size_t level=0;level<levels_.size();++level){
+   auto& l=levels_[level];
+   for(uint32_t j=b;j<=d;++j)for(uint32_t i=a;i<=c;++i){
+    Range r{INFINITY,-INFINITY};
+    auto add=[&](double lo,double hi){r.lo=std::min(r.lo,lo);r.hi=std::max(r.hi,hi);};
+    if(!level){
+     size_t k=size_t(j)*nx_+i;
+     for(double h:{heights[k],heights[k+1],heights[k+nx_],heights[k+nx_+1]})add(h,h);
+    }else{
+     const auto& p=levels_[level-1];
+     for(uint32_t dz=0;dz<2;++dz)for(uint32_t dx=0;dx<2;++dx){
+      uint64_t u=uint64_t(i)*2+dx,v=uint64_t(j)*2+dz;
+      if(u<p.nx&&v<p.nz){auto q=p.cells[size_t(v)*p.nx+size_t(u)];add(q.lo,q.hi);}
+     }
+    }
+    l.cells[size_t(j)*l.nx+i]=r;
+   }
+   a/=2;b/=2;c/=2;d/=2;
+  }
+  return true;
+ }
  size_t levels()const{return levels_.size();}
 };
 }
