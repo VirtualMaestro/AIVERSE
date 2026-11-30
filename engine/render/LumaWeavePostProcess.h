@@ -314,6 +314,9 @@ public:
     }
     // RT reflections (RtReflections.h) are composited by the downstream PRISMA.
     bool wantsRayTracedReflections() const override {return downstream_.wantsRayTracedReflections();}
+    bool wantsSpecularGBuffer() const override {
+        return (hybridRuntime_ && hybridCoordinator_ && (hybridModes_&1u)) || downstream_.wantsSpecularGBuffer();
+    }
     // RT reflection hits are lit by the published LumaWeave lights too (RtReflectionShaders.h rtrLumaLights):
     // the frame carries this view's packet while LumaWeave is on and has sources.
     void acceptRayTracing(const RtFrameResources& frame) override {
