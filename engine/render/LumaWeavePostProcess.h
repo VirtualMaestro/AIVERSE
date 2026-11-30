@@ -118,10 +118,11 @@ public:
         if(retiredTextures_.pendingCount() || producer_.pendingRetiredTextures())
             return false;
         if(!nativeAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
-           !nativeAoTemporalOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
+           !nativeAoTemporalOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
+           !nativeAoRigidMotionOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
         if(!producer_.shutdown())return false;
         nativeAoOwner_.shutdown(dev_?lumaWeaveCompletedFence(*dev_):0);
-        nativeAoTemporalOwner_.shutdownAfterGpuIdle();
+        nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();nativeAoFrame_=0;
         if(dev_&&nativeAoCompositePipeline_.valid())dev_->destroyCompute(nativeAoCompositePipeline_);
         nativeAoCompositePipeline_={};
@@ -173,7 +174,7 @@ public:
         if(producer_.busy() || !producer_.drainRetiredAfterGpuIdle())return false;
         if(dev_)retiredTextures_.drainAfterGpuIdle(
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
-        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();
+        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();
         graphicsUse_.afterGpuIdle();
         return true;
@@ -353,7 +354,7 @@ public:
         return true;
     }
     hybrid::HybridAoFrameResult hybridNativeAoStats() const {return nativeAoStats_;}
-    uint64_t hybridNativeAoBytes() const {return nativeAoOwner_.bytes()+nativeAoTemporalOwner_.bytes();}
+    uint64_t hybridNativeAoBytes() const {return nativeAoOwner_.bytes()+nativeAoTemporalOwner_.bytes()+nativeAoRigidMotionOwner_.bytes();}
     hybrid::HybridAoTemporalResult hybridNativeAoTemporalStats() const {return nativeAoTemporalStats_;}
     void invalidateHybridNativeAoHistory(uint64_t world,uint64_t camera){nativeAoTemporalOwner_.invalidate(world,camera);}
     // Host supplies a current-view decomposition texture and independent
@@ -379,6 +380,17 @@ public:
         if(!nativeAoPbr_.valid()||!downstream_.linearScene())return 0;
         return std::min(nativeAoPbr_.targetBudget/16,nativeAoPbr_.workBudget/4)*16;
     }
+    hybrid::HybridAoMotionRasterRequest opaqueAoMotionRasterRequest(int w,int h) const override {
+        const auto& s=nativeAoPbr_;const auto& t=s.temporal;const auto& r=s.rigidMotion;
+        if(!s.valid()||!r.enabled||!t.motionGeometryCertified||w<=0||h<=0||
+           nativeAoRequest_.width>uint32_t(w)||nativeAoRequest_.height>uint32_t(h)||
+           uint64_t(w)*uint64_t(h)>r.targetBudget/8||
+           uint64_t(nativeAoRequest_.width)*nativeAoRequest_.height>r.workBudget)return {};
+        return {t.world,t.camera,t.epoch,t.sceneRevision,t.sequence,r.maxRows,r.targetBudget};
+    }
+    void acceptOpaqueAoMotionRaster(gfx::TextureHandle identity,std::span<const hybrid::HybridAoRigidMotionRow> rows) override {
+        nativeAoMotionIdentity_=identity;nativeAoMotionRows_=rows;
+    }
     void resolveOpaqueIndirectDiffuse(gfx::Device& d,gfx::TextureHandle color,gfx::TextureHandle depth,
         gfx::TextureHandle surface,gfx::TextureHandle lobe,gfx::TextureHandle output,
         const mat4& vp,int w,int h) override {
@@ -397,10 +409,12 @@ public:
             ++nativeAoFrame_,[&](gfx::Device& device,hybrid::HybridLightingBuffer ao,
                                   hybrid::HybridLightingBuffer receivers,uint32_t lw,uint32_t lh){
                 if(settings.temporal.enabled){
+                    auto motion=settings.motion;
+                    if(settings.rigidMotion.enabled)motion=nativeAoRigidMotionOwner_.run(device,nativeAoMotionIdentity_,nativeAoMotionRows_,receivers,receiver,settings.temporal,settings.rigidMotion);
                     nativeAoTemporalStats_=nativeAoTemporalOwner_.run(device,ao,receivers,request,settings.temporal,
                         receiver,vp.m,hybridNativeScene_.tableRevision,[&](hybrid::HybridLightingBuffer filtered){
                             return composeNativeAo(device,filtered,receiver,input,lw,lh,color,depth,surface,true);
-                        },settings.motion);
+                        },motion);
                     if(nativeAoTemporalStats_.consumed)return true;
                     // If the consumer was attempted and failed, do not apply
                     // a second HDR correction to a potentially modified scene.
@@ -413,7 +427,7 @@ public:
     }
     void cancelHybridNativeAo(){
         if(nativeAoPbr_.temporal.enabled)nativeAoTemporalOwner_.invalidate(nativeAoPbr_.temporal.world,nativeAoPbr_.temporal.camera);
-        nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};nativeAoTemporalStats_={};}
+        nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};nativeAoTemporalStats_={};nativeAoMotionIdentity_={};nativeAoMotionRows_={};}
     bool wantsSpecularGBuffer() const override {
         return (hybridRuntime_ && hybridCoordinator_ && (hybridModes_&1u)) || downstream_.wantsSpecularGBuffer();
     }
@@ -501,7 +515,7 @@ public:
     }
 
     gfx::PassDesc scenePass(const gfx::PassDesc& out,int w,int h) override {
-        hybridNativeScene_={};nativeAoStats_={};nativeAoTemporalStats_={};
+        hybridNativeScene_={};nativeAoStats_={};nativeAoTemporalStats_={};nativeAoMotionIdentity_={};nativeAoMotionRows_={};
         hybridSurface_={};hybridWeight_={};hybridEnvironment_={};hybridEncoded_=false;hybridCompositedModes_=0;
         collectRetiredTextures();
         if(!sceneToken_)sceneToken_=++autoViewSerial_;
@@ -714,6 +728,9 @@ private:
     hybrid::HybridAoPbrSettings nativeAoPbr_{};
     hybrid::HybridAoOwner nativeAoOwner_;
     hybrid::HybridAoTemporalOwner nativeAoTemporalOwner_;
+    hybrid::HybridAoRigidMotionOwner nativeAoRigidMotionOwner_;
+    gfx::TextureHandle nativeAoMotionIdentity_{};
+    std::span<const hybrid::HybridAoRigidMotionRow> nativeAoMotionRows_{};
     hybrid::HybridAoTemporalResult nativeAoTemporalStats_{};
     hybrid::HybridAoViewRequest nativeAoRequest_{};
     NativeAoConsumer nativeAoConsumer_{};

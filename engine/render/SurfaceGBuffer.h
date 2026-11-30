@@ -345,4 +345,38 @@ inline bool injectIndirectDiffuseMsl(std::string& msl, bool ordinaryBrdf) {
     return replaced && (!ordinaryBrdf || detail::insertBeforeLineOf(msl,"col = rtsToneScene(col,",kMslIndirectDiffuseWrite,pos));
 }
 
+// Fourth MRT is available only in the native diffuse variant. The tag is
+// emitted by the exact visible PBR fragment, not a second approximate draw.
+inline bool injectAoMotionIdentityGlsl(std::string& fs) {
+    const std::string decl="layout(location = 2) out vec4 o_indirectDiffuse;\n";
+    auto d=fs.find(decl);if(d==std::string::npos)return false;
+    fs.insert(d+decl.size(),"layout(location = 3) out vec4 o_aoMotionIdentity;\n");
+    const std::string clear="o_indirectDiffuse = vec4(0.0,0.0,0.0,-1.0);";
+    auto l=fs.find(clear,d);if(l==std::string::npos)return false;
+    fs.insert(l+clear.size()," o_aoMotionIdentity = vec4(0.0);");
+    return detail::insertBeforeLineOf(fs,"col = rtsToneScene(col,",R"AO(
+#if !defined(MATERIAL_INSTANCE_PALETTE)
+    if(o_indirectDiffuse.a>=0.0 && v_lod.z>=1.0 && v_lod.z<=1048575.0)
+        o_aoMotionIdentity=vec4(mod(v_lod.z,1024.0),floor(v_lod.z/1024.0),1.0,0.0);
+#endif
+)AO",l);
+}
+inline bool injectAoMotionIdentityMsl(std::string& msl) {
+    const std::string decl="float4 indirectDiffuse [[color(2)]]; };";
+    auto d=msl.find(decl);if(d==std::string::npos)return false;
+    msl.replace(d,decl.size(),"float4 indirectDiffuse [[color(2)]]; float4 aoMotionIdentity [[color(3)]]; };");
+    const std::string clear="float4 aiverseIndirectDiffuse_ = float4(0.0,0.0,0.0,-1.0);";
+    auto l=msl.find(clear,d);if(l==std::string::npos)return false;
+    msl.insert(l+clear.size()," float4 aiverseAoMotionIdentity_ = float4(0.0);");
+    const std::string old="aiverseOut_.indirectDiffuse = aiverseIndirectDiffuse_; return aiverseOut_;";
+    const std::string next="aiverseOut_.indirectDiffuse = aiverseIndirectDiffuse_; aiverseOut_.aoMotionIdentity = aiverseAoMotionIdentity_; return aiverseOut_;";
+    size_t cursor=l,count=0;while((cursor=msl.find(old,cursor))!=std::string::npos){msl.replace(cursor,old.size(),next);cursor+=next.size();++count;}
+    return count&&detail::insertBeforeLineOf(msl,"col = rtsToneScene(col,",R"AO(
+#if !defined(MATERIAL_INSTANCE_PALETTE)
+    if(aiverseIndirectDiffuse_.a>=0.0f && in.lod.z>=1.0f && in.lod.z<=1048575.0f)
+        aiverseAoMotionIdentity_=float4(fmod(in.lod.z,1024.0f),floor(in.lod.z/1024.0f),1.0f,0.0f);
+#endif
+)AO",l);
+}
+
 } // namespace aiverse::render::gbuffer

@@ -1,6 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridAoWeighted.h"
 #include "LumaWeaveHybridAoTemporal.h"
+#include "LumaWeaveHybridAoRigidMotion.h"
 #include <cmath>
 namespace aiverse::render::hybrid {
 // RGB is the unoccluded indirect DIFFUSE radiance, already weighted by
@@ -28,9 +29,10 @@ struct HybridAoPbrSettings {
  uint64_t targetBudget{},workBudget{};
  HybridAoTemporalSettings temporal{};
  HybridAoMotionInput motion{}; // optional GPU guide, borrowed through the view fence
+ HybridAoRigidMotionSettings rigidMotion{};
  float strength{1},worldPlaneTolerance{0.05f},worldDistanceTolerance{0.5f},normalThreshold{0.85f};
  bool valid() const {
-  return (!temporal.enabled||temporal.valid())&&targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
+  return (!temporal.enabled||temporal.valid())&&(!rigidMotion.enabled||(rigidMotion.valid()&&temporal.valid()&&temporal.motionGeometryCertified&&!motion.certified))&&targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
    worldPlaneTolerance>0&&worldPlaneTolerance<=1e6&&
    worldDistanceTolerance>=worldPlaneTolerance&&worldDistanceTolerance<=1e6&&
    normalThreshold>=0&&normalThreshold<1;

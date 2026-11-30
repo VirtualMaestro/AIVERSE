@@ -26,6 +26,7 @@
 #include "Math3D.h"
 #include "NereidFlowBinding.h"
 #include "PrismaMotionTextureInput.h"
+#include "LumaWeaveAoMotionRaster.h"
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
 #include "ModelVirtualTextureSampling.h"
@@ -200,6 +201,10 @@ public:
     // RGBA16F lobe and storage output (16 logical bytes per full-res pixel).
     // Zero disables. Called outside passes before mirrors/transparency/UI.
     virtual uint64_t opaqueIndirectDiffuseTargetBudget() const { return 0; }
+    virtual hybrid::HybridAoMotionRasterRequest opaqueAoMotionRasterRequest(int,int) const {return {};}
+    // Borrowed CPU rows and same-pass identity texture are valid only until the
+    // immediately following resolveOpaqueIndirectDiffuse callback returns.
+    virtual void acceptOpaqueAoMotionRaster(gfx::TextureHandle,std::span<const hybrid::HybridAoRigidMotionRow>) {}
     virtual void resolveOpaqueIndirectDiffuse(gfx::Device&,gfx::TextureHandle,gfx::TextureHandle,
         gfx::TextureHandle,gfx::TextureHandle,gfx::TextureHandle,const mat4&,int,int) {}
     // Optional hardware ray-traced reflections (RtReflections.h). True only while the consumer can
@@ -1942,6 +1947,7 @@ private:
         mat4 world; float4 tint; float3 team; float flash; uint32_t flags; uint32_t flashColor = 0;
         uint64_t motionPersistentId = 0; // 0: transient, never tracked
         int motionNodeIndex = -1;
+        uint32_t opaqueAoMotionRow=0; // transient same-pass row, never a persistent identity
         int32_t joints;     // offset into jointData_ (floats), -1 when not palette-skinned
         bool baked;         // skinned from the baked texture (rows in anim)
         float4 anim;        // baked row A, row B, mix
@@ -2068,6 +2074,24 @@ private:
     gfx::TextureHandle specularGBuffer_[2]{};      // W, E (RGBA16F), only while RT reflections are wanted
     bool indirectDiffuseGBufferPass_=false,indirectDiffuseGBufferBroken_=false;
     gfx::TextureHandle indirectDiffuseGBuffer_{},indirectDiffuseOutput_{};
+    bool aoMotionRasterPass_{},aoMotionRasterBroken_{};
+    gfx::TextureHandle aoMotionIdentity_{};
+    struct AoMotionRigidPose {
+        const Model* model{};
+        const Material* material{};
+        mat4 world{};
+        uint64_t geometryRevision{},materialRevision{};
+        uint32_t firstIndex{},indexCount{},surfaceId{};
+    };
+    using AoMotionKey=std::tuple<uint64_t,int,uint32_t,uint32_t>;
+    struct AoMotionView {
+        uint64_t epoch{},revision{},sequence{};
+        std::map<AoMotionKey,AoMotionRigidPose> previous;
+    };
+    std::map<std::pair<uint64_t,uint64_t>,AoMotionView> aoMotionViews_;
+    std::vector<hybrid::HybridAoRigidMotionRow> aoMotionRows_;
+    uint32_t aoMotionNextSurfaceId_=1;
+    bool prepareAoMotionRows(const hybrid::HybridAoMotionRasterRequest& request);
     gfx::TextureHandle surfaceGBuffer_{};
     int surfaceGBufferW_=0, surfaceGBufferH_=0;
     SurfaceGBufferStatus surfaceGBufferStatus_;

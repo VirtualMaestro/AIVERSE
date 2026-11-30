@@ -444,6 +444,7 @@ void Renderer3D::retireModelPrograms() {
     pendingModelPipes_.clear();
     surfaceGBufferBroken_ = false;   // new shader generation: retry the MRT permutation
     indirectDiffuseGBufferBroken_ = false;
+    aoMotionRasterBroken_=false;
     pendingColorWarms_.clear(); // invalidated pipeline handles must not be polled
     failedColorWarms_.clear(); // failures belong to this retired pipeline generation
     modelPipes_.clear();
@@ -490,7 +491,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool giPhase = phase == 1 || phase == 2;
     const bool surfaceCapture=lumaSurfaceCapture_ && giPhase;
     // Surface G-buffer MRT permutation: only inside Renderer3D's split opaque model pass.
-    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : indirectDiffuseGBufferPass_ ? 3 : 1) : 0;
+    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : aoMotionRasterPass_ ? 4 : indirectDiffuseGBufferPass_ ? 3 : 1) : 0;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
     const bool lightmap = giPhase && it.gi == 1, probes = giPhase && it.gi == 2;
     // Subsurface block (Subsurface.h): its own permutation, injected into the colour passes only.
@@ -759,8 +760,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         const bool certifyDiffuse=!subsurface&&!graph&&!vtSampling&&!lightmap&&!probes;
         if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || !gbuffer::injectModelMsl(msl) ||
                            (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))) ||
-                            (gbufferMrt == 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,certifyDiffuse) ||
-                                                !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse))))) {
+                            (gbufferMrt >= 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,certifyDiffuse) ||
+                                                !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse))) ||
+                            (gbufferMrt == 4 && (!gbuffer::injectAoMotionIdentityGlsl(fs)||!gbuffer::injectAoMotionIdentityMsl(msl))))) {
             modelError_ = "surface G-buffer model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
@@ -837,7 +839,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         pd.label = shadow ? "model shadow" : outline ? "model outline" : depthAfter ? "model depth" : "model";
         if (gbufferMrt) {
             pd.colorFormat = gfx::PixelFormat::RGBA16F;
-            pd.colorAttachmentCount = gbufferMrt == 2 ? 4 : gbufferMrt == 3 ? 3 : 2;
+            pd.colorAttachmentCount = (gbufferMrt == 2 || gbufferMrt == 4) ? 4 : gbufferMrt == 3 ? 3 : 2;
             pd.additionalColorFormats[0] = gfx::PixelFormat::RGBA16F;
             pd.additionalColorFormats[1] = gfx::PixelFormat::RGBA16F;   // specular weight W (RT composite)
             pd.additionalColorFormats[2] = gfx::PixelFormat::RGBA16F;   // environment specular E
@@ -2176,7 +2178,7 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     d[33] = x.lodInvert ? 1.0f : 0.0f;
     // Two spare floats in the existing 144-byte Inst slot (vec4 lod).
     // Per-instance palette mode uses z; normal LOD and GI keep xy/anim.
-    d[34] = float(instanceMaterial);
+    d[34] = float(aoMotionRasterPass_&&phase==1&&x.opaqueAoMotionRow&&!x.paletteMaterials ? x.opaqueAoMotionRow : instanceMaterial);
     d[35] = float(x.flashColor); // RGB8 + 1 is exactly representable in float32.
 }
 
@@ -2219,7 +2221,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
     // from the next frame on instead of dropping models every frame.
     if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) {
-        if(indirectDiffuseGBufferPass_)indirectDiffuseGBufferBroken_=true;
+        if(aoMotionRasterPass_)aoMotionRasterBroken_=true;
+        else if(indirectDiffuseGBufferPass_)indirectDiffuseGBufferBroken_=true;
         else surfaceGBufferBroken_=true;
     }
     if (!ph.valid()) return false;
@@ -3748,7 +3751,7 @@ void Renderer3D::renderModels(int phase) {
     }();
     const char* paletteSafe = std::getenv("AIVERSE_RENDER_SAFE");
     const char* paletteIndirectOff = std::getenv("AIVERSE_MULTI_DRAW_INDIRECT");
-    const bool paletteSort = instancePaletteRequested && phase == 1 &&
+    const bool paletteSort = instancePaletteRequested && phase == 1 && !aoMotionRasterPass_ &&
         modelMultiDrawEnabled_ && dev_->supportsMultiDrawIndirect() &&
         !gpuAdaptiveInstancingFallback_ &&
         !(paletteSafe && std::strcmp(paletteSafe, "1") == 0) &&
@@ -4095,7 +4098,7 @@ void Renderer3D::renderModels(int phase) {
     const bool autoCpuPermit = autoCpuMdiPermit(autoCpuBatch_, autoBatchCpu,
         autoCpuLearn, size_t(phase), order_.size(), autoCpuMdiMinimum);
     const uint64_t cpuMdiBefore = modelStats_.multiDrawSubmissions;
-    const bool allowIndirect = autoCpuPermit && modelMultiDrawEnabled_ &&
+    const bool allowIndirect = autoCpuPermit && modelMultiDrawEnabled_ && !aoMotionRasterPass_ &&
         (!gpuAdaptiveInstancingFallback_ || groupAdaptive) &&
         !(renderSafe && std::strcmp(renderSafe, "1") == 0) &&
         !(indirectToggle && std::strcmp(indirectToggle, "off") == 0) &&
@@ -4375,7 +4378,7 @@ void Renderer3D::renderModels(int phase) {
             return (flag && std::strcmp(flag, "1") == 0) ||
                    (autoFlag && std::strcmp(autoFlag, "1") == 0);
         }();
-        if (!adaptiveGpuIcbFallback &&
+        if (!adaptiveGpuIcbFallback && !aoMotionRasterPass_ &&
             phase == 1 && modelMultiDrawEnabled_ && geometryMainView_ &&
             !auxiliaryModelPass_ && gpuModelCommandsReady_ && !drawCallDebug_ &&
             modelIndex < gpuModelSlots_.size() &&
