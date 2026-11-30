@@ -59,6 +59,17 @@ public:
  bool invalidate(SdfBrickHandle h){if(!matches(h))return false;slots_[h.slot].state=SdfResidency::Stale;return true;}
  // CPU pool only: GPU snapshots must own copies or retire before reuse.
  bool release(SdfBrickHandle h){if(!matches(h))return false;slots_[h.slot].state=SdfResidency::Missing;return true;}
+ bool exportBrick(const SdfBrickKey& key,SdfBrickHandle h,uint64_t revision,float scale,float error,std::vector<uint32_t>& out)const{
+  if(!matches(h))return false;
+  const auto& s=slots_[h.slot];
+  if(!(s.key==key)||s.state!=SdfResidency::Resident||s.revision!=revision||s.scale!=scale||s.error!=error)return false;
+  const auto* src=samples_.data()+size_t(h.slot)*stride_;
+  for(size_t i=0;i<stride_;i+=2){
+   uint32_t lo=uint16_t(src[i]),hi=i+1<stride_?uint16_t(src[i+1]):0;
+   out.push_back(lo|(hi<<16));
+  }
+  return true;
+ }
  size_t samplesPerBrick()const{return stride_;}
  uint64_t bytes()const{return uint64_t(slots_.size())*sizeof(Slot)+uint64_t(samples_.size())*sizeof(int16_t);}
 };
