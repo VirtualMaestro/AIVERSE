@@ -1,9 +1,13 @@
 #pragma once
 #include "LumaWeaveHybridSdfClipLookup.h"
 namespace aiverse::render::hybrid {
+struct alignas(16) SdfExpectedPage {uint32_t slot,generationLo,generationHi,revisionLo;};
+static_assert(sizeof(SdfExpectedPage)==16);
 struct SdfClipDescriptors {
  std::vector<SdfGpuClipLookupLevel> levels;
  std::vector<SdfGpuPage> pages;
+ std::vector<SdfExpectedPage> identities;
+ std::vector<uint32_t> revisions;
  double coordinateError{};
 };
 // Revision(key) and Owns(key,slot,generation) must consult independent
@@ -12,10 +16,11 @@ template<class Revision,class Owns>
 std::optional<SdfClipDescriptors> packSdfClipDescriptors(
  const SdfClipmap& clip,const SdfGrid& grid,uint64_t world,uint64_t region,
  const double (&anchor)[3],uint32_t slots,uint64_t budget,Revision revision,Owns owns){
- if(!grid.valid()||!slots||clip.bytes()>budget||
- uint64_t(grid.levels)*sizeof(SdfGpuClipLookupLevel)>budget-clip.bytes())return std::nullopt;
+ if(!grid.valid()||!slots||clip.pages().size()>budget/52||
+ uint64_t(grid.levels)*sizeof(SdfGpuClipLookupLevel)>budget-uint64_t(clip.pages().size())*52)return std::nullopt;
  for(double a:anchor)if(!std::isfinite(a))return std::nullopt;
  SdfClipDescriptors out;out.pages=clip.pages();
+ out.identities.resize(out.pages.size());out.revisions.resize(out.pages.size());
  uint64_t offset=0;
  for(uint32_t l=0;l<grid.levels;++l){
   auto level=clip.level(l);
@@ -46,6 +51,7 @@ std::optional<SdfClipDescriptors> packSdfClipDescriptors(
    if((p.flags!=1&&p.flags!=5)||p.slot>=slots||!gen||!rev||
     !std::isfinite(p.scale)||p.scale<=0||!std::isfinite(p.error)||p.error<0||
     revision(key)!=rev||!owns(key,p.slot,gen))p={};
+   else {out.identities[offset+i]={p.slot,p.generationLo,p.generationHi,p.revisionLo};out.revisions[offset+i]=p.revisionHi;}
   }
   offset+=count;
  }
