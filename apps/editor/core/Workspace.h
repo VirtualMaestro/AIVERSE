@@ -159,7 +159,8 @@ public:
     // Any shell command streamed the same way (per-project editor build, NativeBuild.h): `shown` is
     // the first log line.
     void startCommand(const std::string& cmd, const std::string& shown, const std::string& label);
-    // Stops the running run with its whole process tree; it then ends with === CANCELLED === and exit code 143.
+    // Stops the running run with its whole process tree; it then ends with === CANCELLED === and exit code 143,
+    // unless the command had already exited with 0 (then the run stays OK).
     // False if nothing runs or it is already cancelled; throws if this run cannot be cancelled (ShellCommand.h).
     bool cancelBuild();
     bool buildCancelled() { std::lock_guard<std::mutex> lk(buildMutex_); return buildCancelled_; }

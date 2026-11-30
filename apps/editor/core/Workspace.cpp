@@ -610,6 +610,8 @@ void Workspace::startCommand(const std::string& command, const std::string& show
             if (rc != -1 && WIFEXITED(rc)) rc = WEXITSTATUS(rc);
 #endif
             std::lock_guard<std::mutex> lk(buildMutex_);
+            // a cancel that came after the command had already succeeded changes nothing
+            if (rc == 0) buildCancelled_ = false;
             // cancelled: never 0, so callers that check the exit code do not take it for a finished build
             if (buildCancelled_) rc = 143;
             buildRc_ = rc;
