@@ -24,6 +24,7 @@
 #include "LumaWeaveHybridBackendPolicy.h"
 #include "LumaWeaveHybridNativeBatch.h"
 #include "LumaWeaveHybridAoOwner.h"
+#include "LumaWeaveHybridAoComposite.h"
 #include <functional>
 #include <utility>
 #include <cstring>
@@ -119,7 +120,9 @@ public:
         if(!nativeAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
         if(!producer_.shutdown())return false;
         nativeAoOwner_.shutdown(dev_?lumaWeaveCompletedFence(*dev_):0);
-        nativeAoRequest_={};nativeAoConsumer_={};nativeAoStats_={};nativeAoFrame_=0;
+        cancelHybridNativeAo();nativeAoFrame_=0;
+        if(dev_&&nativeAoCompositePipeline_.valid())dev_->destroyCompute(nativeAoCompositePipeline_);
+        nativeAoCompositePipeline_={};
         if(dev_) {
             if(vertex_.valid())dev_->destroyBuffer(vertex_);
             if(composeDepth_.valid())dev_->destroyTexture(composeDepth_);
@@ -169,7 +172,7 @@ public:
         if(dev_)retiredTextures_.drainAfterGpuIdle(
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
         nativeAoOwner_.shutdownAfterGpuIdle();
-        nativeAoRequest_={};nativeAoConsumer_={};nativeAoStats_={};
+        cancelHybridNativeAo();
         graphicsUse_.afterGpuIdle();
         return true;
     }
@@ -318,14 +321,14 @@ public:
     }
     bool hybridEncoded() const {return hybridEncoded_;}
     uint32_t hybridCompositedModes() const {return hybridCompositedModes_;}
-    bool wantsSurfaceGBuffer() const override {return hybridRuntime_ || bool(nativeAoConsumer_) || downstream_.wantsSurfaceGBuffer();}
+    bool wantsSurfaceGBuffer() const override {return hybridRuntime_ || nativeAoPending() || downstream_.wantsSurfaceGBuffer();}
     void acceptSurfaceGBuffer(gfx::TextureHandle texture,int w,int h) override {
         hybridSurface_=texture;hybridSurfaceW_=w;hybridSurfaceH_=h;
         downstream_.acceptSurfaceGBuffer(texture,w,h);
     }
     // RT reflections (RtReflections.h) are composited by the downstream PRISMA.
     bool wantsRayTracedReflections() const override {return downstream_.wantsRayTracedReflections();}
-    bool wantsRayTracingScene() const override {return hybridNativeRequested_ || bool(nativeAoConsumer_) || downstream_.wantsRayTracingScene();}
+    bool wantsRayTracingScene() const override {return hybridNativeRequested_ || nativeAoPending() || downstream_.wantsRayTracingScene();}
     // Explicit opt-in; renderer builds the existing RT scene through its
     // scene request path. AO/batch-only requests must not suppress forward SSR.
     void requestHybridNativeScene(bool enabled) {hybridNativeRequested_=enabled;}
@@ -342,21 +345,31 @@ public:
     // resolve; it must not retain the buffer or multiply the entire HDR scene.
     using NativeAoConsumer=std::function<bool(gfx::Device&,hybrid::HybridLightingBuffer,uint32_t,uint32_t)>;
     bool configureHybridNativeAo(const hybrid::HybridAoViewRequest& request,NativeAoConsumer consumer) {
-        if(!ready()||nativeAoConsumer_||!request.valid()||!consumer||!dev_->info().rayTracing||
+        if(!ready()||nativeAoPending()||!request.valid()||!consumer||!dev_->info().rayTracing||
            !dev_->supportsCompute()||!dev_->gpuHealthy())return false;
         nativeAoRequest_=request;nativeAoConsumer_=std::move(consumer);nativeAoStats_={};
         return true;
     }
     hybrid::HybridAoFrameResult hybridNativeAoStats() const {return nativeAoStats_;}
     uint64_t hybridNativeAoBytes() const {return nativeAoOwner_.bytes();}
-    void cancelHybridNativeAo(){nativeAoRequest_={};nativeAoConsumer_={};nativeAoStats_={};}
+    // Host supplies a current-view decomposition texture and independent
+    // RGBA16F storage/copy output. No certificate means no HDR modification.
+    bool configureHybridNativeAoComposite(const hybrid::HybridAoViewRequest& request,
+                                           const hybrid::HybridAoCompositeInput& input) {
+        if(!ready()||nativeAoPending()||!request.valid()||!input.valid()||
+           input.sceneToken!=sceneToken_||request.width>input.width||request.height>input.height||
+           !dev_->info().rayTracing||!dev_->supportsCompute()||!dev_->gpuHealthy())return false;
+        nativeAoRequest_=request;nativeAoComposite_=input;nativeAoStats_={};
+        return true;
+    }
+    void cancelHybridNativeAo(){nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoStats_={};}
     bool wantsSpecularGBuffer() const override {
         return (hybridRuntime_ && hybridCoordinator_ && (hybridModes_&1u)) || downstream_.wantsSpecularGBuffer();
     }
     // RT reflection hits are lit by the published LumaWeave lights too (RtReflectionShaders.h rtrLumaLights):
     // the frame carries this view's packet while LumaWeave is on and has sources.
     void acceptRayTracing(const RtFrameResources& frame) override {
-        if(hybridNativeRequested_||nativeAoConsumer_)hybridNativeScene_=frame;
+        if(hybridNativeRequested_||nativeAoPending())hybridNativeScene_=frame;
         if(!enabled_ || quality_==LumaWeaveQuality::Off || !sourcesPublished_ || !rtPacket_ || rtPacket_->lights.empty()) {
             downstream_.acceptRayTracing(frame);
             return;
@@ -495,14 +508,16 @@ public:
         // Move the one-shot consumer out before invoking it; no stale request
         // or output survives an unavailable scene or a rejected dispatch.
         nativeAoStats_={};
-        if(nativeAoConsumer_) {
+        if(nativeAoPending()) {
             auto consumer=std::move(nativeAoConsumer_);
             nativeAoConsumer_={};
+            const auto composite=nativeAoComposite_;nativeAoComposite_={};
             const auto request=nativeAoRequest_;nativeAoRequest_={};
             if(&device==dev_ && downstream_.linearScene() && viewWidth_>0 && viewHeight_>0 &&
                frame.width==viewWidth_ && frame.height==viewHeight_ &&
                hybridSurface_.valid() && hybridSurfaceW_==viewWidth_ && hybridSurfaceH_==viewHeight_ &&
-               request.width<=uint32_t(viewWidth_) && request.height<=uint32_t(viewHeight_)) {
+               request.width<=uint32_t(viewWidth_) && request.height<=uint32_t(viewHeight_) &&
+               (!composite.exactLobe || (composite.sceneToken==sceneToken_ && composite.width==uint32_t(viewWidth_) && composite.height==uint32_t(viewHeight_)))) {
                 hybrid::HybridAoReceiverParams receiver{};
                 const auto inv=frame.viewProj.inverse();
                 std::memcpy(receiver.inverseViewProjection,inv.m,sizeof receiver.inverseViewProjection);
@@ -513,7 +528,11 @@ public:
                 receiver.flags[0]=device.info().renderTargetFlipY?1u:0u;
                 receiver.flags[1]=device.info().clipDepthZeroToOne?1u:0u;
                 nativeAoStats_=nativeAoOwner_.run(device,hybridNativeScene_,scene_.depthTarget,
-                    hybridSurface_,receiver,request,++nativeAoFrame_,consumer);
+                    hybridSurface_,receiver,request,++nativeAoFrame_,
+                    [&](gfx::Device& d,hybrid::HybridLightingBuffer ao,uint32_t w,uint32_t h){
+                        if(composite.exactLobe)return composeNativeAo(d,ao,receiver,composite,w,h);
+                        return consumer && consumer(d,ao,w,h);
+                    });
             }
         }
         last_=frame_;
@@ -611,6 +630,26 @@ public:
     }
 
 private:
+    bool nativeAoPending() const {return bool(nativeAoConsumer_)||nativeAoComposite_.exactLobe;}
+    bool composeNativeAo(gfx::Device& d,hybrid::HybridLightingBuffer ao,
+                         const hybrid::HybridAoReceiverParams& receiver,
+                         const hybrid::HybridAoCompositeInput& input,uint32_t w,uint32_t h) {
+        if(!nativeAoCompositePipeline_.valid())nativeAoCompositePipeline_=hybrid::createHybridAoComposite(d);
+        if(!nativeAoCompositePipeline_.valid())return false;
+        hybrid::HybridAoCompositeUniforms u{};
+        std::memcpy(u.inverseViewProjection,receiver.inverseViewProjection,sizeof u.inverseViewProjection);
+        u.extent[0]=input.width;u.extent[1]=input.height;u.extent[2]=w;u.extent[3]=h;
+        u.settings[0]=input.strength;u.settings[1]=input.worldPlaneTolerance;
+        u.settings[2]=input.worldDistanceTolerance;u.settings[3]=input.normalThreshold;
+        u.flags[0]=receiver.flags[0];u.flags[1]=receiver.flags[1];u.depthSettings[0]=receiver.settings[3];
+        // Fence the pipeline even if dispatch or copy fails after encoding.
+        graphicsUse_.markUsed(lumaWeaveSubmittedFence(d));
+        if(!hybrid::dispatchHybridAoComposite(d,nativeAoCompositePipeline_,scene_.colorTarget,
+             scene_.depthTarget,hybridSurface_,ao,input,u))return false;
+        return d.copyColor(input.output,scene_.colorTarget);
+    }
+    gfx::ComputeHandle nativeAoCompositePipeline_{};
+    hybrid::HybridAoCompositeInput nativeAoComposite_{};
     hybrid::HybridAoOwner nativeAoOwner_;
     hybrid::HybridAoViewRequest nativeAoRequest_{};
     NativeAoConsumer nativeAoConsumer_{};
