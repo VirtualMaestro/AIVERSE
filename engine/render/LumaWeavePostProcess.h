@@ -400,7 +400,7 @@ public:
                     nativeAoTemporalStats_=nativeAoTemporalOwner_.run(device,ao,receivers,request,settings.temporal,
                         receiver,vp.m,hybridNativeScene_.tableRevision,[&](hybrid::HybridLightingBuffer filtered){
                             return composeNativeAo(device,filtered,receiver,input,lw,lh,color,depth,surface,true);
-                        });
+                        },settings.motion);
                     if(nativeAoTemporalStats_.consumed)return true;
                     // If the consumer was attempted and failed, do not apply
                     // a second HDR correction to a potentially modified scene.

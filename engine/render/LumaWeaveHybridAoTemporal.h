@@ -9,17 +9,44 @@ namespace aiverse::render::hybrid {
 // receiver transforms/materials, streaming and world origin. Camera cuts
 // increment epoch; sequence advances once per presented view, including gaps.
 // Camera-only reprojection is unsafe for independently moving geometry unless
-// the host invalidates this revision. Default disabled.
+// the host invalidates this revision. Motion mode needs a certified per-pixel
+// correspondence and unchanged relevant AO transport (or reactive rejection).
 struct HybridAoTemporalSettings {
- bool enabled{},staticGeometryCertified{};
+ bool enabled{},staticGeometryCertified{},motionGeometryCertified{};
  uint64_t world{},camera{},epoch{},sceneRevision{},sequence{},memoryBudget{},workBudget{};
  float worldTolerance{0.15f},normalThreshold{0.9f},historyWeight{0.85f},minConfidence{0.5f};
  uint32_t maxFrames{16};
  bool valid()const{
-  return enabled&&staticGeometryCertified&&world&&camera&&epoch&&sceneRevision&&sequence&&
-   memoryBudget>=3*64&&workBudget>=10&&worldTolerance>0&&worldTolerance<=1e6&&
+  return enabled&&(staticGeometryCertified!=motionGeometryCertified)&&world&&camera&&epoch&&sceneRevision&&sequence&&
+   memoryBudget>=3*80&&workBudget>=10&&worldTolerance>0&&worldTolerance<=1e6&&
    normalThreshold>=0&&normalThreshold<=1&&historyWeight>=0&&historyWeight<1&&
    minConfidence>0&&minConfidence<=1&&maxFrames>=1&&maxFrames<=64;
+ }
+};
+// GPU-authored per LOW receiver pixel, matching the exact receiver center.
+// identity: persistent entity ID low/high, stable surface/primitive ID,
+// nonzero generation. The same identity is required across history frames.
+// previousPosition.w=1 and previousNormal.w=1 certify the preceding surface
+// correspondence and locally compatible AO transport; 0 rejects reuse (new,
+// occluded, reactive or changed occluders). Previous normal is in world space.
+// A valid current identity can still seed history when previous data is absent.
+struct alignas(16) HybridAoMotionGuide {
+ float previousPosition[4],previousNormal[4];
+ uint32_t identity[4];
+};
+static_assert(sizeof(HybridAoMotionGuide)==48);
+struct HybridAoMotionInput {
+ HybridLightingBuffer guides{};
+ uint64_t world{},camera{},epoch{},sceneRevision{},sequence{},previousSequence{};
+ uint32_t width{},height{},fullWidth{},fullHeight{};
+ bool certified{};
+ bool matches(const HybridAoTemporalSettings& s,uint32_t w,uint32_t h,
+              uint32_t fw,uint32_t fh) const {
+  uint64_t n=uint64_t(w)*h;
+  return certified&&s.motionGeometryCertified&&guides.handle.valid()&&n&&n<=guides.bytes/48&&
+   world==s.world&&camera==s.camera&&epoch==s.epoch&&sceneRevision==s.sceneRevision&&
+   sequence==s.sequence&&sequence!=0&&previousSequence==sequence-1&&
+   width==w&&height==h&&fullWidth==fw&&fullHeight==fh;
  }
 };
 // The first two float4s are exactly the weighted AO result ABI. The next
@@ -28,13 +55,14 @@ struct HybridAoTemporalSettings {
 struct alignas(16) HybridAoHistoryPixel {
  HybridAoWeightedResult ao;
  float positionAge[4],normal[4];
+ uint32_t identity[4];
 };
-static_assert(sizeof(HybridAoHistoryPixel)==64);
+static_assert(sizeof(HybridAoHistoryPixel)==80);
 struct alignas(16) HybridAoTemporalUniforms {
  float previousViewProjection[16];
  uint32_t extent[4]; // low w,h, previous valid, flip Y
  float settings[4]; // distance, normal, blend, minimum confidence
- uint32_t control[4]; // max age, zero-to-one clip, reserved
+ uint32_t control[4]; // max age, zero-to-one clip, motion mode, reserved
 };
 static_assert(sizeof(HybridAoTemporalUniforms)==112);
 inline constexpr char hybridAoTemporalFunctions[]=R"S(
@@ -46,6 +74,13 @@ bool guideValid(Receiver r){
  return r.positionRadius.w>0.0&&r.positionRadius.w<=1e6&&l>0.99&&l<1.01&&
  abs(r.positionRadius.x)<=1e6&&abs(r.positionRadius.y)<=1e6&&abs(r.positionRadius.z)<=1e6;
 }
+bool identityValid(uvec4 v){return (v.x!=0u||v.y!=0u)&&v.w!=0u;}
+bool sameIdentity(uvec4 a,uvec4 b){return a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w;}
+bool previousGuideValid(Motion m){
+ float l=length(m.previousNormal.xyz);
+ return m.previousPosition.w==1.0&&m.previousNormal.w==1.0&&l>0.99&&l<1.01&&
+ abs(m.previousPosition.x)<=1e6&&abs(m.previousPosition.y)<=1e6&&abs(m.previousPosition.z)<=1e6;
+}
 bool closeGuide(vec3 a,vec3 an,vec3 b,vec3 bn,vec4 s){
  vec3 d=b-a;
  float nd=dot(an,bn);
@@ -55,12 +90,19 @@ bool closeGuide(vec3 a,vec3 an,vec3 b,vec3 bn,vec4 s){
 inline constexpr char hybridAoTemporalBody[]=R"S(
  if(i>=extent.x*extent.y)return;
  Ao a=current[i];Receiver r=receivers[i];
- History outH;outH.ao=a;outH.positionAge=vec4(0.0);outH.normal=vec4(0.0);
+ History outH;outH.ao=a;outH.positionAge=vec4(0.0);outH.normal=vec4(0.0);outH.identity=uvec4(0u);
  if(!guideValid(r)||!aoValid(a.visibility,settings.w)){outputHistory[i]=outH;return;}
  vec3 pos=r.positionRadius.xyz,n=normalize(r.normalBias.xyz);
+ vec3 priorPos=pos,priorNormal=n;bool correspondence=true;
+ if(control.z==1u){
+  Motion m=motion[i];
+  if(!identityValid(m.identity)){outputHistory[i]=outH;return;}
+  outH.identity=m.identity;correspondence=previousGuideValid(m);
+  if(correspondence){priorPos=m.previousPosition.xyz;priorNormal=normalize(m.previousNormal.xyz);}
+ }
  outH.positionAge=vec4(pos,1.0);outH.normal=vec4(n,1.0);
- if(extent.z==1u){
-  vec4 clip=previousViewProjection*vec4(pos,1.0);
+ if(extent.z==1u&&correspondence){
+  vec4 clip=previousViewProjection*vec4(priorPos,1.0);
   if(clip.w>1e-8){
    vec3 ndc=clip.xyz/clip.w;
    if(extent.w==1u)ndc.y=-ndc.y;
@@ -69,12 +111,14 @@ inline constexpr char hybridAoTemporalBody[]=R"S(
     uvec2 j=min(uvec2(uv*vec2(extent.xy)),extent.xy-uvec2(1u));
     History h=previous[j.y*extent.x+j.x];
     if(h.positionAge.w>=1.0&&h.positionAge.w<=float(control.x)&&h.normal.w==1.0&&
-       aoValid(h.ao.visibility,settings.w)&&closeGuide(pos,n,h.positionAge.xyz,h.normal.xyz,settings)){
+       aoValid(h.ao.visibility,settings.w)&&(control.z==0u||sameIdentity(outH.identity,h.identity))&&
+       closeGuide(priorPos,priorNormal,h.positionAge.xyz,h.normal.xyz,settings)){
      float lo=a.visibility.x,hi=lo;
      for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
       int x=int(i%extent.x)+dx,y=int(i/extent.x)+dy;
       if(x<0||y<0||x>=int(extent.x)||y>=int(extent.y))continue;
       uint k=uint(y)*extent.x+uint(x);Receiver q=receivers[k];Ao v=current[k];
+      if(control.z==1u&&!sameIdentity(outH.identity,motion[k].identity))continue;
       if(guideValid(q)&&aoValid(v.visibility,settings.w)&&closeGuide(pos,n,q.positionRadius.xyz,normalize(q.normalBias.xyz),settings)){
        lo=min(lo,v.visibility.x);hi=max(hi,v.visibility.x);
       }
@@ -83,7 +127,9 @@ inline constexpr char hybridAoTemporalBody[]=R"S(
      outH.ao.visibility.x=mix(a.visibility.x,clamp(h.ao.visibility.x,lo,hi),w);
      vec3 cb=a.bentNormal.xyz,pb=h.ao.bentNormal.xyz;
      float cl=length(cb),pl=length(pb);
-     if(cl>0.99&&cl<1.01&&pl>0.99&&pl<1.01&&dot(cb,n)>0.0&&dot(pb,n)>0.0&&dot(cb,pb)>0.0){
+     // Bent directions are world-space: without certified frame transport,
+     // independently moving surfaces must keep the CURRENT bent normal.
+     if(control.z==0u&&cl>0.99&&cl<1.01&&pl>0.99&&pl<1.01&&dot(cb,n)>0.0&&dot(pb,n)>0.0&&dot(cb,pb)>0.0){
       vec3 b=mix(cb,pb,w);if(length(b)>1e-6)outH.ao.bentNormal.xyz=normalize(b);
      }
      outH.positionAge.w=min(h.positionAge.w+1.0,float(control.x));
@@ -98,11 +144,13 @@ inline std::string hybridAoTemporalGLSL(){
 layout(local_size_x=64) in;
 struct Ao{vec4 visibility,bentNormal;};
 struct Receiver{vec4 positionRadius,normalBias,settings;};
-struct History{Ao ao;vec4 positionAge,normal;};
+struct History{Ao ao;vec4 positionAge,normal;uvec4 identity;};
+struct Motion{vec4 previousPosition,previousNormal;uvec4 identity;};
 layout(std430,binding=0) readonly buffer A{Ao current[];};
 layout(std430,binding=1) readonly buffer B{Receiver receivers[];};
 layout(std430,binding=2) readonly buffer C{History previous[];};
 layout(std430,binding=3) writeonly buffer D{History outputHistory[];};
+layout(std430,binding=4) readonly buffer E{Motion motion[];};
 layout(std140,binding=8) uniform Params{mat4 previousViewProjection;uvec4 extent;vec4 settings;uvec4 control;};
 )S")+hybridAoTemporalFunctions+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridAoTemporalBody+"}";
 }
@@ -112,15 +160,17 @@ using namespace metal;
 #define vec2 float2
 #define vec3 float3
 #define vec4 float4
-#define uvec2 uint2
+ #define uvec2 uint2
+#define uvec4 uint4
 struct Ao{float4 visibility,bentNormal;};
 struct Receiver{float4 positionRadius,normalBias,settings;};
-struct History{Ao ao;float4 positionAge,normal;};
+struct History{Ao ao;float4 positionAge,normal;uint4 identity;};
+struct Motion{float4 previousPosition,previousNormal;uint4 identity;};
 struct Params{float4x4 previousViewProjection;uint4 extent;float4 settings;uint4 control;};
 )S")+hybridAoTemporalFunctions+R"S(
 kernel void aoTemporal(const device Ao* current [[buffer(0)]],const device Receiver* receivers [[buffer(1)]],
  const device History* previous [[buffer(2)]],device History* outputHistory [[buffer(3)]],
- constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
+ const device Motion* motion [[buffer(4)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  auto previousViewProjection=p.previousViewProjection;uint4 extent=p.extent,control=p.control;float4 settings=p.settings;
 )S"+hybridAoTemporalBody+"}";
 }
@@ -131,21 +181,29 @@ inline gfx::ComputeHandle createHybridAoTemporal(gfx::Device& dev){
  d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return dev.createCompute(d);
 }
 inline bool dispatchHybridAoTemporal(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer raw,HybridLightingBuffer receivers,
- HybridLightingBuffer prev,HybridLightingBuffer out,const HybridAoTemporalUniforms& u,uint64_t budget){
+ HybridLightingBuffer prev,HybridLightingBuffer out,const HybridAoTemporalUniforms& u,uint64_t budget,
+ HybridLightingBuffer motion={}){
  const uint64_t n=uint64_t(u.extent[0])*u.extent[1];
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!n||n>UINT32_MAX/4||n>budget/10||
-  u.extent[0]>16384||u.extent[1]>16384||u.extent[2]>1||u.extent[3]>1||u.control[1]>1||
+  u.extent[0]>16384||u.extent[1]>16384||u.extent[2]>1||u.extent[3]>1||u.control[1]>1||u.control[2]>1||
   !u.control[0]||u.control[0]>64||!(u.settings[0]>0&&u.settings[0]<=1e6&&u.settings[1]>=0&&u.settings[1]<=1&&
   u.settings[2]>=0&&u.settings[2]<1&&u.settings[3]>0&&u.settings[3]<=1))return false;
  for(float x:u.previousViewProjection)if(!std::isfinite(x))return false;
- HybridLightingBuffer b[]={raw,receivers,prev,out};uint64_t stride[]={32,48,64,64};
+ HybridLightingBuffer b[]={raw,receivers,prev,out};uint64_t stride[]={32,48,80,80};
  for(unsigned i=0;i<4;++i){
   if(!b[i].handle.valid()||n>b[i].bytes/stride[i])return false;
   for(unsigned j=0;j<i;++j)if(b[i].handle.id==b[j].handle.id)return false;
  }
+ if(u.control[2]){
+  if(!motion.handle.valid()||n>motion.bytes/48)return false;
+  for(const auto& v:b)if(v.handle.id==motion.handle.id)return false;
+  gfx::BufferInfo info{};
+  if(!dev.bufferInfo(motion.handle,info)||n>info.logicalBytes/48)return false;
+ }else motion=receivers; // statically unused binding in camera-only mode
  if(!dev.beginCompute(p))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
  for(unsigned i=0;i<4;++i)dev.setComputeBuffer(i,b[i].handle);
+ dev.setComputeBuffer(4,motion.handle);
  dev.setComputeUniforms(&u,sizeof u);return dev.dispatchChecked(uint32_t(n));
 }
 struct HybridAoTemporalResult {bool encoded{},historyUsed{},consumed{};};
@@ -176,6 +234,7 @@ class HybridAoTemporalOwner {
  }
  static bool sameSettings(const HybridAoTemporalSettings& a,const HybridAoTemporalSettings& b){
   return a.world==b.world&&a.camera==b.camera&&a.epoch==b.epoch&&a.sceneRevision==b.sceneRevision&&
+   a.staticGeometryCertified==b.staticGeometryCertified&&a.motionGeometryCertified==b.motionGeometryCertified&&
    a.worldTolerance==b.worldTolerance&&a.normalThreshold==b.normalThreshold&&a.historyWeight==b.historyWeight&&
    a.minConfidence==b.minConfidence&&a.maxFrames==b.maxFrames;
  }
@@ -199,19 +258,20 @@ public:
  template<class Consumer>
  HybridAoTemporalResult run(gfx::Device& dev,HybridLightingBuffer raw,HybridLightingBuffer receivers,
   const HybridAoViewRequest& request,const HybridAoTemporalSettings& settings,const HybridAoReceiverParams& receiver,
-  const float (&viewProjection)[16],uint64_t tableRevision,Consumer&& consume){
+  const float (&viewProjection)[16],uint64_t tableRevision,Consumer&& consume,const HybridAoMotionInput& motion={}){
   HybridAoTemporalResult result{};
   const uint64_t n=uint64_t(request.width)*request.height,completed=dev.gpuCompletedFence(),fence=dev.gpuSubmissionFence();
   if(busy_||quarantined_||(device_&&device_!=&dev))return result;
   if(!settings.valid()||!request.valid()||!request.completeCoverage||!tableRevision||
-   !fence||fence<=completed||!dev.gpuHealthy()||!n||n>SIZE_MAX/64||n>settings.memoryBudget/(3*64)||
+   !fence||fence<=completed||!dev.gpuHealthy()||!n||n>SIZE_MAX/80||n>settings.memoryBudget/(3*80)||
+   (settings.motionGeometryCertified&&!motion.matches(settings,request.width,request.height,receiver.dimensions[2],receiver.dimensions[3]))||
    n>settings.workBudget/10||request.width!=receiver.dimensions[0]||request.height!=receiver.dimensions[1]||
    !raw.handle.valid()||!receivers.handle.valid()||n>raw.bytes/32||n>receivers.bytes/48){invalidate(settings.world,settings.camera);return result;}
   for(float x:viewProjection)if(!std::isfinite(x)){invalidate(settings.world,settings.camera);return result;}
   device_=&dev;
   if(!pipeline_.valid())pipeline_=createHybridAoTemporal(dev);
   if(!pipeline_.valid()){invalidate(settings.world,settings.camera);return result;}
-  const uint64_t need=n*3*64;
+  const uint64_t need=n*3*80;
   Entry* e=nullptr;
   for(auto& v:entries_)if(v.allocated&&v.settings.world==settings.world&&v.settings.camera==settings.camera){e=&v;break;}
   if(e&&e->quarantined)return result;
@@ -229,8 +289,8 @@ public:
    if(need>settings.memoryBudget-bytes())return result;
    e->allocated=true;e->bytes=need;e->settings=settings;e->request=request;
    gfx::BufferDesc d{};d.type=gfx::BufferType::Storage;d.usage=gfx::Usage::Dynamic;
-   d.size=size_t(n*64);d.label="Native AO temporal history";
-   for(auto& s:e->slots){s.buffer={dev.createBuffer(d),n*64};if(!s.buffer.handle.valid()){e->quarantined=true;return result;}}
+   d.size=size_t(n*80);d.label="Native AO temporal history";
+   for(auto& s:e->slots){s.buffer={dev.createBuffer(d),n*80};if(!s.buffer.handle.valid()){e->quarantined=true;return result;}}
   }
   bool history=e->valid&&e->lastSequence!=UINT64_MAX&&settings.sequence==e->lastSequence+1&&
    sameSettings(e->settings,settings)&&sameRequest(e->request,request)&&e->tableRevision==tableRevision&&
@@ -245,12 +305,12 @@ public:
   if(history)std::memcpy(u.previousViewProjection,e->viewProjection,sizeof u.previousViewProjection);
   u.extent[0]=request.width;u.extent[1]=request.height;u.extent[2]=history?1u:0u;u.extent[3]=receiver.flags[0];
   u.settings[0]=settings.worldTolerance;u.settings[1]=settings.normalThreshold;u.settings[2]=settings.historyWeight;u.settings[3]=settings.minConfidence;
-  u.control[0]=settings.maxFrames;u.control[1]=receiver.flags[1];
+  u.control[0]=settings.maxFrames;u.control[1]=receiver.flags[1];u.control[2]=settings.motionGeometryCertified?1u:0u;
   // Even a partially encoded pass can touch bindings; retain both slots.
   busy_=true;
   e->slots[prev].fence=std::max(e->slots[prev].fence,fence);e->slots[target].fence=fence;e->valid=false;
   try{
-   result.encoded=dispatchHybridAoTemporal(dev,pipeline_,raw,receivers,e->slots[prev].buffer,e->slots[target].buffer,u,settings.workBudget);
+   result.encoded=dispatchHybridAoTemporal(dev,pipeline_,raw,receivers,e->slots[prev].buffer,e->slots[target].buffer,u,settings.workBudget,motion.guides);
    result.historyUsed=result.encoded&&history;
    if(result.encoded)result.consumed=consume(e->slots[target].buffer);
   }catch(...){result.consumed=false;}

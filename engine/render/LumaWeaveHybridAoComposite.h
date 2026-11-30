@@ -27,6 +27,7 @@ struct HybridAoCompositeInput {
 struct HybridAoPbrSettings {
  uint64_t targetBudget{},workBudget{};
  HybridAoTemporalSettings temporal{};
+ HybridAoMotionInput motion{}; // optional GPU guide, borrowed through the view fence
  float strength{1},worldPlaneTolerance{0.05f},worldDistanceTolerance{0.5f},normalThreshold{0.85f};
  bool valid() const {
   return (!temporal.enabled||temporal.valid())&&targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
@@ -84,7 +85,7 @@ inline constexpr char hybridAoCompositeBody[]=R"S(
   vec3 d=gp-pos;
   float plane=max(abs(dot(d,n)),abs(dot(d,gn))),dist=length(d),nd=dot(n,gn);
   if(!(plane<=settings.y&&dist<=settings.z&&nd>=settings.w))continue;
-  uint stride=flags.w==1u?4u:2u;
+  uint stride=flags.w==1u?5u:2u;
   vec4 a=values[(uint(k.y)*extent.z+uint(k.x))*stride];
   if(!(a.x>=0.0&&a.x<=1.0&&a.y>0.0&&a.y<=1.0&&a.z>=0.0&&a.z<=a.w&&a.w<=1.0))continue;
   // Rejected or unknown samples retain their original AO contribution.
@@ -157,7 +158,7 @@ inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeli
  uint64_t n=uint64_t(u.extent[2])*u.extent[3];
  if(!pipeline.valid()||!input.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||
   u.extent[0]!=input.width||u.extent[1]!=input.height||!n||u.extent[2]>input.width||
-  u.extent[3]>input.height||!ao.handle.valid()||u.flags[3]>1||n>UINT32_MAX/4||
+  u.extent[3]>input.height||!ao.handle.valid()||u.flags[3]>1||n>UINT32_MAX/5||
   n>ao.bytes/(u.flags[3]?sizeof(HybridAoHistoryPixel):sizeof(HybridAoWeightedResult))||
   u.flags[0]>1||u.flags[1]>1||u.flags[2]!=(input.darkenOnly?1u:0u)||!(u.depthSettings[0]>=0&&u.depthSettings[0]<=1)||
   u.settings[0]!=input.strength||u.settings[1]!=input.worldPlaneTolerance||
