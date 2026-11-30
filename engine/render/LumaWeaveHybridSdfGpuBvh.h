@@ -38,10 +38,14 @@ inline constexpr char sdfBvhBody[]=R"S(
    stack[top++]=nearA?b:a;stack[top++]=nearA?a:b;
   }
  }
- if(best<3.402823e38)outputValues[i]=sqrt(best);
+ if(best<3.402823e38){
+  float radius=FLOATBITS(limits.y);
+  outputValues[i]=radius>0.0?min(sqrt(best),radius):sqrt(best);
+ }
 )S";
 inline std::string sdfBvhGenerateGLSL(){
  return std::string(R"S(#version 450
+#define FLOATBITS(x) uintBitsToFloat(x)
 layout(local_size_x=64) in;
 struct Triangle{vec4 a,b,c;};
 struct Node{vec4 lo,hi;uvec4 links;};
@@ -55,6 +59,7 @@ inline std::string sdfBvhGenerateMetal(){
  return std::string(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
+#define FLOATBITS(x) as_type<float>(x)
 struct Triangle{float4 a,b,c;};
 struct Node{float4 lo,hi;uint4 links;};
 struct Params{float4 originVoxel;uint4 counts,limits;};
