@@ -44,7 +44,7 @@ inline gfx::ComputeHandle createSdfAutoQuantizePipeline(gfx::Device& dev){
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)return {};
  auto m=sdfAutoQuantizeMetal(),g=sdfAutoQuantizeGLSL();gfx::ComputeDesc d{};
  d.msl=m.c_str();d.glsl=g.c_str();d.label="SDF automatic quantization";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=3;
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;
  return dev.createCompute(d);
 }
 // Caller orders reduction writes before this pass and preserves buffers until fence.
