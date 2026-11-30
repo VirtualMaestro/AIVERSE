@@ -63,13 +63,15 @@ inline constexpr char fusedMain[]=R"S(
  uvec2 fp=min(uvec2((vec2(p)+vec2(0.5))*vec2(u.extent.xy)/vec2(u.frame.yz)),u.extent.xy-uvec2(1));
  float z=LOAD_DEPTH(fp);
  vec4 result=vec4(3,0,0,0);
+ vec4 rayOrigin=vec4(0.0),rayDirection=vec4(0.0);
  if((u.flags.w!=0u?1.0-z:z)<1.0){
   vec4 pos=hybridUnproject(vec2(fp)+vec2(0.5),z,u.invVP,vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u);
   vec4 surf=LOAD_SURFACE(fp);
   vec3 N=hybridOct(surf.xy);
-  if(pos.w>0.0 && length(u.eye.xyz-pos.xyz)>1e-6 && (u.flags.x!=2u||length(u.light.xyz)>1e-6)){
+  if(surf.z>=0.02 && pos.w>0.0 && length(u.eye.xyz-pos.xyz)>1e-6 && (u.flags.x!=2u||length(u.light.xyz)>1e-6)){
    vec3 D=hybridDirection(pos.xyz,N,u.eye.xyz,u.light.xyz,surf.z,hybridRandom(p,u.frame.x),u.flags.x);
    vec3 origin=pos.xyz+N*u.params.y;
+   rayOrigin=vec4(origin,1.0);rayDirection=vec4(D,u.params.x);
    vec4 ca=u.vp*vec4(origin,1.0),cb=u.vp*vec4(origin+D*u.params.x,1.0);
    vec2 interval=hybridClip(ca,cb,u.flags.y!=0u);
    if(interval.x>=0.0)
@@ -83,8 +85,9 @@ inline constexpr char fusedMain[]=R"S(
   }
  }
  STORE(result);
+ STORE_RAY(rayOrigin,rayDirection);
 )S";
-inline std::string fusedGLSLSource(){
+inline std::string fusedGLSLSource(bool exportRays=false){
  return std::string(R"S(#version 450
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0,rgba16f) writeonly uniform image2D dst;
@@ -92,7 +95,7 @@ layout(binding=4) uniform sampler2D hybridDepthAtlas;
 layout(binding=5) uniform sampler2D depthTex;
 layout(binding=6) uniform sampler2D surfaceTex;
 #define HYBRID_FN
-)S")+screenTraceGLSL+fusedUniformBlock+R"S(
+)S")+(exportRays?"layout(std430,binding=12) buffer Rays { vec4 rays[]; };\n#define STORE_RAY(o,d) rays[2u*(p.y*u.frame.y+p.x)]=o; rays[2u*(p.y*u.frame.y+p.x)+1u]=d\n":"#define STORE_RAY(o,d)\n")+screenTraceGLSL+fusedUniformBlock+R"S(
 layout(std140,binding=16) uniform Block { FusedU u; };
 #define GE(a,b) greaterThanEqual(a,b)
 #define RETURN return
@@ -102,7 +105,7 @@ layout(std140,binding=16) uniform Block { FusedU u; };
 #define STORE(r) imageStore(dst,ivec2(p),r)
 )S"+rayGenerationBody+fusedBody+"void main(){uvec2 p=gl_GlobalInvocationID.xy;"+fusedMain+"}";
 }
-inline std::string fusedMetalSource(){
+inline std::string fusedMetalSource(bool exportRays=false){
  return std::string(screenTraceMetal)+R"S(
 #define vec2 float2
 #define vec3 float3
@@ -117,11 +120,12 @@ inline std::string fusedMetalSource(){
 #define LOAD_SURFACE(p) surfaceTex.read(p)
 #define TRACE(a,b) hybridTrace(atlas,u.rects,a,b,u.extent.xy,u.extent.z,u.extent.w,u.params.z,u.params.w)
 #define STORE(r) dst.write(r,p)
-)S"+fusedUniformBlock+rayGenerationBody+fusedBody+R"S(
+)S"+(exportRays?"#define STORE_RAY(o,d) rays[2u*(p.y*u.frame.y+p.x)]=o; rays[2u*(p.y*u.frame.y+p.x)+1u]=d\n":"#define STORE_RAY(o,d)\n")+fusedUniformBlock+rayGenerationBody+fusedBody+R"S(
 kernel void fusedMainKernel(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> atlas [[texture(4)]],
  texture2d<float,access::read> depthTex [[texture(5)]],
  texture2d<float,access::read> surfaceTex [[texture(6)]],
+ )S"+(exportRays?"device float4* rays [[buffer(0)]],":"")+R"S(
  constant FusedU& u [[buffer(8)]],uint2 p [[thread_position_in_grid]]){
 )S"+fusedMain+"}";
 }
