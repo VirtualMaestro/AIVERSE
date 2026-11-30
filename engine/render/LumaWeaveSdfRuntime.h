@@ -1,6 +1,7 @@
 #pragma once
 #include "LumaWeaveSdfGpuDispatch.h"
 #include <memory>
+#include "LumaWeaveHybridFallbackTraceDispatch.h"
 namespace aiverse::render::hybrid {
 // One stable grid per runtime. Owner thread; all uploads and dispatches
 // occur inside the same ordered device frame.
@@ -83,6 +84,21 @@ public:
   buffers_.shutdownAfterGpuIdle();device_->destroyCompute(pipeline_);
   pipeline_={};device_=nullptr;residency_.reset();resident_.clear();
   fence_=0;unknown_=false;minimumRevision_=0;
+ }
+ bool traceFallback(gfx::ComputeHandle pipeline,gfx::BufferHandle queue,gfx::BufferHandle counter,
+ gfx::BufferHandle hits,gfx::BufferHandle args,FallbackTraceUniforms u,
+ uint32_t queueCapacity,uint32_t hitCapacity,uint64_t maxRaySteps,uint64_t frame){
+  if(!device_)return false;
+  SdfGpuPageTable table;if(!table.reset(pages_,uint64_t(pages_)*sizeof(SdfGpuPage)))return false;
+  for(const auto& item:resident_){
+   const auto& k=item.first;
+   if(k.x<INT32_MIN||k.x>INT32_MAX||k.y<INT32_MIN||k.y>INT32_MAX||k.z<INT32_MIN||k.z>INT32_MAX||
+      !table.insert(int32_t(k.x),int32_t(k.y),int32_t(k.z),k.level,item.second.first))return false;
+  }
+  mark();auto version=buffers_.uploadTable(table);if(!version)return false;
+  for(const auto& item:resident_)residency_->markUsed(item.second.first,device_->gpuSubmissionFence(),frame);
+  u.params[2]=truncation_;u.counts[2]=pages_-1;u.counts[3]=bricks_;
+  return dispatchFallbackTrace(*device_,pipeline,buffers_,*version,queue,counter,hits,args,u,queueCapacity,hitCapacity,maxRaySteps);
  }
  bool shutdown(){
   if(!device_)return true;
