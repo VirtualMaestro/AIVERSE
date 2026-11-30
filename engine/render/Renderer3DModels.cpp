@@ -489,7 +489,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool giPhase = phase == 1 || phase == 2;
     const bool surfaceCapture=lumaSurfaceCapture_ && giPhase;
     // Surface G-buffer MRT permutation: only inside Renderer3D's split opaque model pass.
-    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : 1) : 0;
+    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : indirectDiffuseGBufferPass_ ? 3 : 1) : 0;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
     const bool lightmap = giPhase && it.gi == 1, probes = giPhase && it.gi == 2;
     // Subsurface block (Subsurface.h): its own permutation, injected into the colour passes only.
@@ -756,7 +756,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
         // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
         if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || !gbuffer::injectModelMsl(msl) ||
-                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))))) {
+                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))) ||
+                            (gbufferMrt == 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,!subsurface) ||
+                                                !gbuffer::injectIndirectDiffuseMsl(msl,!subsurface))))) {
             modelError_ = "surface G-buffer model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
@@ -833,11 +835,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         pd.label = shadow ? "model shadow" : outline ? "model outline" : depthAfter ? "model depth" : "model";
         if (gbufferMrt) {
             pd.colorFormat = gfx::PixelFormat::RGBA16F;
-            pd.colorAttachmentCount = gbufferMrt == 2 ? 4 : 2;
+            pd.colorAttachmentCount = gbufferMrt == 2 ? 4 : gbufferMrt == 3 ? 3 : 2;
             pd.additionalColorFormats[0] = gfx::PixelFormat::RGBA16F;
             pd.additionalColorFormats[1] = gfx::PixelFormat::RGBA16F;   // specular weight W (RT composite)
             pd.additionalColorFormats[2] = gfx::PixelFormat::RGBA16F;   // environment specular E
-            pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : "model + surface G-buffer";
+            pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : gbufferMrt == 3 ? "model + surface + indirect diffuse" : "model + surface G-buffer";
         }
         if (warmingPipelines_) {
             auto job=dev_->createPipelineAsync(pd);

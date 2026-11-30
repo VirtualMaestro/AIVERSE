@@ -11,7 +11,7 @@ struct HybridAoCompositeInput {
  uint64_t sceneToken{},workBudget{};
  uint32_t width{},height{};
  float strength{1},worldPlaneTolerance{0.05f},worldDistanceTolerance{0.5f},normalThreshold{0.85f};
- bool exactLobe{};
+ bool exactLobe{},darkenOnly{};
  bool valid()const{
   uint64_t n=uint64_t(width)*height;
   return exactLobe&&sceneToken&&indirectDiffuse.valid()&&output.valid()&&
@@ -21,11 +21,29 @@ struct HybridAoCompositeInput {
    normalThreshold>=0&&normalThreshold<1;
  }
 };
+// Native renderer option: separate memory and reconstruction work budgets.
+// The renderer allocates the same-pass lobe and HDR copy target itself.
+struct HybridAoPbrSettings {
+ uint64_t targetBudget{},workBudget{};
+ float strength{1},worldPlaneTolerance{0.05f},worldDistanceTolerance{0.5f},normalThreshold{0.85f};
+ bool valid() const {
+  return targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
+   worldPlaneTolerance>0&&worldPlaneTolerance<=1e6&&
+   worldDistanceTolerance>=worldPlaneTolerance&&worldDistanceTolerance<=1e6&&
+   normalThreshold>=0&&normalThreshold<1;
+ }
+ HybridAoCompositeInput input(gfx::TextureHandle lobe,gfx::TextureHandle output,uint64_t token,uint32_t w,uint32_t h)const{
+  HybridAoCompositeInput in{};in.indirectDiffuse=lobe;in.output=output;in.sceneToken=token;
+  in.workBudget=workBudget;in.width=w;in.height=h;in.strength=strength;
+  in.worldPlaneTolerance=worldPlaneTolerance;in.worldDistanceTolerance=worldDistanceTolerance;in.normalThreshold=normalThreshold;
+  in.exactLobe=true;in.darkenOnly=true;return in;
+ }
+};
 struct alignas(16) HybridAoCompositeUniforms {
  float inverseViewProjection[16];
  uint32_t extent[4]; // full w,h, low w,h
  float settings[4]; // strength, plane threshold, distance threshold, normal threshold
- uint32_t flags[4]; // flip Y, zero-to-one depth
+ uint32_t flags[4]; // flip Y, zero-to-one depth, preserve authored AO (darken only)
  float depthSettings[4]; // clear depth
 };
 static_assert(sizeof(HybridAoCompositeUniforms)==128);
@@ -69,7 +87,9 @@ inline constexpr char hybridAoCompositeBody[]=R"S(
   // Rejected or unknown samples retain their original AO contribution.
   // Never renormalize them into a full-confidence estimate.
   float confidence=a.y*(1.0-plane/settings.y)*(1.0-dist/settings.z)*clamp((nd-settings.w)/(1.0-settings.w),0.0,1.0);
-  delta+=w*confidence*(a.x-lobe.a);
+  float change=a.x-lobe.a;
+  if(flags.z==1u)change=min(change,0.0);
+  delta+=w*confidence*change;
  }
  float target=clamp(lobe.a+delta*settings.x,0.0,1.0);
  if(target==lobe.a){STORE(base);return;}
@@ -137,7 +157,7 @@ inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeli
  if(!pipeline.valid()||!input.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||
   u.extent[0]!=input.width||u.extent[1]!=input.height||!n||u.extent[2]>input.width||
   u.extent[3]>input.height||!ao.handle.valid()||n>ao.bytes/sizeof(HybridAoWeightedResult)||
-  u.flags[0]>1||u.flags[1]>1||!(u.depthSettings[0]>=0&&u.depthSettings[0]<=1)||
+  u.flags[0]>1||u.flags[1]>1||u.flags[2]!=(input.darkenOnly?1u:0u)||!(u.depthSettings[0]>=0&&u.depthSettings[0]<=1)||
   u.settings[0]!=input.strength||u.settings[1]!=input.worldPlaneTolerance||
   u.settings[2]!=input.worldDistanceTolerance||u.settings[3]!=input.normalThreshold)return false;
  for(float v:u.inverseViewProjection)if(!std::isfinite(v))return false;

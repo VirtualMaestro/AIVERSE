@@ -196,6 +196,12 @@ public:
     // opaque models and before resolve(); invalid handle = not written this frame.
     virtual bool wantsSurfaceGBuffer() const { return false; }
     virtual void acceptSurfaceGBuffer(gfx::TextureHandle, int, int) {}
+    // Optional opaque-only indirect diffuse sideband, with renderer-owned
+    // RGBA16F lobe and storage output (16 logical bytes per full-res pixel).
+    // Zero disables. Called outside passes before mirrors/transparency/UI.
+    virtual uint64_t opaqueIndirectDiffuseTargetBudget() const { return 0; }
+    virtual void resolveOpaqueIndirectDiffuse(gfx::Device&,gfx::TextureHandle,gfx::TextureHandle,
+        gfx::TextureHandle,gfx::TextureHandle,gfx::TextureHandle,const mat4&,int,int) {}
     // Optional hardware ray-traced reflections (RtReflections.h). True only while the consumer can
     // use them on this device (ray tracing + bindless tables): the renderer then enables its RtScene,
     // the material tables and the specular G-buffer (two more MRT outputs, SurfaceGBuffer.h) and
@@ -2060,6 +2066,8 @@ private:
     bool surfaceGBufferRequested_=false, surfaceGBufferPass_=false, surfaceGBufferBroken_=false;
     bool specularGBufferPass_=false;               // MRT 2/3: RT composite specular weight + env specular
     gfx::TextureHandle specularGBuffer_[2]{};      // W, E (RGBA16F), only while RT reflections are wanted
+    bool indirectDiffuseGBufferPass_=false;
+    gfx::TextureHandle indirectDiffuseGBuffer_{},indirectDiffuseOutput_{};
     gfx::TextureHandle surfaceGBuffer_{};
     int surfaceGBufferW_=0, surfaceGBufferH_=0;
     SurfaceGBufferStatus surfaceGBufferStatus_;
@@ -2553,7 +2561,7 @@ private:
         uint32_t variant;
         std::shared_ptr<const graph::Program> graph;
         gfx::BlendMode blend = gfx::BlendMode::Opaque;
-        uint8_t gbuffer = 0;    // MRT permutation: 1 surface G-buffer, 2 + specular G-buffer (SurfaceGBuffer.h)
+        uint8_t gbuffer = 0;    // MRT permutation: 1 surface, 2 + specular, 3 + indirect diffuse
         uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||

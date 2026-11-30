@@ -188,6 +188,10 @@ struct LumaHost {
         return mobileHybridEnabled&&pipeline&&mobileHybrid.configureView(*pipeline,key,
             uniforms,steps,modes,textureLimit,completedFence,inputs,output);
     }
+    bool configureMobileNativeAoPbr(const hybrid::HybridAoViewRequest& request,
+                                    const hybrid::HybridAoPbrSettings& settings) {
+        return enabled&&pipeline&&pipeline->configureHybridNativeAoPbr(request,settings);
+    }
     bool endMobileHybridFrame(uint64_t submittedFence) {
         return mobileHybridEnabled&&mobileHybrid.endFrame(submittedFence);
     }

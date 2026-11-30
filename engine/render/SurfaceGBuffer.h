@@ -291,4 +291,56 @@ inline std::string prismaSsrBody(const std::string& ssr) {
     return body;
 }
 
+// Optional third MRT: exact ordinary PBR ambient diffuse (before AO),
+// attenuated by the SAME fog transmittance as the visible HDR fragment.
+// Baked/probe GI and specialized BRDFs keep the invalid alpha sentinel.
+inline const char* kGlslIndirectDiffuseWrite = R"(
+#if AIVERSE_HDR && !defined(LIGHTMAP) && !defined(PROBES)
+    if (m_uv1.y < 0.5 && m_uv1.z <= 0.0 && thin == 0.0 && ao >= 0.0 && ao <= 1.0 &&
+        u_fog.w >= 0.0 && all(greaterThanEqual(col, vec3(0.0)))) {
+        vec3 lobe = diff * amb * exp(-dist * u_fog.w);
+        if (all(greaterThanEqual(lobe, vec3(0.0))) && all(lessThanEqual(lobe, vec3(65504.0))))
+            o_indirectDiffuse = vec4(lobe, ao);
+    }
+#endif
+)";
+inline const char* kMslIndirectDiffuseWrite = R"(
+#if AIVERSE_HDR && !defined(LIGHTMAP) && !defined(PROBES)
+    if (m.uv1.y < 0.5f && m.uv1.z <= 0.0f && thin == 0.0f && ao >= 0.0f && ao <= 1.0f &&
+        f.fog.w >= 0.0f && all(col >= float3(0.0f))) {
+        float3 lobe = diff * amb * exp(-dist * f.fog.w);
+        if (all(lobe >= float3(0.0f)) && all(lobe <= float3(65504.0f)))
+            aiverseIndirectDiffuse_ = float4(lobe, ao);
+    }
+#endif
+)";
+inline bool injectIndirectDiffuseGlsl(std::string& fs, bool ordinaryBrdf) {
+    const std::string decl = "layout(location = 1) out vec4 o_gbuffer;\n";
+    const auto at=fs.find(decl);
+    if(at==std::string::npos)return false;
+    fs.insert(at+decl.size(),"layout(location = 2) out vec4 o_indirectDiffuse;\n");
+    const std::string clear="\n    o_gbuffer = vec4(0.0);";
+    const auto pos=fs.find(clear,at);
+    if(pos==std::string::npos)return false;
+    fs.insert(pos+clear.size()," o_indirectDiffuse = vec4(0.0,0.0,0.0,-1.0);");
+    return !ordinaryBrdf || detail::insertBeforeLineOf(fs,"col = rtsToneScene(col,",kGlslIndirectDiffuseWrite,pos);
+}
+inline bool injectIndirectDiffuseMsl(std::string& msl, bool ordinaryBrdf) {
+    const std::string decl="struct AiverseGbufferOut { float4 color [[color(0)]]; float4 gbuffer [[color(1)]]; };";
+    const auto at=msl.find(decl);
+    if(at==std::string::npos)return false;
+    msl.replace(at,decl.size(),"struct AiverseGbufferOut { float4 color [[color(0)]]; float4 gbuffer [[color(1)]]; float4 indirectDiffuse [[color(2)]]; };");
+    const std::string clear="\n    float4 aiverseGbuf_ = float4(0.0);";
+    const auto pos=msl.find(clear,at);
+    if(pos==std::string::npos)return false;
+    msl.insert(pos+clear.size()," float4 aiverseIndirectDiffuse_ = float4(0.0,0.0,0.0,-1.0);");
+    const std::string old="aiverseOut_.gbuffer = aiverseGbuf_; return aiverseOut_;";
+    const std::string next="aiverseOut_.gbuffer = aiverseGbuf_; aiverseOut_.indirectDiffuse = aiverseIndirectDiffuse_; return aiverseOut_;";
+    size_t cursor=pos; unsigned replaced=0;
+    while((cursor=msl.find(old,cursor))!=std::string::npos){
+        msl.replace(cursor,old.size(),next);cursor+=next.size();++replaced;
+    }
+    return replaced && (!ordinaryBrdf || detail::insertBeforeLineOf(msl,"col = rtsToneScene(col,",kMslIndirectDiffuseWrite,pos));
+}
+
 } // namespace aiverse::render::gbuffer

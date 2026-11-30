@@ -326,6 +326,8 @@ void Renderer3D::shutdown() {
     retireRenderTargets(surfaceGBuffer_);
     surfaceGBuffer_={}; surfaceGBufferW_=surfaceGBufferH_=0; surfaceGBufferStatus_={};
     for (auto& t : specularGBuffer_) { retireRenderTargets(t); t = {}; }
+    retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);
+    indirectDiffuseGBuffer_=indirectDiffuseOutput_={};indirectDiffuseGBufferPass_=false;
     if (sceneSelectionTriangle_.valid()) dev_->destroyBuffer(sceneSelectionTriangle_);
     sceneSelectionTriangle_={};
     if (sceneSelectionPrimitiveMaskPipe_.valid())
@@ -969,6 +971,8 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addTexture(sceneSelectionMask_,nullptr);
     addTexture(surfaceGBuffer_,nullptr);   // only while a surface G-buffer is requested
     for (const auto& t : specularGBuffer_) addTexture(t,nullptr);   // RT reflections only
+    addTexture(indirectDiffuseGBuffer_,nullptr);
+    addTexture(indirectDiffuseOutput_,nullptr);
     addTexture(dummyDepth_,nullptr);
     addTexture(dummyHeight_,nullptr);
     addTexture(white_,nullptr);
@@ -2364,6 +2368,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const gfx::PassDesc mainPass = post_ ? post_->scenePass(screenPass, sw, sh) : screenPass;
     resolvedDepthSource_=post_?mainPass.depthTarget:gfx::TextureHandle{};
     hdrFrame_ = post_ && post_->linearScene();
+    // scenePass resets view-local RT data. Republish for the early opaque
+    // consumer; the final lighting snapshot is still published at frame end.
+    if(rtPublished && post_ && post_->opaqueIndirectDiffuseTargetBudget())
+        refreshRayTracedReflectionLights(post_);
     lights.setLinearScene(hdrFrame_);
     renderReflection();
     renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
@@ -2710,7 +2718,17 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     st.requested = surfaceGBufferRequested_ || (post_ && post_->wantsSurfaceGBuffer());
     // RT reflections also need the specular G-buffer (W, E) of the same pass (SurfaceGBuffer.h).
     const bool specular = post_ && post_->wantsSpecularGBuffer();
-    st.requested = st.requested || specular;
+    const uint64_t indirectBudget=post_?post_->opaqueIndirectDiffuseTargetBudget():0;
+    // The portable RHI supports at most four color attachments. Preserve
+    // existing RT specular (4 MRT) rather than silently dropping it.
+    bool indirect=!specular && indirectBudget && !drawCallDebug_ && studioDebugMode_<2 &&
+        w>0 && h>0 && uint64_t(w)*uint64_t(h)<=indirectBudget/16;
+    st.requested = st.requested || specular || indirect;
+    auto retireIndirect=[&](){
+        retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);
+        indirectDiffuseGBuffer_=indirectDiffuseOutput_={};
+    };
+    if(!indirect)retireIndirect();
     if (!specular) for (auto& t : specularGBuffer_) if (t.valid()) { retireRenderTargets(t); t = {}; }
     if (!st.requested) {
         // Nobody asks: no texture is kept (zero memory), no pass split, unchanged shaders.
@@ -2738,6 +2756,7 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
         if (surfaceGBuffer_.valid()) retireRenderTargets(surfaceGBuffer_);
         surfaceGBuffer_ = next; surfaceGBufferW_ = w; surfaceGBufferH_ = h;
         for (auto& t : specularGBuffer_) if (t.valid()) { retireRenderTargets(t); t = {}; }   // size follows
+        retireIndirect();
     }
     if (specular) {
         static const char* labels[2] = {"specular G-buffer (split-sum weight W)", "specular G-buffer (environment specular E)"};
@@ -2753,13 +2772,26 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
             if (!specularGBuffer_[i].valid()) return refuse("specular G-buffer allocation failed");
         }
     }
+    if(indirect && (!indirectDiffuseGBuffer_.valid() || !indirectDiffuseOutput_.valid())) {
+        retireIndirect();
+        gfx::TextureDesc td{};td.width=w;td.height=h;td.format=gfx::PixelFormat::RGBA16F;
+        td.renderTarget=true;td.filter=gfx::Filter::Nearest;td.label="opaque indirect diffuse lobe";
+        indirectDiffuseGBuffer_=dev_->createTexture(td);
+        td.storage=true;td.label="opaque native AO HDR output";
+        if(indirectDiffuseGBuffer_.valid())indirectDiffuseOutput_=dev_->createTexture(td);
+        if(!indirectDiffuseGBuffer_.valid()||!indirectDiffuseOutput_.valid()){retireIndirect();indirect=false;}
+    }
     gfx::RenderTargetPassDesc mrt;
-    mrt.colorCount = specular ? 4 : 2;
+    mrt.colorCount = specular ? 4 : indirect ? 3 : 2;
     mrt.colors[0].texture = color; mrt.colors[0].clear = false;
     mrt.colors[1].texture = surfaceGBuffer_; mrt.colors[1].clear = true;
     if (specular) {
         mrt.colors[2].texture = specularGBuffer_[0]; mrt.colors[2].clear = true;
         mrt.colors[3].texture = specularGBuffer_[1]; mrt.colors[3].clear = true;
+    }
+    if(indirect){
+        mrt.colors[2].texture=indirectDiffuseGBuffer_;mrt.colors[2].clear=true;
+        mrt.colors[2].clearColor[3]=-1.0f;
     }
     mrt.depth.texture = depth; mrt.depth.clear = false;
     dev_->endPass();
@@ -2779,14 +2811,22 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     bindShadowMap(0);
     surfaceGBufferPass_ = true;
     specularGBufferPass_ = specular;
+    indirectDiffuseGBufferPass_=indirect;
     return true;
 }
 
 void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h) {
     surfaceGBufferPass_ = false;
     const bool specular = specularGBufferPass_;
-    specularGBufferPass_ = false;
+    const bool indirect=indirectDiffuseGBufferPass_;
+    specularGBufferPass_ = false;indirectDiffuseGBufferPass_=false;
     dev_->endPass();
+    // The visible opaque fragment wrote the sideband in the same pass.
+    // Apply BEFORE the reopened pass draws outlines, mirrors, water,
+    // blended geometry and overlays. Never modify them using opaque data.
+    if(indirect && !surfaceGBufferBroken_ && post_)
+        post_->resolveOpaqueIndirectDiffuse(*dev_,color,depth,surfaceGBuffer_,
+            indirectDiffuseGBuffer_,indirectDiffuseOutput_,viewProj_,w,h);
     gfx::PassDesc resume; resume.colorTarget = color; resume.depthTarget = depth;
     resume.clearColorEnabled = false; resume.clearDepthEnabled = false;
     dev_->beginPass(resume);
