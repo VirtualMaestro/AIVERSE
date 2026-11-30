@@ -2286,9 +2286,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     updateActiveReflectionProbes();
     // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
     // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
-    const bool rtReflections = prepareRayTracedReflections(post);
+    const bool rtRequested = prepareRayTracedReflections(post);
     updateRayTracingScene();
-    rtReflectionsFrame_ = rtReflections && publishRayTracedReflections(post);
+    const bool rtPublished = rtRequested && publishRayTracedReflections(post);
+    rtReflectionsFrame_ = rtPublished && post->wantsRayTracedReflections();
     // RT reflections replace the model's environment specular in the post composite: the forward
     // model SSR (trace tier) would add a second reflection on the same pixels, so it pauses while
     // the frame has a traced scene (water SSR keeps running).
@@ -2546,7 +2547,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     // RT reflections: the hit lighting is the frame's final raster light data (selected lights, light map
     // rendered this frame, dynamic GI overlay); republish before the post chain resolves.
-    if (rtReflectionsFrame_ && post_) refreshRayTracedReflectionLights(post_);
+    if (rtPublished && post_) refreshRayTracedReflectionLights(post_);
 }
 
 

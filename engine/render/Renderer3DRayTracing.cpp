@@ -438,7 +438,7 @@ void Renderer3D::drawRayTracingDebug(gfx::Device& dev, int width, int height) {
 
 // ---- RT reflections (RtReflections.h): the post chain asks, the renderer traces its own scene.
 bool Renderer3D::prepareRayTracedReflections(PostProcess* post) {
-    const bool wanted = post && post->active() && post->wantsRayTracedReflections() && dev_;
+    const bool wanted = post && post->active() && post->wantsRayTracingScene() && dev_;
     if (!wanted) {
         if (rtSceneForReflections_) {
             // Switched on only for the reflections: off again (the debug view / env keep their own).
