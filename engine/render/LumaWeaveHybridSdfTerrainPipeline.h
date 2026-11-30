@@ -1,31 +1,34 @@
 #pragma once
+#include <type_traits>
 #include "LumaWeaveHybridSdfHeightDispatch.h"
+#include "LumaWeaveHybridSdfRegionalPlanet.h"
 #include "LumaWeaveHybridSdfIntervalReduce.h"
 #include "LumaWeaveHybridSdfGpuPublish.h"
 namespace aiverse::render::hybrid {
 class SdfTerrainPipeline {
  gfx::Device* dev_{};
- gfx::ComputeHandle generation_{},reduction_{},quantize_{},publish_{};
+ gfx::ComputeHandle generation_{},planet_{},reduction_{},quantize_{},publish_{};
  bool pending_{},used_{};uint64_t fence_{};
  void release(){
-  if(dev_)for(auto h:{generation_,reduction_,quantize_,publish_})if(h.valid())dev_->destroyCompute(h);
-  generation_={};reduction_={};quantize_={};publish_={};dev_=nullptr;pending_=used_=false;fence_=0;
+  if(dev_)for(auto h:{generation_,planet_,reduction_,quantize_,publish_})if(h.valid())dev_->destroyCompute(h);
+  generation_={};planet_={};reduction_={};quantize_={};publish_={};dev_=nullptr;pending_=used_=false;fence_=0;
  }
 public:
  SdfTerrainPipeline()=default;
  SdfTerrainPipeline(const SdfTerrainPipeline&)=delete;
  SdfTerrainPipeline& operator=(const SdfTerrainPipeline&)=delete;
- bool initialize(gfx::Device& dev){
-  if(dev_)return dev_==&dev;
+ bool initialize(gfx::Device& dev,bool planetary=false){
+  if(dev_)return dev_==&dev&&(!planetary||planet_.valid());
   dev_=&dev;generation_=createSdfHeightPipeline(dev);reduction_=createSdfIntervalReduction(dev);
+  if(planetary)planet_=createSdfRegionalPlanetPipeline(dev);
   quantize_=createSdfAutoQuantizePipeline(dev);publish_=createSdfPublishPipeline(dev);
-  if(!generation_.valid()||!reduction_.valid()||!quantize_.valid()||!publish_.valid()){release();return false;}
+  if((planetary&&!planet_.valid())||!generation_.valid()||!reduction_.valid()||!quantize_.valid()||!publish_.valid()){release();return false;}
   return true;
  }
  // Host owns scratch buffers, ordering, inactive arena reservation and
  // publication verification. Error includes interpolation and rounding.
- template<class Order>
- bool encode(const SdfHeightBuffers& b,const SdfGpuHeightParams& gen,uint64_t sampleBudget,
+ template<class Order,class Params>
+ bool encode(const SdfHeightBuffers& b,const Params& gen,uint64_t sampleBudget,
  gfx::BufferHandle values,uint64_t valueBytes,gfx::BufferHandle metadata,uint64_t metadataBytes,
  gfx::BufferHandle packed,uint64_t packedBytes,gfx::BufferHandle arena,uint64_t arenaBytes,
  gfx::BufferHandle pages,uint64_t pageBytes,const SdfPublishParams& pub,float error,Order order){
@@ -37,7 +40,12 @@ public:
   uint64_t bytes=uint64_t((pub.count+1)/2)*4,offset=uint64_t(pub.wordOffset)*4;
   if(packedBytes<bytes||offset>arenaBytes||bytes>arenaBytes-offset||offset>SIZE_MAX||bytes>SIZE_MAX)return false;
   pending_=true;
-  if(!dispatchSdfHeight(*dev_,generation_,b,gen,sampleBudget)||!order())return false;
+  if constexpr(std::is_same_v<Params,SdfRegionalPlanetParams>){
+   if(!dispatchSdfRegionalPlanet(*dev_,planet_,b,gen,sampleBudget)||!order())return false;
+  }else{
+   static_assert(std::is_same_v<Params,SdfGpuHeightParams>);
+   if(!dispatchSdfHeight(*dev_,generation_,b,gen,sampleBudget)||!order())return false;
+  }
   SdfReductionParams r{};r.count=pub.count;r.error=error;
   if(!dispatchSdfIntervalReduction(*dev_,reduction_,b.output,b.outputBytes,values,valueBytes,metadata,metadataBytes,r)||!order())return false;
   if(!dispatchSdfAutoQuantize(*dev_,quantize_,values,valueBytes,packed,packedBytes,metadata,metadataBytes,pub.count)||!order())return false;
