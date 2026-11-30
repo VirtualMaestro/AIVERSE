@@ -68,7 +68,7 @@ kernel void integrateIrradiance(const device Directional* probes [[buffer(0)]],c
 inline gfx::ComputeHandle createHybridIrradiance(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=hybridIrradianceMetal(),g=hybridIrradianceGLSL();gfx::ComputeDesc d{};
- d.msl=m.c_str();d.glsl=g.c_str();d.label="GI irradiance";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=4;d.localSizeX=64;d.localSizeY=1;
+ d.msl=m.c_str();d.glsl=g.c_str();d.label="GI irradiance";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
  return dev.createCompute(d);
 }
 inline bool dispatchHybridIrradiance(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer probes,HybridLightingBuffer queries,HybridLightingBuffer candidates,HybridLightingBuffer output,const uint32_t (&counts)[4],uint64_t budget){
