@@ -588,21 +588,21 @@ void Workspace::startCommand(const std::string& command, const std::string& show
         std::ofstream lf(logFile);
         { std::lock_guard<std::mutex> lk(buildMutex_); lf << buildLog_; }
         FILE* p = shellOpen(cmd);
-        if (p) {
-            std::lock_guard<std::mutex> lk(buildMutex_);
-            buildPipe_ = p;
-            if (buildCancelled_ && !shellCancel(p)) {   // cancelled before it started, and it went to _popen
-                buildCancelled_ = false;
-                buildLog_ += std::string(kCannotCancel) + "\n";
-                lf << kCannotCancel << "\n";
-            }
-        }
         if (!p) {
             std::lock_guard<std::mutex> lk(buildMutex_);
             buildLog_ += "cannot start: " + cmd + "\n"; buildRc_ = -1;
             buildCancelled_ = false; buildReadDone_ = true;
         }
         else {
+            {
+                std::lock_guard<std::mutex> lk(buildMutex_);
+                buildPipe_ = p;
+                if (buildCancelled_ && !shellCancel(p)) {   // cancelled before it started, and it went to _popen
+                    buildCancelled_ = false;
+                    buildLog_ += std::string(kCannotCancel) + "\n";
+                    lf << kCannotCancel << "\n";
+                }
+            }
             char buf[1024];
             std::string line;
             while (std::fgets(buf, sizeof buf, p)) {

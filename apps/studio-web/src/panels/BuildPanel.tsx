@@ -108,7 +108,6 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
   const [pendingEstimate,setPendingEstimate] = useState<{project:string}|null>(null);
   const queueEstimate = () => { if (autoEstimate) setPendingEstimate({project:projectPath}); };
   const requestedEstimates = useRef(new Set<string>());
-  const estimateTarget = useRef('');   // the target of the estimate started last
   useEffect(()=>{
     requestedEstimates.current.clear();
     setPendingEstimate(null);
@@ -181,7 +180,6 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
     try {
       follow.current = true;
       await invoke('studio.buildStart', { target: buildTarget, config, audio, installMissing: withInstall, estimate: kind === 'estimate' });
-      if (kind === 'estimate') estimateTarget.current = buildTarget;
       setStartedAt(Date.now()); setNow(Date.now());
       reloadTranscript(kind === 'estimate' ? 'estimate' : 'build-'+buildTarget);
     } catch (e) { setError(message(e)); }
@@ -199,7 +197,8 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
   const cancel = async () => {
     setPendingEstimate(null);
     // a cancelled estimate is not started again automatically; a cancelled build keeps the auto estimate
-    if (runTarget(state.label).estimate && estimateTarget.current) requestedEstimates.current.add(estimateTarget.current);
+    // only an estimate is not restarted on its own; the platform list is disabled while it runs, so target is its target
+    if (runTarget(state.label).estimate) requestedEstimates.current.add(target);
     try { await invoke('studio.buildCancel', {}); }
     catch (e) { setError(message(e)); }
   };
