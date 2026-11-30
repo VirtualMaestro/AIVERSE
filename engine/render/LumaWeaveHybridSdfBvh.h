@@ -1,0 +1,61 @@
+#pragma once
+#include "LumaWeaveHybridSdfTriangle.h"
+#include <vector>
+#include <numeric>
+#include <cstdint>
+#include <optional>
+namespace aiverse::render::hybrid {
+struct SdfBounds {
+ SdfVec3 lo{INFINITY,INFINITY,INFINITY},hi{-INFINITY,-INFINITY,-INFINITY};
+ void add(SdfVec3 p){lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};}
+ double distance2(SdfVec3 p)const{
+  auto d=[](double x,double a,double b){return std::max({a-x,x-b,0.0});};
+  double x=d(p.x,lo.x,hi.x),y=d(p.y,lo.y,hi.y),z=d(p.z,lo.z,hi.z);return x*x+y*y+z*z;
+ }
+};
+class SdfBvh {
+ struct Node {SdfBounds bounds;uint32_t first{},count{},left{},right{};};
+ std::vector<Node> nodes_;
+ std::vector<SdfTriangle> triangles_;
+ std::vector<uint32_t> order_;
+ uint32_t buildNode(uint32_t first,uint32_t count){
+  Node n{};n.first=first;n.count=count;
+  for(uint32_t i=first;i<first+count;++i){const auto& t=triangles_[order_[i]];n.bounds.add(t.a);n.bounds.add(t.b);n.bounds.add(t.c);}
+  uint32_t id=uint32_t(nodes_.size());nodes_.push_back(n);
+  if(count<=8)return id;
+  auto e=n.bounds.hi-n.bounds.lo;unsigned axis=e.x>=e.y&&e.x>=e.z?0:e.y>=e.z?1:2;
+  auto center=[&](uint32_t i){const auto& t=triangles_[i];auto c=t.a*(1.0/3)+t.b*(1.0/3)+t.c*(1.0/3);return axis==0?c.x:axis==1?c.y:c.z;};
+  uint32_t mid=first+count/2;
+  std::nth_element(order_.begin()+first,order_.begin()+mid,order_.begin()+first+count,[&](uint32_t a,uint32_t b){double x=center(a),y=center(b);return x==y?a<b:x<y;});
+  auto left=buildNode(first,mid-first),right=buildNode(mid,first+count-mid);
+  nodes_[id].left=left;nodes_[id].right=right;nodes_[id].count=0;return id;
+ }
+public:
+ bool build(const std::vector<SdfTriangle>& triangles,uint64_t budget){
+  uint64_t n=triangles.size();
+  if(!n||n>UINT32_MAX/2||n>budget/(sizeof(SdfTriangle)+sizeof(uint32_t)+2*sizeof(Node)))return false;
+  auto valid=[](SdfVec3 p){return p.finite()&&std::max({std::abs(p.x),std::abs(p.y),std::abs(p.z)})<=1e9;};
+  for(const auto& t:triangles)if(!valid(t.a)||!valid(t.b)||!valid(t.c))return false;
+  SdfBvh next;next.triangles_=triangles;next.order_.resize(n);next.nodes_.reserve(2*n);
+  std::iota(next.order_.begin(),next.order_.end(),0u);next.buildNode(0,uint32_t(n));
+  nodes_.swap(next.nodes_);triangles_.swap(next.triangles_);order_.swap(next.order_);return true;
+ }
+ // Exhausted query is unknown, not a conservative distance.
+ std::optional<double> nearest(SdfVec3 p,uint32_t visitLimit)const{
+  if(nodes_.empty()||!p.finite()||std::max({std::abs(p.x),std::abs(p.y),std::abs(p.z)})>1e9)return std::nullopt;
+  uint32_t stack[64]={0},size=1,visits=0;double best=INFINITY;
+  while(size){
+   if(visits++>=visitLimit)return std::nullopt;
+   const auto& n=nodes_[stack[--size]];
+   if(n.bounds.distance2(p)>best)continue;
+   if(n.count){for(uint32_t i=n.first;i<n.first+n.count;++i){double d=sdfTriangleDistance2(p,triangles_[order_[i]]);if(!std::isfinite(d))return std::nullopt;best=std::min(best,d);}}
+   else{
+    if(size+2>64)return std::nullopt;
+    bool leftNear=nodes_[n.left].bounds.distance2(p)<=nodes_[n.right].bounds.distance2(p);
+    stack[size++]=leftNear?n.right:n.left;stack[size++]=leftNear?n.left:n.right;
+   }
+  }
+  return std::isfinite(best)?std::optional<double>(std::sqrt(best)):std::nullopt;
+ }
+};
+}
