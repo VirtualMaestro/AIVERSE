@@ -66,16 +66,29 @@ struct WalkHost {
         look.yaw=float(settings["yawDegrees"].toDouble(0))/360.0f;
         physics::SceneConfig config;config.gravity={0,-9.81f,0};
         world=std::make_unique<physics::Scene>(config);
-        physics::BodyDesc mesh;mesh.motion=physics::Motion::Static;mesh.shape=physics::ShapeKind::Mesh;
-        mesh.vertices.reserve(geometry.triangles.size()*3);mesh.indices.reserve(geometry.triangles.size()*3);
+        // Static collision in chunks: one Box3D mesh holds at most 65536 vertices / 131072 triangles
+        // (physics::Scene limits), and these triangles are unshared (3 vertices each), so a large level
+        // (the museum: ~40k triangles) is split into several static mesh bodies.
+        constexpr size_t kChunkTriangles=20000;
+        physics::BodyDesc mesh;
+        auto resetChunk=[&]{mesh=physics::BodyDesc{};mesh.motion=physics::Motion::Static;mesh.shape=physics::ShapeKind::Mesh;
+            mesh.vertices.reserve(kChunkTriangles*3);mesh.indices.reserve(kChunkTriangles*3);};
+        size_t chunks=0;
+        auto flushChunk=[&]{
+            if(mesh.indices.empty())return;
+            if(world->create(mesh)==physics::kNoBody)throw std::runtime_error("walk: collision mesh rejected (chunk "+std::to_string(chunks)+")");
+            ++chunks;resetChunk();
+        };
+        resetChunk();collisionTriangles=0;
         for(const auto& t:geometry.triangles) {
             const render::float3 e1=t.b-t.a,e2=t.c-t.a,n=render::cross(e1,e2);
             if(render::dot(n,n)<1e-12f)continue;               // degenerate: Box3D rejects it
             for(const auto& p:{t.a,t.b,t.c}){mesh.indices.push_back(int32_t(mesh.vertices.size()));mesh.vertices.push_back({p.x,p.y,p.z});}
+            ++collisionTriangles;
+            if(mesh.indices.size()/3>=kChunkTriangles)flushChunk();
         }
-        collisionTriangles=mesh.indices.size()/3;
         if(collisionTriangles==0)throw std::runtime_error("walk: no collision geometry");
-        if(world->create(mesh)==physics::kNoBody)throw std::runtime_error("walk: collision mesh rejected");
+        flushChunk();
         state.position={start.x,start.y,start.z};
         self=world->createCharacter(params,state.position);
         flyEye={start.x,start.y+eyeHeight,start.z};previousEye=flyEye;
