@@ -22,7 +22,7 @@ struct DdgiVolumeDesc {
 class DdgiVolume {
  DdgiVolumeDesc desc_{};
  std::vector<DdgiProbe> probes_;
- uint64_t revision_{};
+ uint64_t revision_{},offsetRevision_{};
 public:
  bool initialize(const DdgiVolumeDesc& d,uint64_t metadataBudget){
   if(!d.grid||!d.volume||!std::isfinite(d.spacing)||d.spacing<=0)return false;
@@ -35,7 +35,7 @@ public:
   }
   if(n>metadataBudget/sizeof(DdgiProbe)||n>SIZE_MAX/sizeof(DdgiProbe))return false;
   std::vector<DdgiProbe> next(size_t(n),DdgiProbe{});
-  probes_.swap(next);desc_=d;revision_=0;return true;
+  probes_.swap(next);desc_=d;revision_=0;offsetRevision_=0;return true;
  }
  const DdgiVolumeDesc& desc()const{return desc_;}
  size_t size()const{return probes_.size();}
@@ -55,6 +55,16 @@ public:
   if(revision!=revision_){std::fill(probes_.begin(),probes_.end(),DdgiProbe{});revision_=revision;}
   return true;
  }
+ bool setOffset(uint32_t i,const std::array<double,3>& offset){
+  if(i>=probes_.size()||offsetRevision_==UINT64_MAX)return false;
+  double n=std::hypot(offset[0],offset[1],offset[2]);
+  if(!std::isfinite(n)||n>desc_.spacing*.45)return false;
+  float v[3];for(int j=0;j<3;++j){v[j]=float(offset[j]);if(!std::isfinite(v[j]))return false;}
+  auto& p=probes_[i];if(p.offset[0]==v[0]&&p.offset[1]==v[1]&&p.offset[2]==v[2])return true;
+  p=DdgiProbe{};for(int j=0;j<3;++j)p.offset[j]=v[j];++offsetRevision_;return true;
+ }
+ uint64_t offsetRevision()const{return offsetRevision_;}
+ const DdgiProbe* metadata()const{return probes_.data();}
  uint64_t revision()const{return revision_;}
 };
 }
