@@ -55,7 +55,7 @@ inline gfx::ComputeHandle createSdfSignedPublishPipeline(gfx::Device& dev){
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)return {};
  auto m=sdfSignedPublishMetal(),g=sdfSignedPublishGLSL();gfx::ComputeDesc d{};
  d.msl=m.c_str();d.glsl=g.c_str();d.label="Signed SDF page publication";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=3;
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;
  return dev.createCompute(d);
 }
 inline bool dispatchSdfSignedPublish(gfx::Device& dev,gfx::ComputeHandle p,
