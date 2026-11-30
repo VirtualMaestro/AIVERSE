@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiShadowResolve.h"
 namespace aiverse::render::hybrid {
-// Output RGB: known irradiance sum; A: fraction of potential energy resolved.
+// Two float4 records per surfel: RGB sum + known energy, then total energy.
 // One output per surfel in the current light batch, not a complete cache publication.
 inline std::string ddgiLightReductionSource(bool metal){
  return std::string(metal?R"S(
@@ -34,7 +34,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
   float v=visibility[k];
   if(v>=0.0&&v<=1.0){known+=energy;sum+=e*v;}
  }
- result[i]=V4(sum,total>0.0?clamp(known/total,0.0,1.0):1.0);
+ result[i*2u]=V4(sum,known);result[i*2u+1u]=V4(total,0.0,0.0,0.0);
 }
 )S";
 }
@@ -49,7 +49,7 @@ inline bool dispatchDdgiLightReduction(gfx::Device& d,gfx::ComputeHandle pipelin
  uint32_t candidateCapacity,uint32_t visibilityCapacity,uint32_t outputCapacity,uint64_t maxPairs){
  uint64_t pairs=uint64_t(surfaces)*lights;
  if(!pipeline.valid()||!pairs||pairs>UINT32_MAX||pairs>maxPairs||pairs>candidateCapacity||
- pairs>visibilityCapacity||surfaces>outputCapacity||!d.gpuHealthy())return false;
+ pairs>visibilityCapacity||uint64_t(surfaces)*2>outputCapacity||!d.gpuHealthy())return false;
  gfx::BufferHandle h[]={candidates,visibility,output};
  for(int i=0;i<3;++i){if(!h[i].valid())return false;for(int j=0;j<i;++j)if(h[i].id==h[j].id)return false;}
  if(!d.beginCompute(pipeline))return false;
