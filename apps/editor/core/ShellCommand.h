@@ -21,9 +21,9 @@ std::FILE* shellOpen(const std::string& command);   // popen(command, "r") in a 
 int shellClose(std::FILE* pipe);                    // pclose: the raw wait status, -1 on error
 inline int shellRun(const std::string& command) { return std::system(command.c_str()); }
 #endif
-// Terminates every process of a shellOpen command (exit code 143 on Windows, SIGTERM elsewhere); the caller still
-// reads to EOF and calls shellClose. False if the pipe is unknown or already closed, or on Windows when the
-// command runs through _popen (a process with a console window) or outside a job.
-bool shellCancel(std::FILE* pipe);
+// Terminates every process of a shellOpen command (exit code 143 on Windows, SIGTERM elsewhere, SIGKILL with
+// force); the caller still reads to EOF and calls shellClose. False if the pipe is unknown or already closed, or
+// on Windows when the command runs through _popen (a process with a console window) or outside a job.
+bool shellCancel(std::FILE* pipe, bool force = false);
 
 } // namespace aiverse::editor

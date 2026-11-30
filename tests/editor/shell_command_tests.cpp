@@ -164,6 +164,20 @@ int main(int argc, char** argv) {
 #endif
         require(!shellCancel(pipe), "a closed command cannot be cancelled");
     }
+#if !defined(_WIN32)
+    // a second cancel escalates: a command that ignores SIGTERM ends on SIGKILL
+    {
+        std::FILE* pipe = shellOpen("trap '' TERM; echo ready; sleep 300");
+        require(pipe != nullptr, "shellOpen starts the command that ignores SIGTERM");
+        char line[32] = {};
+        require(std::fgets(line, sizeof line, pipe) && std::string(line) == "ready\n", "SIGTERM is ignored from here on");
+        require(shellCancel(pipe), "the first cancel sends SIGTERM");
+        require(shellCancel(pipe, true), "the second cancel sends SIGKILL");
+        readAll(pipe);
+        const int status = shellClose(pipe);
+        require(status != -1 && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL, "the command ends on SIGKILL");
+    }
+#endif
 
     // a Workspace run (Build panel, build_start): build_cancel ends it with a cancelled status, not a failure
     {
@@ -190,6 +204,15 @@ int main(int argc, char** argv) {
         require(status["cancelled"].boolean() && !status["running"].boolean(), "build_status reports cancelled");
         require(ws.buildLogChunk(0)["cancelled"].boolean(), "the Studio build log reports cancelled");
         require(!ws.call("build_cancel", Json::object())["cancelled"].boolean(), "nothing left to cancel");
+
+        // a run that failed on its own keeps its exit code and FAILED; a later cancel changes nothing
+        ws.startCommand("exit 3", "$ exit 3", "cancel-test");
+        for (int i = 0; i < 1000 && ws.building(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        require(!ws.building(), "the failing run ends");
+        require(!ws.cancelBuild(), "a finished run cannot be cancelled");
+        log = ws.buildLog();
+        require(log.find("=== FAILED ===") != std::string::npos && log.find("CANCELLED") == std::string::npos, "the failed run stays FAILED");
+        require(ws.buildResult() == 3 && !ws.buildCancelled(), "the failed run keeps its exit code");
     }
 
     std::error_code ec;

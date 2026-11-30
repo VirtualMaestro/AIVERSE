@@ -119,7 +119,7 @@ int shellClose(std::FILE* pipe) {
     return code;
 }
 
-bool shellCancel(std::FILE* pipe) {
+bool shellCancel(std::FILE* pipe, bool) {   // TerminateJobObject already kills: force changes nothing
     std::lock_guard<std::mutex> lock(childrenMutex);   // shellClose cannot close the job meanwhile
     auto it = children.find(pipe);
     return it != children.end() && it->second.job && TerminateJobObject(it->second.job, 143);
@@ -152,10 +152,15 @@ std::unordered_map<std::FILE*, pid_t> children;   // shellOpen pipes -> their /b
 
 std::FILE* shellOpen(const std::string& command) {
     int fds[2];
-    if (pipe(fds) != 0) return nullptr;
     // like popen, no other command started meanwhile inherits this pipe; dup2 onto stdout drops the flag in the child
+#if defined(__linux__)
+    if (pipe2(fds, O_CLOEXEC) != 0) return nullptr;
+#else
+    // no pipe2 on macOS: a fork on another thread between pipe and fcntl can still inherit the pipe
+    if (pipe(fds) != 0) return nullptr;
     fcntl(fds[0], F_SETFD, FD_CLOEXEC);
     fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+#endif
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
@@ -200,11 +205,11 @@ int shellClose(std::FILE* pipe) {
     return status;
 }
 
-bool shellCancel(std::FILE* pipe) {
+bool shellCancel(std::FILE* pipe, bool force) {
     std::lock_guard<std::mutex> lock(childrenMutex);   // shellClose cannot reap the group leader meanwhile
     auto it = children.find(pipe);
-    // shortcut: SIGTERM only; a process that ignores it keeps the pipe open, escalate to SIGKILL if one does
-    return it != children.end() && kill(-it->second, SIGTERM) == 0;
+    // SIGTERM lets the build clean up; force (a second Cancel) is SIGKILL for a process that ignores SIGTERM
+    return it != children.end() && kill(-it->second, force ? SIGKILL : SIGTERM) == 0;
 }
 
 } // namespace aiverse::editor

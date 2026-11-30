@@ -519,11 +519,14 @@ void Workspace::startTool(const std::string& args, const std::string& label, boo
                  "$ aiversebuild " + args, label);
 }
 
+static const char* const kCannotCancel = "this run cannot be cancelled here (a command started from a console window)";
+
 bool Workspace::cancelBuild() {
     std::lock_guard<std::mutex> lk(buildMutex_);
-    if (!building_ || buildCancelled_) return false;
-    if (buildPipe_ && !shellCancel(buildPipe_))
-        throw std::runtime_error("this run cannot be cancelled here (a command started from a console window)");
+    // past EOF the command's own result stands; before it starts, one Cancel is applied when it opens
+    if (!building_ || buildReadDone_ || (buildCancelled_ && !buildPipe_)) return false;
+    // a second Cancel while it still runs escalates (SIGKILL on macOS/Linux)
+    if (buildPipe_ && !shellCancel(buildPipe_, buildCancelled_)) throw std::runtime_error(kCannotCancel);
     buildCancelled_ = true;   // the run ends with === CANCELLED === once its processes are gone
     return true;
 }
@@ -577,6 +580,7 @@ void Workspace::startCommand(const std::string& command, const std::string& show
         buildLog_ = shown + "\n";
         buildRc_ = 0;
         buildCancelled_ = false;
+        buildReadDone_ = false;
         runLabel_ = label;
         logFile_ = logFile.string();
     }
@@ -587,9 +591,17 @@ void Workspace::startCommand(const std::string& command, const std::string& show
         if (p) {
             std::lock_guard<std::mutex> lk(buildMutex_);
             buildPipe_ = p;
-            if (buildCancelled_) shellCancel(p);   // cancelled before it started
+            if (buildCancelled_ && !shellCancel(p)) {   // cancelled before it started, and it went to _popen
+                buildCancelled_ = false;
+                buildLog_ += std::string(kCannotCancel) + "\n";
+                lf << kCannotCancel << "\n";
+            }
         }
-        if (!p) { std::lock_guard<std::mutex> lk(buildMutex_); buildLog_ += "cannot start: " + cmd + "\n"; buildRc_ = -1; }
+        if (!p) {
+            std::lock_guard<std::mutex> lk(buildMutex_);
+            buildLog_ += "cannot start: " + cmd + "\n"; buildRc_ = -1;
+            buildCancelled_ = false; buildReadDone_ = true;
+        }
         else {
             char buf[1024];
             std::string line;
@@ -604,7 +616,7 @@ void Workspace::startCommand(const std::string& command, const std::string& show
                 lf.flush();
             }
             if (!line.empty()) { std::lock_guard<std::mutex> lk(buildMutex_); buildLog_ += lastSegment(line); lf << lastSegment(line); }
-            { std::lock_guard<std::mutex> lk(buildMutex_); buildPipe_ = nullptr; }   // cancelBuild no longer reaches p
+            { std::lock_guard<std::mutex> lk(buildMutex_); buildPipe_ = nullptr; buildReadDone_ = true; }   // cancelBuild no longer reaches p
             int rc = shellClose(p);
 #if !defined(_WIN32)
             if (rc != -1 && WIFEXITED(rc)) rc = WEXITSTATUS(rc);
