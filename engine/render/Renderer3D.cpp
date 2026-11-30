@@ -329,7 +329,8 @@ void Renderer3D::shutdown() {
     retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);
     indirectDiffuseGBuffer_=indirectDiffuseOutput_={};indirectDiffuseGBufferPass_=indirectDiffuseGBufferBroken_=false;
     retireRenderTargets(aoMotionIdentity_);aoMotionIdentity_={};aoMotionRasterPass_=aoMotionRasterBroken_=false;
-    aoMotionViews_.clear();aoMotionRows_.clear();aoMotionNextSurfaceId_=1;
+    aoMotionViews_.clear();aoMotionRows_.clear();aoMotionPreviousPoses_.clear();aoMotionNextSurfaceId_=1;
+    aoMotionDeformedRasterPass_=aoMotionIdentityFloat32_=false;
     if (sceneSelectionTriangle_.valid()) dev_->destroyBuffer(sceneSelectionTriangle_);
     sceneSelectionTriangle_={};
     if (sceneSelectionPrimitiveMaskPipe_.valid())
@@ -2716,7 +2717,7 @@ void Renderer3D::renderSelectionOutline(const gfx::PassDesc& mainPass,
 
 // ---- Shared surface G-buffer (rt/materials stage 3, SurfaceGBuffer.h).
 bool Renderer3D::prepareAoMotionRows(const hybrid::HybridAoMotionRasterRequest& request) {
-    aoMotionRows_.clear();
+    aoMotionRows_.clear();aoMotionPreviousPoses_.clear();
     for(auto& it:modelItems_)it.opaqueAoMotionRow=0;
     if(!request.valid()||modelItems_.size()>request.maxRows||!aoMotionNextSurfaceId_)return false;
     const auto viewKey=std::make_pair(request.world,request.camera);
@@ -2741,25 +2742,73 @@ bool Renderer3D::prepareAoMotionRows(const hybrid::HybridAoMotionRasterRequest& 
         return std::abs(dot(x,x)-1)<1e-3f&&std::abs(dot(y,y)-1)<1e-3f&&std::abs(dot(z,z)-1)<1e-3f&&
             std::abs(dot(x,y))<1e-3f&&std::abs(dot(x,z))<1e-3f&&std::abs(dot(y,z))<1e-3f&&dot(x,cross(y,z))>0.999f;
     };
+    uint32_t deformedCount=0;
     for(auto& it:modelItems_){
-        if(!it.motionPersistentId||it.motionNodeIndex<0||!it.rigid||!it.inView||!it.model||!it.prim||!it.mat||
-           it.joints>=0||it.baked||it.morph>=0||it.prim->morphTargets||it.vertexOverride.valid()||it.displacedVertexSource||
+        const bool deformed=it.joints>=0||it.baked||it.morph>=0;
+        if(!it.motionPersistentId||it.motionNodeIndex<0||(!it.rigid&&!deformed)||!it.inView||!it.model||!it.prim||!it.mat||
+           it.vertexOverride.valid()||it.displacedVertexSource||
            it.model->geometry||it.gpuIndexed.valid()||it.gpuLodAvailable||it.paletteMaterials||it.materialRole||it.shadowRole==2||
            it.gi||it.mat->shaderGraph||it.mat->transparent||it.mat->alpha!=AlphaMode::Opaque||
            (it.flags&kDrawTransparent)||it.tint.w<0.99f||it.dissolve>0||it.lodThreshold<1||it.lodInvert||!it.indexCount||!affine(it.world))continue;
+        if(!deformed&&it.prim->morphTargets)continue;
+        std::shared_ptr<AoMotionDeformedPose> deformation;
+        if(deformed){
+            // Reuse the exact current palette/sparse channel ABI. Normal-map
+            // filtering, graph displacement and material variants with
+            // conflicting U6/U7 remain raw AO rather than approximating.
+            if(!request.includeDeformed||deformedCount>=request.maxDeformedRows||it.mat->normalTex>=0||it.mat->doubleSided||
+               dynamicGiAtlas_.valid()||modelEnvironment_.valid()||it.prim->jointPalette.size()>80||
+               (it.baked&&(!it.model->baked.tex.valid()||it.joints>=0)))continue;
+            deformation=std::make_shared<AoMotionDeformedPose>();
+            auto& d=*deformation;d.skinned=it.joints>=0;d.baked=it.baked;d.morphed=it.morph>=0;
+            std::memcpy(d.pose.world,it.world.m,sizeof d.pose.world);
+            d.pose.flags[0]=1.f;
+            if(d.skinned){
+                if(size_t(it.joints)+960>jointData_.size())continue;
+                std::memcpy(d.pose.joints,jointData_.data()+it.joints,sizeof d.pose.joints);
+                bool valid=true;for(float x:d.pose.joints)if(!std::isfinite(x))valid=false;
+                if(!valid)continue;
+            }
+            if(d.baked){
+                d.bakedAtlas=it.model->baked.tex;
+                if(!(it.anim.x>=0&&it.anim.y>=0&&it.anim.x<float(it.model->baked.rows)&&it.anim.y<float(it.model->baked.rows)&&it.anim.z>=0&&it.anim.z<=1))continue;
+                d.pose.anim[0]=it.anim.x;d.pose.anim[1]=it.anim.y;d.pose.anim[2]=it.anim.z;d.pose.anim[3]=it.anim.w;
+            }
+            if(d.morphed){
+                if(it.prim->morphTargets<=0||it.prim->morphTargets>64||!it.model->morphTex.valid()||it.model->morphTexWidth<=0||size_t(it.morph)+129>morphData_.size())continue;
+                d.morphAtlas=it.model->morphTex;
+                auto* m=d.morph.values;std::memcpy(m,morphData_.data()+it.morph,128*sizeof(float));
+                m[128]=float(it.prim->morphTexel);m[129]=float(it.prim->firstVertex);m[130]=float(it.prim->vertexCount);
+                m[131]=float(it.prim->morphTargets);m[132]=float(it.model->morphTexWidth);m[133]=morphData_[size_t(it.morph)+128];
+                bool valid=m[133]>=0&&m[133]<=64&&m[133]==std::floor(m[133]);
+                for(unsigned j=0;valid&&j<unsigned(m[133]);++j)valid=std::isfinite(m[j])&&m[64+j]>=0&&m[64+j]<m[131]&&m[64+j]==std::floor(m[64+j]);
+                if(!valid)continue;
+            }
+            ++deformedCount;
+        }
         const AoMotionKey key{it.motionPersistentId,it.motionNodeIndex,it.meshIndex,it.primitiveIndex};
-        if(current.count(key)){aoMotionRows_.clear();history={};return false;} // ambiguous stable identity: reject view
-        AoMotionRigidPose pose{it.model,it.mat,it.world,it.model->geometryRevision,it.model->materialRevision,it.firstIndex,it.indexCount,0};
-        hybrid::HybridAoRigidMotionRow row{};
+        if(current.count(key)){aoMotionRows_.clear();aoMotionPreviousPoses_.clear();history={};return false;} // ambiguous stable identity: reject view
+        AoMotionRigidPose pose{it.model,it.mat,it.world,it.model->geometryRevision,it.model->materialRevision,it.firstIndex,it.indexCount,0,deformation};
+        std::shared_ptr<const AoMotionDeformedPose> previousDeformation;
+        hybrid::HybridAoRigidMotionRow row{};row.flags[1]=deformed?1u:0u;
         const auto old=history.previous.find(key);
         if(consecutive&&old!=history.previous.end()){
             const auto& b=old->second;
             if(b.model==pose.model&&b.material==pose.material&&b.geometryRevision==pose.geometryRevision&&b.materialRevision==pose.materialRevision&&
-               b.firstIndex==pose.firstIndex&&b.indexCount==pose.indexCount){
-                pose.surfaceId=b.surfaceId;
-                const auto transform=b.world*pose.world.inverse();
-                if(properRigid(transform)){
-                    std::memcpy(row.previousFromCurrent,transform.m,sizeof row.previousFromCurrent);row.flags[0]=1;
+               b.firstIndex==pose.firstIndex&&b.indexCount==pose.indexCount&&bool(b.deformation)==bool(pose.deformation)){
+                if(deformed){
+                    const auto& a=*pose.deformation;const auto& prev=*b.deformation;
+                    if(a.skinned==prev.skinned&&a.baked==prev.baked&&a.morphed==prev.morphed&&
+                       a.bakedAtlas==prev.bakedAtlas&&a.morphAtlas==prev.morphAtlas&&
+                       (!a.morphed||std::memcmp(a.morph.values+128,prev.morph.values+128,5*sizeof(float))==0)){
+                        pose.surfaceId=b.surfaceId;previousDeformation=b.deformation;row.flags[0]=1;
+                    }
+                }else{
+                    pose.surfaceId=b.surfaceId;
+                    const auto transform=b.world*pose.world.inverse();
+                    if(properRigid(transform)){
+                        std::memcpy(row.previousFromCurrent,transform.m,sizeof row.previousFromCurrent);row.flags[0]=1;
+                    }
                 }
             }
         }
@@ -2769,7 +2818,7 @@ bool Renderer3D::prepareAoMotionRows(const hybrid::HybridAoMotionRasterRequest& 
         }
         row.identity[0]=uint32_t(it.motionPersistentId);row.identity[1]=uint32_t(it.motionPersistentId>>32);
         row.identity[2]=pose.surfaceId;row.identity[3]=1; // unique serial never reused before renderer reset
-        current.emplace(key,pose);aoMotionRows_.push_back(row);
+        current.emplace(key,pose);aoMotionRows_.push_back(row);aoMotionPreviousPoses_.push_back(std::move(previousDeformation));
         it.opaqueAoMotionRow=uint32_t(aoMotionRows_.size());
     }
     history.epoch=request.epoch;history.revision=request.sceneRevision;history.sequence=request.sequence;history.previous=std::move(current);
@@ -2847,11 +2896,13 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
         if(!indirectDiffuseGBuffer_.valid()||!indirectDiffuseOutput_.valid()){retireIndirect();indirect=false;}
     }
     const auto motionRequest=indirect&&post_?post_->opaqueAoMotionRasterRequest(w,h):hybrid::HybridAoMotionRasterRequest{};
-    bool motion=indirect&&!aoMotionRasterBroken_&&motionRequest.valid()&&uint64_t(w)*uint64_t(h)<=motionRequest.targetBudget/8&&prepareAoMotionRows(motionRequest);
+    bool motion=indirect&&!aoMotionRasterBroken_&&motionRequest.valid()&&uint64_t(w)*uint64_t(h)<=motionRequest.targetBudget/motionRequest.targetStride()&&
+        (!motionRequest.includeDeformed||dev_->supports(gfx::PixelFormat::RGBA32F))&&prepareAoMotionRows(motionRequest);
+    if(motion&&aoMotionIdentity_.valid()&&aoMotionIdentityFloat32_!=motionRequest.includeDeformed){retireRenderTargets(aoMotionIdentity_);aoMotionIdentity_={};}
     if(motion&&!aoMotionIdentity_.valid()){
-        gfx::TextureDesc td{};td.width=w;td.height=h;td.format=gfx::PixelFormat::RGBA16F;td.renderTarget=true;
+        gfx::TextureDesc td{};td.width=w;td.height=h;td.format=motionRequest.includeDeformed?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;td.renderTarget=true;
         td.filter=gfx::Filter::Nearest;td.label="opaque AO exact motion row";
-        aoMotionIdentity_=dev_->createTexture(td);motion=aoMotionIdentity_.valid();
+        aoMotionIdentity_=dev_->createTexture(td);motion=aoMotionIdentity_.valid();aoMotionIdentityFloat32_=motion&&motionRequest.includeDeformed;
     }
     if(!motion){retireRenderTargets(aoMotionIdentity_);aoMotionIdentity_={};}
     gfx::RenderTargetPassDesc mrt;
@@ -2896,7 +2947,7 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     bindShadowMap(0);
     surfaceGBufferPass_ = true;
     specularGBufferPass_ = specular;
-    indirectDiffuseGBufferPass_=indirect;aoMotionRasterPass_=motion;
+    indirectDiffuseGBufferPass_=indirect;aoMotionRasterPass_=motion;aoMotionDeformedRasterPass_=motion&&motionRequest.includeDeformed;
     return true;
 }
 
@@ -2904,7 +2955,7 @@ void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHan
     surfaceGBufferPass_ = false;
     const bool specular = specularGBufferPass_;
     const bool indirect=indirectDiffuseGBufferPass_,motion=aoMotionRasterPass_;
-    specularGBufferPass_ = false;indirectDiffuseGBufferPass_=aoMotionRasterPass_=false;
+    specularGBufferPass_ = false;indirectDiffuseGBufferPass_=aoMotionRasterPass_=aoMotionDeformedRasterPass_=false;
     dev_->endPass();
     // The visible opaque fragment wrote the sideband in the same pass.
     // Apply BEFORE the reopened pass draws outlines, mirrors, water,
@@ -2915,7 +2966,7 @@ void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHan
             indirectDiffuseGBuffer_,indirectDiffuseOutput_,viewProj_,w,h);
         post_->acceptOpaqueAoMotionRaster({},{});
     }
-    aoMotionRows_.clear();
+    aoMotionRows_.clear();aoMotionPreviousPoses_.clear();
     gfx::PassDesc resume; resume.colorTarget = color; resume.depthTarget = depth;
     resume.clearColorEnabled = false; resume.clearDepthEnabled = false;
     dev_->beginPass(resume);

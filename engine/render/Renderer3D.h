@@ -2074,14 +2074,21 @@ private:
     gfx::TextureHandle specularGBuffer_[2]{};      // W, E (RGBA16F), only while RT reflections are wanted
     bool indirectDiffuseGBufferPass_=false,indirectDiffuseGBufferBroken_=false;
     gfx::TextureHandle indirectDiffuseGBuffer_{},indirectDiffuseOutput_{};
-    bool aoMotionRasterPass_{},aoMotionRasterBroken_{};
+    bool aoMotionRasterPass_{},aoMotionRasterBroken_{},aoMotionDeformedRasterPass_{},aoMotionIdentityFloat32_{};
     gfx::TextureHandle aoMotionIdentity_{};
+    struct AoMotionDeformedPose {
+        hybrid::HybridAoPreviousPose pose{};
+        hybrid::HybridAoPreviousMorph morph{};
+        gfx::TextureHandle bakedAtlas{},morphAtlas{};
+        bool skinned{},baked{},morphed{};
+    };
     struct AoMotionRigidPose {
         const Model* model{};
         const Material* material{};
         mat4 world{};
         uint64_t geometryRevision{},materialRevision{};
         uint32_t firstIndex{},indexCount{},surfaceId{};
+        std::shared_ptr<const AoMotionDeformedPose> deformation;
     };
     using AoMotionKey=std::tuple<uint64_t,int,uint32_t,uint32_t>;
     struct AoMotionView {
@@ -2090,6 +2097,7 @@ private:
     };
     std::map<std::pair<uint64_t,uint64_t>,AoMotionView> aoMotionViews_;
     std::vector<hybrid::HybridAoRigidMotionRow> aoMotionRows_;
+    std::vector<std::shared_ptr<const AoMotionDeformedPose>> aoMotionPreviousPoses_;
     uint32_t aoMotionNextSurfaceId_=1;
     bool prepareAoMotionRows(const hybrid::HybridAoMotionRasterRequest& request);
     gfx::TextureHandle surfaceGBuffer_{};

@@ -384,9 +384,9 @@ public:
         const auto& s=nativeAoPbr_;const auto& t=s.temporal;const auto& r=s.rigidMotion;
         if(!s.valid()||!r.enabled||!t.motionGeometryCertified||w<=0||h<=0||
            nativeAoRequest_.width>uint32_t(w)||nativeAoRequest_.height>uint32_t(h)||
-           uint64_t(w)*uint64_t(h)>r.targetBudget/8||
+           uint64_t(w)*uint64_t(h)>r.targetBudget/r.targetStride()||
            uint64_t(nativeAoRequest_.width)*nativeAoRequest_.height>r.workBudget)return {};
-        return {t.world,t.camera,t.epoch,t.sceneRevision,t.sequence,r.maxRows,r.targetBudget};
+        return {t.world,t.camera,t.epoch,t.sceneRevision,t.sequence,r.maxRows,r.targetBudget,r.includeDeformed,r.maxDeformedRows};
     }
     void acceptOpaqueAoMotionRaster(gfx::TextureHandle identity,std::span<const hybrid::HybridAoRigidMotionRow> rows) override {
         nativeAoMotionIdentity_=identity;nativeAoMotionRows_=rows;

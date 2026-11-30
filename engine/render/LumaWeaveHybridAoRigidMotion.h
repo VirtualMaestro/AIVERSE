@@ -10,12 +10,19 @@ inline constexpr char hybridAoRigidMotionBody[]=R"S(
  uvec2 pixel=min(uvec2(uv*vec2(extent.zw)),extent.zw-uvec2(1u));
  vec4 tag=TAG(pixel);
  Receiver r=receivers[i];
- if(tag.z==1.0&&tag.x>=0.0&&tag.x<=1023.0&&tag.y>=0.0&&tag.y<=1023.0&&
-    tag.x==floor(tag.x)&&tag.y==floor(tag.y)&&r.positionRadius.w>0.0){
-  uint row=uint(tag.x)+1024u*uint(tag.y);
-  if(row>0u&&row<=counts.x){
+ uint row=0u,normalCode=0u;
+ if(counts.y==1u){
+  float code=abs(tag.w);
+  if(code>=1.0&&code<=16777215.0&&code==floor(code)){uint packed=uint(code);row=packed%4096u;normalCode=packed/4096u;}
+ }else if(tag.z==1.0&&tag.x>=0.0&&tag.x<=1023.0&&tag.y>=0.0&&tag.y<=1023.0&&tag.x==floor(tag.x)&&tag.y==floor(tag.y))row=uint(tag.x)+1024u*uint(tag.y);
+ if(r.positionRadius.w>0.0&&row>0u&&row<=counts.x){
    Row t=rows[row-1u];o.identity=t.identity;
-   if(t.flags.x==1u){
+   if(counts.y==1u&&t.flags.y==1u&&t.flags.x==1u&&tag.w>0.0&&abs(tag.x)<=1e6&&abs(tag.y)<=1e6&&abs(tag.z)<=1e6){
+    vec2 oct=vec2(float(normalCode%64u),float(normalCode/64u))*(2.0/63.0)-vec2(1.0);
+    vec3 n=vec3(oct,1.0-abs(oct.x)-abs(oct.y));
+    if(n.z<0.0){vec2 old=n.xy;n.x=(1.0-abs(old.y))*(old.x>=0.0?1.0:-1.0);n.y=(1.0-abs(old.x))*(old.y>=0.0?1.0:-1.0);}
+    o.previousPosition=vec4(tag.xyz,1.0);o.previousNormal=vec4(normalize(n),1.0);
+   }else if(t.flags.y==0u&&t.flags.x==1u){
     vec4 p=t.previousFromCurrent*vec4(r.positionRadius.xyz,1.0);
     vec3 n=(t.previousFromCurrent*vec4(r.normalBias.xyz,0.0)).xyz;
     float l=length(n);
@@ -23,7 +30,6 @@ inline constexpr char hybridAoRigidMotionBody[]=R"S(
      o.previousPosition=vec4(p.xyz,1.0);o.previousNormal=vec4(n/l,1.0);
     }
    }
-  }
  }
  outputGuides[i]=o;
 )S";
@@ -90,10 +96,10 @@ public:
   uint64_t full=uint64_t(receiver.dimensions[2])*receiver.dimensions[3];
   uint64_t completed=dev.gpuCompletedFence(),fence=dev.gpuSubmissionFence();
   if((device_&&device_!=&dev)||!dev.gpuHealthy()||!config.valid()||!temporal.valid()||!temporal.motionGeometryCertified||
-   !fence||fence<=completed||!n||n>UINT32_MAX/4||n>SIZE_MAX/48||n>config.workBudget||!full||full>config.targetBudget/8||
+   !fence||fence<=completed||!n||n>UINT32_MAX/4||n>SIZE_MAX/48||n>config.workBudget||!full||full>config.targetBudget/config.targetStride()||
    rows.empty()||rows.size()>config.maxRows||!identity.valid()||!receivers.handle.valid()||n>receivers.bytes/48)return out;
   gfx::TextureInfo info{};
-  if(!dev.textureInfo(identity,info)||info.format!=gfx::PixelFormat::RGBA16F||info.width!=int(receiver.dimensions[2])||info.height!=int(receiver.dimensions[3]))return out;
+  if(!dev.textureInfo(identity,info)||info.format!=(config.includeDeformed?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F)||info.width!=int(receiver.dimensions[2])||info.height!=int(receiver.dimensions[3]))return out;
   const uint64_t tb=rows.size()*sizeof(HybridAoRigidMotionRow),gb=n*48;
   if(tb>config.memoryBudget||gb>config.memoryBudget-tb)return out;
   device_=&dev;if(!pipeline_.valid())pipeline_=createHybridAoRigidMotion(dev);if(!pipeline_.valid())return out;
@@ -120,7 +126,7 @@ public:
    struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
    dev.setComputeTexture(0,identity);dev.setComputeBuffer(0,receivers.handle);dev.setComputeBuffer(1,chosen->table.handle);
    dev.setComputeBuffer(2,chosen->guide.handle);
-   uint32_t u[]={receiver.dimensions[0],receiver.dimensions[1],receiver.dimensions[2],receiver.dimensions[3],uint32_t(rows.size()),0,0,0};
+   uint32_t u[]={receiver.dimensions[0],receiver.dimensions[1],receiver.dimensions[2],receiver.dimensions[3],uint32_t(rows.size()),config.includeDeformed?1u:0u,0,0};
    dev.setComputeUniforms(u,sizeof u);encoded=dev.dispatchChecked(uint32_t(n));
   }
   if(!dev.gpuHealthy()||dev.gpuSubmissionFence()!=fence){chosen->quarantined=true;return out;}

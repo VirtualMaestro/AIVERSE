@@ -379,4 +379,95 @@ inline bool injectAoMotionIdentityMsl(std::string& msl) {
 )AO",l);
 }
 
+// Optional high precision fourth MRT: prior world XYZ plus an EXACT
+// numeric 24-bit integer (12-bit row, 2x6-bit oct normal). Negative row
+// means a seed/rigid row, zero invalid. Never bitcast NaNs into an RT.
+inline bool aoReplaceOne(std::string& s,const std::string& from,const std::string& to){
+    const auto p=s.find(from);if(p==std::string::npos||s.find(from,p+from.size())!=std::string::npos)return false;
+    s.replace(p,from.size(),to);return true;
+}
+inline void aoReplaceAll(std::string& s,const std::string& from,const std::string& to){
+    size_t p=0;while((p=s.find(from,p))!=std::string::npos){s.replace(p,from.size(),to);p+=to.size();}
+}
+inline bool injectAoMotionFloat32Glsl(std::string& vs,std::string& fs,bool deform){
+    const std::string output="o_aoMotionIdentity=vec4(mod(v_lod.z,1024.0),floor(v_lod.z/1024.0),1.0,0.0);";
+    if(!aoReplaceOne(fs,output,"o_aoMotionIdentity=vec4(0.0,0.0,0.0,-v_lod.z);"))return false;
+    if(!deform)return true;
+    const auto fn=vs.find("void deform(Inst I, inout vec4 p, inout vec3 n, inout vec3 t) {");
+    if(fn==std::string::npos)return false;
+    const auto close=detail::matchingBrace(vs,vs.find('{',fn));if(close==std::string::npos)return false;
+    std::string prior=vs.substr(fn,close-fn+1);
+    aoReplaceAll(prior,"void deform(","void aoPreviousDeform(");aoReplaceAll(prior,"u_joints","aoPriorJoints");
+    aoReplaceAll(prior,"u_morphW","aoPriorWeights");aoReplaceAll(prior,"u_morphChannel","aoPriorChannels");
+    aoReplaceAll(prior,"u_morphInfo2","aoPriorInfo2");aoReplaceAll(prior,"u_morphInfo","aoPriorInfo");
+    // morphTexel uses the current atlas width, certified identical by CPU.
+    vs.insert(close+1,R"AO(
+layout(std140) uniform U6 {mat4 aoPriorWorld;vec4 aoPriorAnim;vec4 aoPriorFlags;vec4 aoPriorJoints[240];};
+layout(std140) uniform U7 {vec4 aoPriorWeights[16];vec4 aoPriorChannels[16];vec4 aoPriorInfo;vec4 aoPriorInfo2;};
+out vec3 v_aoPriorPosition;out vec3 v_aoPriorNormal;flat out float v_aoPriorValid;
+)AO"+prior+"\n");
+    if(!aoReplaceOne(vs,"    Inst I = INSTANCE;",R"AO(    Inst I = INSTANCE;
+    v_aoPriorPosition=vec3(0.0);v_aoPriorNormal=vec3(0.0);v_aoPriorValid=aoPriorFlags.x;
+    if(v_aoPriorValid==1.0){
+        Inst pi=I;pi.anim=aoPriorAnim;
+        vec4 pp=vec4(a_pos,1.0);vec3 pn=a_nrm,pt=a_tan.xyz;
+        aoPreviousDeform(pi,pp,pn,pt);
+        vec3 a=aoPriorWorld[0].xyz,b=aoPriorWorld[1].xyz,c=aoPriorWorld[2].xyz;
+        v_aoPriorPosition=(aoPriorWorld*pp).xyz;
+        v_aoPriorNormal=mat3(cross(b,c),cross(c,a),cross(a,b))*pn*(dot(a,cross(b,c))<0.0?-1.0:1.0);
+    }
+)AO"))return false;
+    if(!aoReplaceOne(fs,"flat in vec4 v_lod;","flat in vec4 v_lod;\nin vec3 v_aoPriorPosition;in vec3 v_aoPriorNormal;flat in float v_aoPriorValid;"))return false;
+    return aoReplaceOne(fs,"o_aoMotionIdentity=vec4(0.0,0.0,0.0,-v_lod.z);",R"AO({
+        o_aoMotionIdentity=vec4(0.0,0.0,0.0,-v_lod.z);
+        float len=length(v_aoPriorNormal);
+        if(v_aoPriorValid==1.0&&gl_FrontFacing&&len>1e-8&&len<1e10&&all(lessThanEqual(abs(v_aoPriorPosition),vec3(1e6)))){
+            vec3 pn=v_aoPriorNormal/len;pn/=abs(pn.x)+abs(pn.y)+abs(pn.z);
+            vec2 oct=pn.xy;
+            if(pn.z<0.0)oct=(1.0-abs(oct.yx))*vec2(oct.x>=0.0?1.0:-1.0,oct.y>=0.0?1.0:-1.0);
+            vec2 q=floor(clamp(oct*0.5+0.5,0.0,1.0)*63.0+0.5);
+            o_aoMotionIdentity=vec4(v_aoPriorPosition,v_lod.z+4096.0*(q.x+64.0*q.y));
+        }
+    })AO");
+}
+inline bool injectAoMotionFloat32Msl(std::string& msl,bool deform){
+    const std::string output="aiverseAoMotionIdentity_=float4(fmod(in.lod.z,1024.0f),floor(in.lod.z/1024.0f),1.0f,0.0f);";
+    if(!aoReplaceOne(msl,output,"aiverseAoMotionIdentity_=float4(0.0f,0.0f,0.0f,-in.lod.z);"))return false;
+    if(!deform)return true;
+    if(!aoReplaceOne(msl,"struct VOut {\n    float4 pos [[position]];","struct AoPreviousPose{float4x4 world;float4 anim,flags;MU3 joints;};\nstruct VOut {\n    float4 pos [[position]];\n    float3 aoPriorPosition,aoPriorNormal;float aoPriorValid [[flat]];"))return false;
+    if(!aoReplaceOne(msl,"vertex VOut vs_main(VERTEX_ARGS) {","vertex VOut vs_main(VERTEX_ARGS,constant AoPreviousPose& aoPrior [[buffer(7)]],constant MU4& aoMorph [[buffer(8)]]) {"))return false;
+    if(!aoReplaceOne(msl,"    VOut o;\n    float3 c0 = I.model[0].xyz",R"AO(    VOut o;
+    o.aoPriorPosition=float3(0.0f);o.aoPriorNormal=float3(0.0f);o.aoPriorValid=aoPrior.flags.x;
+    if(o.aoPriorValid==1.0f){
+        Inst pi=I;pi.anim=aoPrior.anim;
+        Deformed prev=deform(in,vid,pi
+#if defined(SKINNED)
+            ,aoPrior.joints
+#elif defined(BAKED)
+            ,sk
+#endif
+#if defined(BAKED)
+            ,tex7
+#endif
+#if defined(MORPH)
+            ,aoMorph,tex8
+#endif
+        );
+        float3 a=aoPrior.world[0].xyz,b=aoPrior.world[1].xyz,c=aoPrior.world[2].xyz;
+        o.aoPriorPosition=(aoPrior.world*prev.p).xyz;
+        o.aoPriorNormal=float3x3(cross(b,c),cross(c,a),cross(a,b))*prev.n*(dot(a,cross(b,c))<0.0f?-1.0f:1.0f);
+    }
+    float3 c0 = I.model[0].xyz)AO"))return false;
+    return aoReplaceOne(msl,"aiverseAoMotionIdentity_=float4(0.0f,0.0f,0.0f,-in.lod.z);",R"AO({
+        aiverseAoMotionIdentity_=float4(0.0f,0.0f,0.0f,-in.lod.z);
+        float len=length(in.aoPriorNormal);
+        if(in.aoPriorValid==1.0f&&frontFacing&&len>1e-8f&&len<1e10f&&all(abs(in.aoPriorPosition)<=float3(1e6f))){
+            float3 pn=in.aoPriorNormal/len;pn/=abs(pn.x)+abs(pn.y)+abs(pn.z);
+            float2 oct=pn.xy;
+            if(pn.z<0.0f)oct=(1.0f-abs(oct.yx))*float2(oct.x>=0.0f?1.0f:-1.0f,oct.y>=0.0f?1.0f:-1.0f);
+            float2 q=floor(clamp(oct*0.5f+0.5f,0.0f,1.0f)*63.0f+0.5f);
+            aiverseAoMotionIdentity_=float4(in.aoPriorPosition,in.lod.z+4096.0f*(q.x+64.0f*q.y));
+        }
+    })AO");
+}
 } // namespace aiverse::render::gbuffer

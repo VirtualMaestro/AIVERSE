@@ -491,7 +491,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool giPhase = phase == 1 || phase == 2;
     const bool surfaceCapture=lumaSurfaceCapture_ && giPhase;
     // Surface G-buffer MRT permutation: only inside Renderer3D's split opaque model pass.
-    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : aoMotionRasterPass_ ? 4 : indirectDiffuseGBufferPass_ ? 3 : 1) : 0;
+    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : aoMotionRasterPass_ ? (aoMotionDeformedRasterPass_?5:4) : indirectDiffuseGBufferPass_ ? 3 : 1) : 0;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
     const bool lightmap = giPhase && it.gi == 1, probes = giPhase && it.gi == 2;
     // Subsurface block (Subsurface.h): its own permutation, injected into the colour passes only.
@@ -514,6 +514,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const auto* graph=selectedGraph.get();
     const bool alphaR8=sampling.alphaR8,vtSampling=sampling.virtualTexture;
     const bool environment=giPhase&&modelEnvironment_.valid();
+    const bool aoPreviousDeformation=gbufferMrt==5&&(skinned||baked||morph)&&!normalMap&&!graph&&!vtSampling&&!dynamicGi&&!environment&&!lightmap&&!probes&&!subsurface&&!materialPalette;
     if(environment&&(candidateGraph||availableVirtual||dynamicGi||lightmap||probes||materialCapture||matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<14)){
         modelError_="model HDR environment conflicts with graph/VT/GI or material tier";return {};
     }
@@ -762,7 +763,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
                            (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))) ||
                             (gbufferMrt >= 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,certifyDiffuse) ||
                                                 !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse))) ||
-                            (gbufferMrt == 4 && (!gbuffer::injectAoMotionIdentityGlsl(fs)||!gbuffer::injectAoMotionIdentityMsl(msl))))) {
+                            (gbufferMrt >= 4 && (!gbuffer::injectAoMotionIdentityGlsl(fs)||!gbuffer::injectAoMotionIdentityMsl(msl))) ||
+                            (gbufferMrt == 5 && (!gbuffer::injectAoMotionFloat32Glsl(vs,fs,aoPreviousDeformation)||!gbuffer::injectAoMotionFloat32Msl(msl,aoPreviousDeformation))))) {
             modelError_ = "surface G-buffer model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
@@ -774,7 +776,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
         sd.linearTarget = gbufferMrt;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
         // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
-        sd.uniformSlots = dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment) ? 7 : (shadow ? 5 : 6);
+        sd.uniformSlots = aoPreviousDeformation?8:dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment) ? 7 : (shadow ? 5 : 6);
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :
             (graph && !graph->textures.empty() ?
             graphTextureSlot+int(graph->textures.size()) : shadow ? 9 : 13);
@@ -839,10 +841,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         pd.label = shadow ? "model shadow" : outline ? "model outline" : depthAfter ? "model depth" : "model";
         if (gbufferMrt) {
             pd.colorFormat = gfx::PixelFormat::RGBA16F;
-            pd.colorAttachmentCount = (gbufferMrt == 2 || gbufferMrt == 4) ? 4 : gbufferMrt == 3 ? 3 : 2;
+            pd.colorAttachmentCount = (gbufferMrt == 2 || gbufferMrt >= 4) ? 4 : gbufferMrt == 3 ? 3 : 2;
             pd.additionalColorFormats[0] = gfx::PixelFormat::RGBA16F;
             pd.additionalColorFormats[1] = gfx::PixelFormat::RGBA16F;   // specular weight W (RT composite)
-            pd.additionalColorFormats[2] = gfx::PixelFormat::RGBA16F;   // environment specular E
+            pd.additionalColorFormats[2] = gbufferMrt==5?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F; // specular E or AO guide
             pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : gbufferMrt == 3 ? "model + surface + indirect diffuse" : "model + surface G-buffer";
         }
         if (warmingPipelines_) {
@@ -2216,6 +2218,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             }
         }
     }
+    if(aoMotionDeformedRasterPass_&&phase==1&&count>1&&(it.joints>=0||it.baked||it.morph>=0)){
+        if(!submit)return false;
+        bool ok=true;for(uint32_t i=0;i<count;++i)ok=drawModelBatch(items+i,1,phase)&&ok;
+        return ok;
+    }
     const bool instanced = count > 1;
     gfx::PipelineHandle ph = modelPipeline(it, phase, instanced, gpuInstances, instancePalette);
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
@@ -2419,6 +2426,15 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         mo[2*kSlots+4]=float(it.model->morphTexWidth);
         mo[2*kSlots+5]=morphData_[size_t(it.morph)+2*kSlots];
         dev_->setUniforms(4,mo,sizeof mo);
+    }
+    if(aoMotionDeformedRasterPass_&&phase==1&&(it.joints>=0||it.baked||it.morph>=0)&&
+       !dynamicGi&&!modelEnvironment_.valid()&&!activeGraph&&!drawVt&&!it.gi&&!materialPalette&&
+       (it.mat->normalTex<0||matQuality_==MaterialQuality::Low)&&!subsurfaceShaderActive(*it.mat)){
+        const auto row=it.opaqueAoMotionRow;
+        const AoMotionDeformedPose* prior=row&&row<=aoMotionPreviousPoses_.size()?aoMotionPreviousPoses_[row-1].get():nullptr;
+        const hybrid::HybridAoPreviousPose emptyPose{};const hybrid::HybridAoPreviousMorph emptyMorph{};
+        dev_->setUniforms(6,prior?&prior->pose:&emptyPose,sizeof emptyPose);
+        dev_->setUniforms(7,prior?&prior->morph:&emptyMorph,sizeof emptyMorph);
     }
     dev_->setVertexBuffer(it.vertexOverride.valid() ? it.vertexOverride : it.model->vb);
     dev_->setIndexBuffer(it.model->ib);
@@ -4049,7 +4065,7 @@ void Renderer3D::renderModels(int phase) {
     ProfileTimer timer(profiling_?&profile_.drawMs[size_t(phase)]:nullptr);
     currentPipe_ = {};
     lastItem_ = nullptr;
-    auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0; };
+    auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0 && !(aoMotionDeformedRasterPass_&&x.baked); };
     auto sameBatch = [&](uint32_t xIndex, uint32_t yIndex) {
         const ModelItem& x = modelItems_[xIndex];
         const ModelItem& y = modelItems_[yIndex];
