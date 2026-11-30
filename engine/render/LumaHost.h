@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/data/Json.h"
 #include "engine/render/LumaWeavePostProcess.h"
+#include "engine/render/LumaWeaveHybridHost.h"
 namespace aiverse::render {
 // Explicit native owner. Unsupported auto mode retains the existing LightSystem.
 // Settings (map/recipe "luma" block):
@@ -16,6 +17,8 @@ namespace aiverse::render {
 //             sources every publication and encloses all of them
 struct LumaHost {
     std::unique_ptr<render::LumaWeavePostProcess> pipeline;
+    hybrid::HybridHost mobileHybrid;
+    bool mobileHybridEnabled=false;
     render::LumaWeaveRegistry sources;
     render::LumaWeaveClusters clusters;
     render::GiGpuBvh geometry;
@@ -168,6 +171,24 @@ struct LumaHost {
             published=true;
         }
     }
+    // Opt-in native host bridge. Existing direct lighting remains unchanged.
+    bool enableMobileHybrid(gfx::Device& d,uint64_t budget) {
+        if(!pipeline||!enabled)return false;
+        mobileHybridEnabled=mobileHybrid.initialize(d,budget);
+        return mobileHybridEnabled;
+    }
+    bool beginMobileHybridFrame(float completedGpuMs,float targetMs,bool thermalPressure) {
+        return mobileHybridEnabled&&mobileHybrid.beginFrame(completedGpuMs,targetMs,thermalPressure);
+    }
+    bool configureMobileHybridView(const hybrid::ViewResourceKey& key,
+        hybrid::FusedUniforms uniforms,uint32_t steps,uint32_t modes,uint32_t textureLimit,
+        uint64_t completedFence,hybrid::CompositeInputs inputs,gfx::TextureHandle output) {
+        return mobileHybridEnabled&&pipeline&&mobileHybrid.configureView(*pipeline,key,
+            uniforms,steps,modes,textureLimit,completedFence,inputs,output);
+    }
+    bool endMobileHybridFrame(uint64_t submittedFence) {
+        return mobileHybridEnabled&&mobileHybrid.endFrame(submittedFence);
+    }
     void presented() {
         if(!enabled)return;
         if(!pipeline->stats().composited)throw std::runtime_error("Luma did not compose the requested view");
@@ -176,6 +197,8 @@ struct LumaHost {
     bool shutdown(gfx::Device& d) {
         if(!pipeline)return true;
         if(!d.waitForSubmittedGpuWork() || !d.waitForResourceIdle())return false;
+        if(mobileHybridEnabled&&!mobileHybrid.shutdown(lumaWeaveCompletedFence(d)))return false;
+        mobileHybridEnabled=false;
         pipeline->pollGpu();
         if(!pipeline->drainRetiredAfterGpuIdle() || !pipeline->shutdown())return false;
         pipeline.reset();enabled=false;return true;
