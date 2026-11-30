@@ -117,6 +117,7 @@ struct VCompute {
     bool rayQuery = false;            // TextureResourcesRayQuery: TLAS at binding 17
     uint32_t bufferBindings = 4;
     uint32_t sampledBindings = 8;
+    uint32_t localSizeX=64,localSizeY=1;
     // Opt-in bindless texture table at set = 1 (ComputeDesc::textureTableCapacity).
     VkDescriptorSetLayout tableLayout = VK_NULL_HANDLE;
     uint32_t tableCapacity = 0;
