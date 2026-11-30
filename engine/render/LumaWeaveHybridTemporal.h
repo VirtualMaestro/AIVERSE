@@ -32,8 +32,24 @@ inline constexpr char hybridTemporalBody[]=R"S(
  bool hv=true;for(uint k=0u;k<3u;++k)if(!(h.value[k]>=0.0&&h.value[k]<=1e10))hv=false;
  if(hv&&h.moments.x>=0.0&&h.moments.x<=1e10&&h.moments.y>=0.0&&h.moments.y<=1e20){
  float w=min(settings.z,h.moments.z/(h.moments.z+1.0))*h.value.w;
- o.value.xyz=mix(c.value.xyz,h.value.xyz,w);
- o.moments.xy=mix(o.moments.xy,h.moments.xy,w);
+ vec3 low=c.value.xyz,high=c.value.xyz;
+ for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+ int x=int(i%counts.x)+dx,y=int(i/counts.x)+dy;
+ if(x<0||y<0||x>=int(counts.x)||y>=int(counts.y))continue;
+ Pixel q=current[uint(y)*counts.x+uint(x)];
+ bool same=true;for(uint k=0u;k<4u;++k)if(q.identity[k]!=c.identity[k])same=false;
+ float ql=length(q.normalDepth.xyz);
+ if(!same||!(q.value.w>0.0&&q.value.w<=1.0&&ql>0.0&&ql<3.402823e38&&
+ abs(q.normalDepth.w-c.normalDepth.w)<=settings.x*max(c.normalDepth.w,1e-4)&&
+ dot(q.normalDepth.xyz/ql,c.normalDepth.xyz/nl)>=settings.y))continue;
+ bool good=true;for(uint k=0u;k<3u;++k)if(!(q.value[k]>=0.0&&q.value[k]<=1e10))good=false;
+ if(good){low=min(low,q.value.xyz);high=max(high,q.value.xyz);}
+ }
+ vec3 clipped=clamp(h.value.xyz,low,high);
+ o.value.xyz=mix(c.value.xyz,clipped,w);
+ float cl=dot(clipped,vec3(0.2126,0.7152,0.0722));
+ if((clipped.x!=h.value.x||clipped.y!=h.value.y||clipped.z!=h.value.z))o.moments.xy=mix(o.moments.xy,vec2(cl,cl*cl),w);
+ else o.moments.xy=mix(o.moments.xy,h.moments.xy,w);
  o.moments.z=min(h.moments.z+1.0,settings.w);
  }
  }
@@ -71,7 +87,7 @@ inline gfx::ComputeHandle createHybridTemporal(gfx::Device& dev){
 }
 inline bool dispatchHybridTemporal(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer current,HybridLightingBuffer previous,HybridLightingBuffer output,const HybridTemporalParams& u,uint64_t budget){
  uint64_t n=uint64_t(u.counts[0])*u.counts[1];
- if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!n||n>UINT32_MAX||n>budget||u.counts[2]>1||!(u.settings[0]>=0&&u.settings[0]<=1&&u.settings[1]>=0&&u.settings[1]<=1&&u.settings[2]>=0&&u.settings[2]<1&&u.settings[3]>=1&&u.settings[3]<=1024))return false;
+ if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!n||n>UINT32_MAX||n>budget/9||u.counts[0]>2147483646u||u.counts[1]>2147483646u||u.counts[2]>1||!(u.settings[0]>=0&&u.settings[0]<=1&&u.settings[1]>=0&&u.settings[1]<=1&&u.settings[2]>=0&&u.settings[2]<1&&u.settings[3]>=1&&u.settings[3]<=1024))return false;
  HybridLightingBuffer b[]={current,previous,output};
  for(unsigned i=0;i<3;++i){if(!b[i].handle.valid()||n>b[i].bytes/64)return false;for(unsigned j=0;j<i;++j)if(b[i].handle.id==b[j].handle.id)return false;}
  if(!dev.beginCompute(p))return false;
