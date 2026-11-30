@@ -1,0 +1,96 @@
+#pragma once
+#include "LumaWeaveHybridAoSoftwareTrace.h"
+namespace aiverse::render::hybrid {
+// Owns AO scratch only. Geometry uses the same immutable BVH snapshot as
+// SDF generation/attribution. No TLAS, bindless textures or RT capability.
+class HybridAoSoftwareOwner {
+ struct Slot{
+  HybridLightingBuffer receivers{},ranges{},rays{},evidence{},output{};
+  uint32_t pixels{},samples{};uint64_t bytes{},fence{};bool quarantined{};
+ };
+ std::array<Slot,3> slots_{};
+ gfx::Device* device_{};
+ gfx::ComputeHandle extract_{},generate_{},trace_{},resolve_{};
+ bool busy_{},quarantined_{};
+ void release(Slot& s){
+  if(device_)for(auto b:{s.receivers,s.ranges,s.rays,s.evidence,s.output})if(b.handle.valid())device_->destroyBuffer(b.handle);
+  s={};
+ }
+ bool ensurePipelines(gfx::Device& d){
+  if(!extract_.valid())extract_=createHybridAoReceivers(d);
+  if(!generate_.valid())generate_=createHybridAoRays(d);
+  if(!trace_.valid())trace_=createHybridAoSoftwareTrace(d);
+  if(!resolve_.valid())resolve_=createHybridAoWeighted(d);
+  return extract_.valid()&&generate_.valid()&&trace_.valid()&&resolve_.valid();
+ }
+ bool allocate(gfx::Device& d,Slot& s,uint32_t n,uint32_t samples){
+  s.pixels=n;s.samples=samples;s.bytes=uint64_t(n)*(96+64ull*samples);
+  const uint64_t rays=uint64_t(n)*samples;
+  HybridLightingBuffer* dst[]={&s.receivers,&s.ranges,&s.rays,&s.evidence,&s.output};
+  uint64_t sizes[]={uint64_t(n)*48,uint64_t(n)*16,rays*32,rays*32,uint64_t(n)*32};
+  for(unsigned i=0;i<5;++i){
+   if(sizes[i]>SIZE_MAX){s.quarantined=true;return false;}
+   gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.usage=gfx::Usage::Dynamic;b.size=size_t(sizes[i]);b.label="Software AO scratch";
+   *dst[i]={d.createBuffer(b),sizes[i]};
+   if(!dst[i]->handle.valid()){s.quarantined=true;return false;}
+  }
+  return true;
+ }
+public:
+ HybridAoSoftwareOwner()=default;
+ HybridAoSoftwareOwner(const HybridAoSoftwareOwner&)=delete;
+ HybridAoSoftwareOwner& operator=(const HybridAoSoftwareOwner&)=delete;
+ uint64_t bytes()const{uint64_t n=0;for(auto& s:slots_)n+=s.bytes;return n;}
+ template<class Consumer>
+ HybridAoFrameResult run(gfx::Device& d,const HybridAoSoftwareScene& scene,uint64_t token,
+  gfx::TextureHandle depth,gfx::TextureHandle surface,const HybridAoReceiverParams& receiver,
+  const HybridAoViewRequest& request,uint32_t frame,Consumer&& consume){
+  HybridAoFrameResult out{};
+  const auto backend=d.info().backend;const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
+  if(busy_||quarantined_||(device_&&device_!=&d)||!fence||fence<=completed||!d.gpuHealthy()||!d.supportsCompute()||
+   (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||!scene.valid()||scene.sceneToken!=token||
+   !request.validForSoftware(scene.maxVisits)||!depth.valid()||!surface.valid()||depth.id==surface.id||
+   receiver.dimensions[0]!=request.width||receiver.dimensions[1]!=request.height)return out;
+  device_=&d;if(!ensurePipelines(d))return out;
+  const uint32_t n=uint32_t(uint64_t(request.width)*request.height),rays=n*request.samples;
+  const uint64_t need=uint64_t(n)*(96+64ull*request.samples);
+  Slot* chosen=nullptr;
+  for(auto& s:slots_)if(!s.quarantined&&s.fence<=completed&&s.bytes&&s.pixels>=n&&s.samples>=request.samples){chosen=&s;break;}
+  for(auto& s:slots_)if(&s!=chosen&&!s.quarantined&&s.fence<=completed&&s.bytes&&
+   (bytes()>request.memoryBudget||(!chosen&&need>request.memoryBudget-bytes())))release(s);
+  if(bytes()>request.memoryBudget)return out;
+  if(!chosen){
+   for(auto& s:slots_)if(!s.quarantined&&s.fence<=completed&&!s.bytes){chosen=&s;break;}
+   if(!chosen)for(auto& s:slots_)if(!s.quarantined&&s.fence<=completed){release(s);chosen=&s;break;}
+   if(!chosen||need>request.memoryBudget-bytes()||!allocate(d,*chosen,n,request.samples))return out;
+  }
+  const uint32_t counts[]={n,rays,request.samples,0};
+  chosen->fence=fence;busy_=true;
+  try{
+   out.encoded=dispatchHybridAoReceivers(d,extract_,depth,surface,chosen->receivers,receiver,n)&&
+    dispatchHybridAoRays(d,generate_,chosen->receivers,chosen->rays,chosen->ranges,n,request.samples,frame,rays)&&
+    dispatchHybridAoSoftwareTrace(d,trace_,scene,chosen->rays,chosen->evidence,rays,
+      std::max(scene.distanceError,request.distanceError),request.tolerance,uint64_t(rays)*10*scene.maxVisits)&&
+    dispatchHybridAoWeighted(d,resolve_,chosen->evidence,chosen->rays,chosen->ranges,chosen->output,counts,rays);
+   if(out.encoded){
+    if constexpr(std::is_invocable_r_v<bool,Consumer&,gfx::Device&,HybridLightingBuffer,HybridLightingBuffer,uint32_t,uint32_t>)
+     out.consumed=consume(d,chosen->output,chosen->receivers,request.width,request.height);
+    else out.consumed=consume(d,chosen->output,request.width,request.height);
+   }
+  }catch(...){out.consumed=false;}
+  busy_=false;out.fenced=d.gpuHealthy()&&d.gpuSubmissionFence()==fence;
+  if(!out.fenced){chosen->quarantined=quarantined_=true;}
+  return out;
+ }
+ bool canShutdown(uint64_t completed)const{
+  if(busy_||quarantined_)return false;
+  for(auto& s:slots_)if(s.quarantined||s.fence>completed)return false;
+  return true;
+ }
+ void shutdownAfterGpuIdle(){
+  for(auto& s:slots_)release(s);
+  if(device_)for(auto p:{extract_,generate_,trace_,resolve_})if(p.valid())device_->destroyCompute(p);
+  extract_=generate_=trace_=resolve_={};device_=nullptr;busy_=quarantined_=false;
+ }
+};
+}

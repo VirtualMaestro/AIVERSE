@@ -192,6 +192,13 @@ struct LumaHost {
                                     const hybrid::HybridAoPbrSettings& settings) {
         return enabled&&pipeline&&pipeline->configureHybridNativeAoPbr(request,settings);
     }
+    // Same PBR AO pipeline on non-RT Metal/Vulkan. Caller owns the existing
+    // certified BVH snapshot through the complete GPU fence.
+    bool configureMobileSoftwareAoPbr(const hybrid::HybridAoViewRequest& request,hybrid::HybridAoPbrSettings settings,
+                                      const hybrid::HybridAoSoftwareScene& scene) {
+        settings.software=scene;settings.softwareOnly=true;
+        return enabled&&pipeline&&pipeline->configureHybridNativeAoPbr(request,settings);
+    }
     bool endMobileHybridFrame(uint64_t submittedFence) {
         return mobileHybridEnabled&&mobileHybrid.endFrame(submittedFence);
     }

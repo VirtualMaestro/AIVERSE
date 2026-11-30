@@ -11,13 +11,20 @@ struct HybridAoViewRequest {
  float radius{1},bias{0.01f},epsilon{0.001f},clearDepth{1};
  float distanceError{},tolerance{0.01f};
  bool certifiedMaterialRecords{},completeCoverage{};
- bool valid() const {
+ bool baseValid() const {
   uint64_t pixels=uint64_t(width)*height;
   if(!pixels||!samples||samples>1024||pixels>UINT32_MAX/(4ull*samples))return false;
-  return certifiedMaterialRecords&&pixels<=memoryBudget/(96+256ull*samples)&&
-   pixels<=workBudget/(1+12ull*samples)&&
-   radius>0&&radius<=1e6&&bias>=0&&bias<radius&&epsilon>0&&epsilon<radius&&
+  return certifiedMaterialRecords&&radius>0&&radius<=1e6&&bias>=0&&bias<radius&&epsilon>0&&epsilon<radius&&
    clearDepth>=0&&clearDepth<=1&&distanceError>=0&&distanceError<=1e6&&tolerance>=0&&tolerance<=1e6;
+ }
+ bool valid()const{
+  const uint64_t n=uint64_t(width)*height;
+  return baseValid()&&n<=memoryBudget/(96+256ull*samples)&&n<=workBudget/(1+12ull*samples);
+ }
+ bool validForSoftware(uint32_t visits)const{
+  const uint64_t n=uint64_t(width)*height;
+  return baseValid()&&completeCoverage&&visits&&visits<=65536&&
+   n<=memoryBudget/(96+64ull*samples)&&n<=workBudget/(1+(3+10ull*visits)*samples);
  }
 };
 struct HybridAoFrameResult {bool encoded{},consumed{},fenced{};};

@@ -219,6 +219,7 @@ class HybridAoTemporalOwner {
   HybridAoTemporalSettings settings{};
   HybridAoViewRequest request{};
   uint64_t tableRevision{},lastSequence{},bytes{};
+  uint32_t traceSource{};
   uint32_t fullW{},fullH{},flip{},zeroToOne{},active{};
   float viewProjection[16]{};
   bool valid{},allocated{},quarantined{};
@@ -258,11 +259,11 @@ public:
  template<class Consumer>
  HybridAoTemporalResult run(gfx::Device& dev,HybridLightingBuffer raw,HybridLightingBuffer receivers,
   const HybridAoViewRequest& request,const HybridAoTemporalSettings& settings,const HybridAoReceiverParams& receiver,
-  const float (&viewProjection)[16],uint64_t tableRevision,Consumer&& consume,const HybridAoMotionInput& motion={}){
+  const float (&viewProjection)[16],uint64_t tableRevision,Consumer&& consume,const HybridAoMotionInput& motion={},uint32_t traceSource=0){
   HybridAoTemporalResult result{};
   const uint64_t n=uint64_t(request.width)*request.height,completed=dev.gpuCompletedFence(),fence=dev.gpuSubmissionFence();
   if(busy_||quarantined_||(device_&&device_!=&dev))return result;
-  if(!settings.valid()||!request.valid()||!request.completeCoverage||!tableRevision||
+  if(!settings.valid()||!request.baseValid()||!request.completeCoverage||!tableRevision||traceSource>1||
    !fence||fence<=completed||!dev.gpuHealthy()||!n||n>SIZE_MAX/80||n>settings.memoryBudget/(3*80)||
    (settings.motionGeometryCertified&&!motion.matches(settings,request.width,request.height,receiver.dimensions[2],receiver.dimensions[3]))||
    n>settings.workBudget/10||request.width!=receiver.dimensions[0]||request.height!=receiver.dimensions[1]||
@@ -293,7 +294,7 @@ public:
    for(auto& s:e->slots){s.buffer={dev.createBuffer(d),n*80};if(!s.buffer.handle.valid()){e->quarantined=true;return result;}}
   }
   bool history=e->valid&&e->lastSequence!=UINT64_MAX&&settings.sequence==e->lastSequence+1&&
-   sameSettings(e->settings,settings)&&sameRequest(e->request,request)&&e->tableRevision==tableRevision&&
+   sameSettings(e->settings,settings)&&sameRequest(e->request,request)&&e->tableRevision==tableRevision&&e->traceSource==traceSource&&
    e->fullW==receiver.dimensions[2]&&e->fullH==receiver.dimensions[3]&&e->flip==receiver.flags[0]&&e->zeroToOne==receiver.flags[1]&&
    e->slots[e->active].fence<=fence;
   unsigned target=3;
@@ -318,7 +319,7 @@ public:
   if(dev.gpuSubmissionFence()!=fence||!dev.gpuHealthy()){e->quarantined=quarantined_=true;return result;}
   if(result.encoded&&result.consumed){
    e->active=target;e->valid=true;e->settings=settings;e->request=request;e->lastSequence=settings.sequence;
-   e->tableRevision=tableRevision;e->fullW=receiver.dimensions[2];e->fullH=receiver.dimensions[3];e->flip=receiver.flags[0];e->zeroToOne=receiver.flags[1];
+   e->tableRevision=tableRevision;e->traceSource=traceSource;e->fullW=receiver.dimensions[2];e->fullH=receiver.dimensions[3];e->flip=receiver.flags[0];e->zeroToOne=receiver.flags[1];
    std::memcpy(e->viewProjection,viewProjection,sizeof e->viewProjection);
   }
   return result;

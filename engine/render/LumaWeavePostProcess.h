@@ -119,10 +119,11 @@ public:
             return false;
         if(!nativeAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
            !nativeAoTemporalOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
-           !nativeAoRigidMotionOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
+           !nativeAoRigidMotionOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
+           !softwareAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
         if(!producer_.shutdown())return false;
         nativeAoOwner_.shutdown(dev_?lumaWeaveCompletedFence(*dev_):0);
-        nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();
+        nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();nativeAoFrame_=0;
         if(dev_&&nativeAoCompositePipeline_.valid())dev_->destroyCompute(nativeAoCompositePipeline_);
         nativeAoCompositePipeline_={};
@@ -174,7 +175,7 @@ public:
         if(producer_.busy() || !producer_.drainRetiredAfterGpuIdle())return false;
         if(dev_)retiredTextures_.drainAfterGpuIdle(
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
-        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();
+        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();
         graphicsUse_.afterGpuIdle();
         return true;
@@ -331,7 +332,7 @@ public:
     }
     // RT reflections (RtReflections.h) are composited by the downstream PRISMA.
     bool wantsRayTracedReflections() const override {return downstream_.wantsRayTracedReflections();}
-    bool wantsRayTracingScene() const override {return hybridNativeRequested_ || nativeAoPending() || downstream_.wantsRayTracingScene();}
+    bool wantsRayTracingScene() const override {return hybridNativeRequested_ || (nativeAoPending()&&(!nativeAoPbr_.valid()||(!nativeAoPbr_.softwareOnly&&dev_&&dev_->info().rayTracingHardware))) || downstream_.wantsRayTracingScene();}
     // Explicit opt-in; renderer builds the existing RT scene through its
     // scene request path. AO/batch-only requests must not suppress forward SSR.
     void requestHybridNativeScene(bool enabled) {hybridNativeRequested_=enabled;}
@@ -354,7 +355,8 @@ public:
         return true;
     }
     hybrid::HybridAoFrameResult hybridNativeAoStats() const {return nativeAoStats_;}
-    uint64_t hybridNativeAoBytes() const {return nativeAoOwner_.bytes()+nativeAoTemporalOwner_.bytes()+nativeAoRigidMotionOwner_.bytes();}
+    uint64_t hybridNativeAoBytes() const {return nativeAoOwner_.bytes()+nativeAoTemporalOwner_.bytes()+nativeAoRigidMotionOwner_.bytes()+softwareAoOwner_.bytes();}
+    hybrid::HybridTraceBackend hybridAoBackend()const{return aoBackend_;}
     hybrid::HybridAoTemporalResult hybridNativeAoTemporalStats() const {return nativeAoTemporalStats_;}
     void invalidateHybridNativeAoHistory(uint64_t world,uint64_t camera){nativeAoTemporalOwner_.invalidate(world,camera);}
     // Host supplies a current-view decomposition texture and independent
@@ -371,9 +373,12 @@ public:
     // Explicit certificate and budgets remain mandatory.
     bool configureHybridNativeAoPbr(const hybrid::HybridAoViewRequest& request,
                                     const hybrid::HybridAoPbrSettings& settings) {
-        if(!ready()||nativeAoPending()||!request.valid()||!settings.valid()||request.clearDepth!=1.f||
-           !dev_->info().rayTracing||!dev_->supportsCompute()||!dev_->gpuHealthy())return false;
-        nativeAoRequest_=request;nativeAoPbr_=settings;nativeAoStats_={};return true;
+        if(!ready()||nativeAoPending()||!settings.valid()||request.clearDepth!=1.f||
+           !dev_->supportsCompute()||!dev_->gpuHealthy())return false;
+        const bool native=!settings.softwareOnly&&dev_->info().rayTracingHardware&&dev_->info().rayTracing&&request.valid();
+        const bool software=settings.software.valid()&&sceneToken_&&settings.software.sceneToken==sceneToken_&&request.validForSoftware(settings.software.maxVisits);
+        if(!native&&!software)return false;
+        nativeAoRequest_=request;nativeAoPbr_=settings;nativeAoStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;return true;
     }
     uint64_t opaqueIndirectDiffuseTargetBudget() const override {
         // Charge the four reconstruction taps before allocating MRT textures.
@@ -412,29 +417,41 @@ public:
         if(!input.valid())return;
         const auto receiver=makeNativeAoReceiver(d,vp,request,uint32_t(w),uint32_t(h));
         nativeAoTemporalStats_={};
-        nativeAoStats_=nativeAoOwner_.run(d,hybridNativeScene_,depth,surface,receiver,request,
-            ++nativeAoFrame_,[&](gfx::Device& device,hybrid::HybridLightingBuffer ao,
+        hybrid::HybridBackendRequest backendRequest{};backendRequest.allowNative=!settings.softwareOnly&&request.valid();backendRequest.allowScreen=false;
+        hybrid::HybridBackendResources resources{};
+        resources.nativeSceneReady=hybridNativeScene_.available&&hybridNativeScene_.textureCapacity&&d.textureTableCaps().supported;
+        resources.nativeKernelReady=true; // owner creates/validates actual kernels before encoding
+        resources.softwareReady=settings.software.valid()&&settings.software.sceneToken==sceneToken_&&request.validForSoftware(settings.software.maxVisits);
+        aoBackend_=hybrid::selectHybridBackend(d,backendRequest,resources);
+        const bool software=aoBackend_==hybrid::HybridTraceBackend::SoftwareCompute;
+        const uint64_t revision=software?settings.software.revision:hybridNativeScene_.tableRevision;
+        const uint32_t frame=++nativeAoFrame_;
+        auto consumer=[&](gfx::Device& device,hybrid::HybridLightingBuffer ao,
                                   hybrid::HybridLightingBuffer receivers,uint32_t lw,uint32_t lh){
                 if(settings.temporal.enabled){
                     auto motion=settings.motion;
                     if(settings.rigidMotion.enabled)motion=nativeAoRigidMotionOwner_.run(device,nativeAoMotionIdentity_,nativeAoMotionRows_,receivers,receiver,settings.temporal,settings.rigidMotion);
                     nativeAoTemporalStats_=nativeAoTemporalOwner_.run(device,ao,receivers,request,settings.temporal,
-                        receiver,vp.m,hybridNativeScene_.tableRevision,[&](hybrid::HybridLightingBuffer filtered){
+                        receiver,vp.m,revision,[&](hybrid::HybridLightingBuffer filtered){
                             return composeNativeAo(device,filtered,receiver,input,lw,lh,color,depth,surface,true);
-                        },motion);
+                        },motion,software?1u:0u);
                     if(nativeAoTemporalStats_.consumed)return true;
                     // If the consumer was attempted and failed, do not apply
                     // a second HDR correction to a potentially modified scene.
                     if(nativeAoTemporalStats_.encoded)return false;
                 }
                 return composeNativeAo(device,ao,receiver,input,lw,lh,color,depth,surface);
-            });
+            };
+        // One backend per view; never retry after a consumer may have changed HDR.
+        if(software)nativeAoStats_=softwareAoOwner_.run(d,settings.software,sceneToken_,depth,surface,receiver,request,frame,consumer);
+        else if(aoBackend_==hybrid::HybridTraceBackend::NativeRayQuery)
+            nativeAoStats_=nativeAoOwner_.run(d,hybridNativeScene_,depth,surface,receiver,request,frame,consumer);
         if(settings.temporal.enabled&&!nativeAoStats_.consumed)
             nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
     }
     void cancelHybridNativeAo(){
         if(nativeAoPbr_.temporal.enabled)nativeAoTemporalOwner_.invalidate(nativeAoPbr_.temporal.world,nativeAoPbr_.temporal.camera);
-        nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};nativeAoTemporalStats_={};nativeAoMotionIdentity_={};nativeAoMotionRows_={};nativeAoReplayReference_={};}
+        nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};nativeAoTemporalStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;nativeAoMotionIdentity_={};nativeAoMotionRows_={};nativeAoReplayReference_={};}
     bool wantsSpecularGBuffer() const override {
         return (hybridRuntime_ && hybridCoordinator_ && (hybridModes_&1u)) || downstream_.wantsSpecularGBuffer();
     }
@@ -522,7 +539,7 @@ public:
     }
 
     gfx::PassDesc scenePass(const gfx::PassDesc& out,int w,int h) override {
-        hybridNativeScene_={};nativeAoStats_={};nativeAoTemporalStats_={};nativeAoMotionIdentity_={};nativeAoMotionRows_={};nativeAoReplayReference_={};
+        hybridNativeScene_={};nativeAoStats_={};nativeAoTemporalStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;nativeAoMotionIdentity_={};nativeAoMotionRows_={};nativeAoReplayReference_={};
         hybridSurface_={};hybridWeight_={};hybridEnvironment_={};hybridEncoded_=false;hybridCompositedModes_=0;
         collectRetiredTextures();
         if(!sceneToken_)sceneToken_=++autoViewSerial_;
@@ -734,6 +751,8 @@ private:
     hybrid::HybridAoCompositeInput nativeAoComposite_{};
     hybrid::HybridAoPbrSettings nativeAoPbr_{};
     hybrid::HybridAoOwner nativeAoOwner_;
+    hybrid::HybridAoSoftwareOwner softwareAoOwner_;
+    hybrid::HybridTraceBackend aoBackend_{hybrid::HybridTraceBackend::Disabled};
     hybrid::HybridAoTemporalOwner nativeAoTemporalOwner_;
     hybrid::HybridAoRigidMotionOwner nativeAoRigidMotionOwner_;
     gfx::TextureHandle nativeAoMotionIdentity_{},nativeAoReplayReference_{};
