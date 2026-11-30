@@ -45,6 +45,8 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
     VCompute compute;
     compute.rayQuery=rayQuery;
     compute.sampledBindings=desc.sampledTextureSlots;
+    compute.localSizeX=desc.localSizeX;compute.localSizeY=desc.localSizeY;
+    if(!compute.localSizeX||!compute.localSizeY||compute.localSizeX>gpuProps_.limits.maxComputeWorkGroupSize[0]||compute.localSizeY>gpuProps_.limits.maxComputeWorkGroupSize[1]||uint64_t(compute.localSizeX)*compute.localSizeY>gpuProps_.limits.maxComputeWorkGroupInvocations){error_="Vulkan: invalid compute local size";return {};}
     const auto& limits=gpuProps_.limits;
     if(!bufferOnly&&!extended&&(compute.sampledBindings<8||compute.sampledBindings>12||
        (compute.sampledBindings>8&&(rayQuery||desc.textureTableCapacity||
@@ -251,8 +253,8 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     if (compute->tableCapacity && (!table || table->capacity!=compute->tableCapacity)) {
         error_="Vulkan: compute pipeline declares a texture table but none is bound";return false;
     }
-    if (!indirect.valid()&&((uint64_t(x)+63u)/64u>gpuProps_.limits.maxComputeWorkGroupCount[0] ||
-        y>gpuProps_.limits.maxComputeWorkGroupCount[1])) {
+    if (!indirect.valid()&&((uint64_t(x)+compute->localSizeX-1)/compute->localSizeX>gpuProps_.limits.maxComputeWorkGroupCount[0] ||
+        (uint64_t(y)+compute->localSizeY-1)/compute->localSizeY>gpuProps_.limits.maxComputeWorkGroupCount[1])) {
         error_="Vulkan: compute dispatch exceeds device workgroup count limit";
         return false;
     }
@@ -423,7 +425,7 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
         vkCmdPushConstants(command,compute->layout,VK_SHADER_STAGE_COMPUTE_BIT,
             0,uint32_t(computeUniforms_.size()),computeUniforms_.data());
     if(indirectBuffer)vkCmdDispatchIndirect(command,indirectBuffer,offset);
-    else vkCmdDispatch(command,uint32_t((uint64_t(x)+63u)/64u),y,1);
+    else vkCmdDispatch(command,uint32_t((uint64_t(x)+63u)/64u),uint32_t((uint64_t(y)+compute->localSizeY-1)/compute->localSizeY),1);
     for(const auto handle:computeStorage_) {
         if(!handle.valid())continue;
         const VTexture* t=textures_.get(handle.id);
