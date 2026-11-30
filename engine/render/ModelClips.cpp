@@ -8,11 +8,11 @@
 
 namespace aiverse::render {
 namespace {
-std::vector<std::string> split(const std::string& path) {
+std::vector<std::string> split(const std::string& path, const char* seps = "/") {
     std::vector<std::string> out;
     size_t a = 0;
     while (a <= path.size()) {
-        size_t b = path.find('/', a);
+        size_t b = path.find_first_of(seps, a);
         if (b == std::string::npos) b = path.size();
         if (b > a) out.push_back(path.substr(a, b - a));
         a = b + 1;
@@ -21,13 +21,14 @@ std::vector<std::string> split(const std::string& path) {
 }
 std::string normalizePath(const std::string& p) {   // "a/b/../c" -> "a/c" (pack and asset readers expect clean paths)
     std::vector<std::string> out;
-    const bool abs = !p.empty() && p[0] == '/';
-    for (auto& s : split(p)) {
+    // Windows sidecar dirs use '\' ("C:\out\models\Bot\"); "\\server\share" keeps its UNC root.
+    const char* root = p.rfind("\\\\", 0) == 0 ? "//" : !p.empty() && (p[0] == '/' || p[0] == '\\') ? "/" : "";
+    for (auto& s : split(p, "/\\")) {
         if (s == ".") continue;
         if (s == ".." && !out.empty() && out.back() != "..") out.pop_back();
         else out.push_back(s);
     }
-    std::string r = abs ? "/" : "";
+    std::string r = root;
     for (size_t i = 0; i < out.size(); ++i) r += (i ? "/" : "") + out[i];
     return r;
 }
