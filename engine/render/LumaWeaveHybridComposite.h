@@ -8,7 +8,6 @@ namespace aiverse::render::hybrid {
 inline constexpr char compositeBody[]=R"S(
  if(any(GE(p,u.xy)))return;
  vec4 base=LOAD(0,p);
- vec4 mat=LOAD(1,p);
  vec3 delta=vec3(0.0);
  if((u.z&1u)!=0u){
   vec4 r=LOW(2,p);
@@ -16,6 +15,7 @@ inline constexpr char compositeBody[]=R"S(
   delta+=r.rgb*weight-LOAD(6,p).rgb*clamp(r.a,0.0,1.0);
  }
  if((u.z&2u)!=0u){
+  vec4 mat=LOAD(1,p);
   vec4 gi=LOW(3,p);
   // Cosine-weighted hemisphere sample estimates irradiance / pi.
   delta+=gi.rgb*clamp(mat.rgb,vec3(0.0),vec3(1.0))*(1.0-clamp(mat.a,0.0,1.0));
