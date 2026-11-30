@@ -44,6 +44,24 @@ public:
   std::iota(next.order_.begin(),next.order_.end(),0u);next.buildNode(0,uint32_t(n));
   nodes_.swap(next.nodes_);triangles_.swap(next.triangles_);order_.swap(next.order_);return true;
  }
+ // Refit preserves original triangle indices and tree topology.
+ bool refit(const std::vector<SdfTriangle>& triangles){
+  if(nodes_.empty()||triangles.size()!=triangles_.size())return false;
+  auto valid=[](SdfVec3 p){return p.finite()&&std::max({std::abs(p.x),std::abs(p.y),std::abs(p.z)})<=1e9;};
+  for(const auto& t:triangles)if(!valid(t.a)||!valid(t.b)||!valid(t.c))return false;
+  std::copy(triangles.begin(),triangles.end(),triangles_.begin());
+  for(size_t i=nodes_.size();i>0;--i){
+   auto& n=nodes_[i-1];SdfBounds b;
+   if(n.count){for(uint32_t j=n.first;j<n.first+n.count;++j){
+    const auto& t=triangles_[order_[j]];b.add(t.a);b.add(t.b);b.add(t.c);
+   }}else{
+    const auto& a=nodes_[n.left].bounds;const auto& c=nodes_[n.right].bounds;
+    b.add(a.lo);b.add(a.hi);b.add(c.lo);b.add(c.hi);
+   }
+   n.bounds=b;
+  }
+  return true;
+ }
  std::optional<SdfGpuBvhPacket> exportGpu(SdfVec3 origin,uint64_t budget)const{
   if(nodes_.empty()||!origin.finite())return std::nullopt;
   uint64_t nb=uint64_t(nodes_.size())*sizeof(SdfGpuNode),tb=uint64_t(triangles_.size())*sizeof(SdfGpuTriangle);
