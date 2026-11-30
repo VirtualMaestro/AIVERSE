@@ -45,6 +45,15 @@ public:
   nodes_.swap(next.nodes_);triangles_.swap(next.triangles_);order_.swap(next.order_);return true;
  }
  // Refit preserves original triangle indices and tree topology.
+ double qualityCost()const{
+  if(nodes_.empty())return 0;
+  auto area=[](const SdfBounds& b){auto e=b.hi-b.lo;return 2*(e.x*e.y+e.y*e.z+e.z*e.x);};
+  double root=area(nodes_[0].bounds);
+  if(!(root>0))return double(triangles_.size());
+  double cost=0;
+  for(const auto& n:nodes_)cost+=area(n.bounds)/root*(n.count?double(n.count):1.0);
+  return cost;
+ }
  bool refit(const std::vector<SdfTriangle>& triangles){
   if(nodes_.empty()||triangles.size()!=triangles_.size())return false;
   auto valid=[](SdfVec3 p){return p.finite()&&std::max({std::abs(p.x),std::abs(p.y),std::abs(p.z)})<=1e9;};
