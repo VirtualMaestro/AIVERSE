@@ -40,6 +40,7 @@ public:
   return acquire(key,e.width,e.height,limit,completedFence,modes);
  }
  const HybridPipelines& pipelines() const{return owner_.pipelines();}
+ bool extendedComposite()const{return owner_.extendedComposite();}
  gfx::ComputeHandle compositePipeline() const{return owner_.composite();}
  // Resize is admitted only after the previous GPU uses are complete.
  // Host must not call during unsubmitted work involving the old view.
