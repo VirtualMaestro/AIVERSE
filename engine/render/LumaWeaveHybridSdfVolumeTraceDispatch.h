@@ -5,7 +5,7 @@ inline gfx::ComputeHandle createSdfVolumeTracePipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=sdfVolumeGpuTraceMetal(),g=sdfVolumeGpuTraceGLSL();gfx::ComputeDesc d{};
  d.msl=m.c_str();d.glsl=g.c_str();d.label="Volumetric SDF trace";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=3;d.localSizeX=64;
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;
  return dev.createCompute(d);
 }
 inline bool dispatchSdfVolumeTrace(gfx::Device& dev,gfx::ComputeHandle p,
