@@ -425,7 +425,7 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
         vkCmdPushConstants(command,compute->layout,VK_SHADER_STAGE_COMPUTE_BIT,
             0,uint32_t(computeUniforms_.size()),computeUniforms_.data());
     if(indirectBuffer)vkCmdDispatchIndirect(command,indirectBuffer,offset);
-    else vkCmdDispatch(command,uint32_t((uint64_t(x)+63u)/64u),uint32_t((uint64_t(y)+compute->localSizeY-1)/compute->localSizeY),1);
+    else vkCmdDispatch(command,uint32_t((uint64_t(x)+compute->localSizeX-1)/compute->localSizeX),uint32_t((uint64_t(y)+compute->localSizeY-1)/compute->localSizeY),1);
     for(const auto handle:computeStorage_) {
         if(!handle.valid())continue;
         const VTexture* t=textures_.get(handle.id);
