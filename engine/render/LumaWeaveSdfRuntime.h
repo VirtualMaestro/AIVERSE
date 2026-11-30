@@ -35,6 +35,9 @@ public:
   }
   residency_->collect(device_->gpuCompletedFence());return true;
  }
+ bool resident(const SdfBrickKey& key,uint64_t revision)const{
+  auto it=resident_.find(key);return it!=resident_.end()&&it->second.second==revision;
+ }
  bool retire(const SdfBrickKey& key){
   if(!residency_||!residency_->retire(key))return false;
   resident_.erase(key);return true;
