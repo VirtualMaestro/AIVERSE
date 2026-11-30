@@ -44,7 +44,11 @@ inline constexpr char fusedMain[]=R"S(
    vec4 a=hybridProject(origin,u.vp,vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u,u.flags.w!=0u);
    vec4 b=hybridProject(origin+D*u.params.x,u.vp,vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u,u.flags.w!=0u);
    if(a.w>0.0&&b.w>0.0&&a.z>=0.0&&a.z<=1.0&&b.z>=0.0&&b.z<=1.0)
-    result=TRACE(a.xyz,b.xyz);
+   {
+    vec4 hit=TRACE(a.xyz,b.xyz);
+    vec2 uv=mix(a.xy,b.xy,hit.y)/vec2(u.extent.xy);
+    result=vec4(hit.x,uv,hit.z);
+   }
   }
  }
  STORE(result);
