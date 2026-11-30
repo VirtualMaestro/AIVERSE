@@ -25,6 +25,7 @@
 //   SSR hit, environment atlas; storage buffers 0/1 (bindings 12/13): RtMaterialGpu[], RtInstanceGpu[];
 //   uniform block binding 16 (RtReflectionUniforms); TLAS binding 17; set 1: bindless texture table.
 #pragma once
+#include "RtTraversalShaders.h"
 
 #include "GiDynamicShaders.h"
 #include "LightShaders.h"
@@ -243,38 +244,9 @@ bool rtrFrontFace(RtInstance inst, uint prim, vec3 d) {
     return dot(ng, d) <= 0.0;
 }
 
-struct RtrHit { bool hit; float t; uint custom; uint prim; vec2 bc; bool front; };
-
-// Nearest hit. Non-opaque candidates (alpha-tested instances, mask bit2) are accepted only when
-// their material passes the alpha test at the candidate point.
-RtrHit rtrTrace(vec3 o, vec3 d, float tMax, uint cullMask, bool anyHit) {
-    rayQueryEXT q;
-    uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
-    rayQueryInitializeEXT(q, scene, flags, cullMask, o, 0.0, d, tMax);
-    while (rayQueryProceedEXT(q)) {
-        if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
-            uint c = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
-            uint prim = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false));
-            bool accept = rtrRecordOk(c, prim);
-            if (accept) {
-                RtInstance inst = rtInstances[c];
-                RtMaterial m = rtMaterials[inst.materialIndex];
-                vec2 bc = rayQueryGetIntersectionBarycentricsEXT(q, false);
-                accept = rtAlphaTest(m, inst, rtrUv(inst, prim, bc), 0.0);
-            }
-            if (accept) rayQueryConfirmIntersectionEXT(q);
-        }
-    }
-    RtrHit h;
-    h.hit = rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
-    h.t = h.hit ? rayQueryGetIntersectionTEXT(q, true) : 0.0;
-    h.custom = h.hit ? uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)) : 0u;
-    h.prim = h.hit ? uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) : 0u;
-    h.bc = h.hit ? rayQueryGetIntersectionBarycentricsEXT(q, true) : vec2(0.0);
-    if (h.hit && !rtrRecordOk(h.custom, h.prim)) h.hit = false;   // opaque instance without a record: not traced
-    h.front = h.hit && !anyHit ? rtrFrontFace(rtInstances[h.custom], h.prim, d) : true;   // shadow rays need no facing
-    return h;
-}
+)" ;
+    s += kRtTraversalGlsl;
+    s += R"(
 
 float rtShadowVisibility(vec3 p, vec3 l) {
     return rtrTrace(p, l, 1.0e4, 5u, true).hit ? 0.0 : 1.0;
