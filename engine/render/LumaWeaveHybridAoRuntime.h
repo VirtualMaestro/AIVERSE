@@ -54,6 +54,7 @@ public:
  bool canRetire(uint64_t completed)const{return !leased_&&!quarantined_&&fence_<=completed;}
  uint64_t bytes()const{return uint64_t(pixels_)*(96+256*uint64_t(samples_));}
  HybridLightingBuffer result()const{return leased_&&encoded_?output_:HybridLightingBuffer{};}
+ HybridLightingBuffer receiverResult()const{return leased_&&encoded_?receivers_:HybridLightingBuffer{};}
  bool finish(uint64_t fence){
   if(!leased_)return false;
   bool ok=nativeAcquired_&&native_.finish(fence);

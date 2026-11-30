@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoWeighted.h"
+#include "LumaWeaveHybridAoTemporal.h"
 #include <cmath>
 namespace aiverse::render::hybrid {
 // RGB is the unoccluded indirect DIFFUSE radiance, already weighted by
@@ -25,9 +26,10 @@ struct HybridAoCompositeInput {
 // The renderer allocates the same-pass lobe and HDR copy target itself.
 struct HybridAoPbrSettings {
  uint64_t targetBudget{},workBudget{};
+ HybridAoTemporalSettings temporal{};
  float strength{1},worldPlaneTolerance{0.05f},worldDistanceTolerance{0.5f},normalThreshold{0.85f};
  bool valid() const {
-  return targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
+  return (!temporal.enabled||temporal.valid())&&targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
    worldPlaneTolerance>0&&worldPlaneTolerance<=1e6&&
    worldDistanceTolerance>=worldPlaneTolerance&&worldDistanceTolerance<=1e6&&
    normalThreshold>=0&&normalThreshold<1;
@@ -43,7 +45,7 @@ struct alignas(16) HybridAoCompositeUniforms {
  float inverseViewProjection[16];
  uint32_t extent[4]; // full w,h, low w,h
  float settings[4]; // strength, plane threshold, distance threshold, normal threshold
- uint32_t flags[4]; // flip Y, zero-to-one depth, preserve authored AO (darken only)
+ uint32_t flags[4]; // flip Y, zero-to-one depth, darken only, history layout
  float depthSettings[4]; // clear depth
 };
 static_assert(sizeof(HybridAoCompositeUniforms)==128);
@@ -82,7 +84,8 @@ inline constexpr char hybridAoCompositeBody[]=R"S(
   vec3 d=gp-pos;
   float plane=max(abs(dot(d,n)),abs(dot(d,gn))),dist=length(d),nd=dot(n,gn);
   if(!(plane<=settings.y&&dist<=settings.z&&nd>=settings.w))continue;
-  vec4 a=values[uint(k.y)*extent.z+uint(k.x)].visibility;
+  uint stride=flags.w==1u?4u:2u;
+  vec4 a=values[(uint(k.y)*extent.z+uint(k.x))*stride];
   if(!(a.x>=0.0&&a.x<=1.0&&a.y>0.0&&a.y<=1.0&&a.z>=0.0&&a.z<=a.w&&a.w<=1.0))continue;
   // Rejected or unknown samples retain their original AO contribution.
   // Never renormalize them into a full-confidence estimate.
@@ -103,8 +106,7 @@ layout(binding=4) uniform sampler2D sceneTex;
 layout(binding=5) uniform sampler2D lobeTex;
 layout(binding=6) uniform sampler2D depthTex;
 layout(binding=7) uniform sampler2D surfaceTex;
-struct Ao{vec4 visibility,bentNormal;};
-layout(std430,binding=12) readonly buffer A{Ao values[];};
+layout(std430,binding=12) readonly buffer A{vec4 values[];};
 layout(std140,binding=16) uniform Params{mat4 inverseViewProjection;uvec4 extent;vec4 settings;uvec4 flags;vec4 depthSettings;};
 #define OUT(T) out T
 #define SCENE(p) texelFetch(sceneTex,ivec2(p),0)
@@ -130,7 +132,6 @@ using namespace metal;
 #define DEPTH(p) depthTex.read(p)
 #define SURFACE(p) surfaceTex.read(p)
 #define STORE(v) dst.write(v,p)
-struct Ao{float4 visibility,bentNormal;};
 struct Params{float4x4 inverseViewProjection;uint4 extent;float4 settings;uint4 flags;float4 depthSettings;};
 )S")+hybridAoCompositeGuide+R"S(
 kernel void aoComposite(texture2d<float,access::write> dst [[texture(0)]],
@@ -138,7 +139,7 @@ kernel void aoComposite(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> lobeTex [[texture(5)]],
  depth2d<float> depthTex [[texture(6)]],
  texture2d<float,access::read> surfaceTex [[texture(7)]],
- const device Ao* values [[buffer(0)]],constant Params& u [[buffer(8)]],uint2 p [[thread_position_in_grid]]){
+ const device float4* values [[buffer(0)]],constant Params& u [[buffer(8)]],uint2 p [[thread_position_in_grid]]){
  auto inverseViewProjection=u.inverseViewProjection;uint4 extent=u.extent,flags=u.flags;float4 settings=u.settings,depthSettings=u.depthSettings;
 )S"+hybridAoCompositeBody+"}";
 }
@@ -156,7 +157,8 @@ inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeli
  uint64_t n=uint64_t(u.extent[2])*u.extent[3];
  if(!pipeline.valid()||!input.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||
   u.extent[0]!=input.width||u.extent[1]!=input.height||!n||u.extent[2]>input.width||
-  u.extent[3]>input.height||!ao.handle.valid()||n>ao.bytes/sizeof(HybridAoWeightedResult)||
+  u.extent[3]>input.height||!ao.handle.valid()||u.flags[3]>1||n>UINT32_MAX/4||
+  n>ao.bytes/(u.flags[3]?sizeof(HybridAoHistoryPixel):sizeof(HybridAoWeightedResult))||
   u.flags[0]>1||u.flags[1]>1||u.flags[2]!=(input.darkenOnly?1u:0u)||!(u.depthSettings[0]>=0&&u.depthSettings[0]<=1)||
   u.settings[0]!=input.strength||u.settings[1]!=input.worldPlaneTolerance||
   u.settings[2]!=input.worldDistanceTolerance||u.settings[3]!=input.normalThreshold)return false;

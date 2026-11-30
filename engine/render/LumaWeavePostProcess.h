@@ -117,9 +117,11 @@ public:
             return false;
         if(retiredTextures_.pendingCount() || producer_.pendingRetiredTextures())
             return false;
-        if(!nativeAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
+        if(!nativeAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
+           !nativeAoTemporalOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
         if(!producer_.shutdown())return false;
         nativeAoOwner_.shutdown(dev_?lumaWeaveCompletedFence(*dev_):0);
+        nativeAoTemporalOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();nativeAoFrame_=0;
         if(dev_&&nativeAoCompositePipeline_.valid())dev_->destroyCompute(nativeAoCompositePipeline_);
         nativeAoCompositePipeline_={};
@@ -171,7 +173,7 @@ public:
         if(producer_.busy() || !producer_.drainRetiredAfterGpuIdle())return false;
         if(dev_)retiredTextures_.drainAfterGpuIdle(
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
-        nativeAoOwner_.shutdownAfterGpuIdle();
+        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();
         graphicsUse_.afterGpuIdle();
         return true;
@@ -351,7 +353,9 @@ public:
         return true;
     }
     hybrid::HybridAoFrameResult hybridNativeAoStats() const {return nativeAoStats_;}
-    uint64_t hybridNativeAoBytes() const {return nativeAoOwner_.bytes();}
+    uint64_t hybridNativeAoBytes() const {return nativeAoOwner_.bytes()+nativeAoTemporalOwner_.bytes();}
+    hybrid::HybridAoTemporalResult hybridNativeAoTemporalStats() const {return nativeAoTemporalStats_;}
+    void invalidateHybridNativeAoHistory(uint64_t world,uint64_t camera){nativeAoTemporalOwner_.invalidate(world,camera);}
     // Host supplies a current-view decomposition texture and independent
     // RGBA16F storage/copy output. No certificate means no HDR modification.
     bool configureHybridNativeAoComposite(const hybrid::HybridAoViewRequest& request,
@@ -388,12 +392,28 @@ public:
         auto input=settings.input(lobe,output,sceneToken_,uint32_t(w),uint32_t(h));
         if(!input.valid())return;
         const auto receiver=makeNativeAoReceiver(d,vp,request,uint32_t(w),uint32_t(h));
+        nativeAoTemporalStats_={};
         nativeAoStats_=nativeAoOwner_.run(d,hybridNativeScene_,depth,surface,receiver,request,
-            ++nativeAoFrame_,[&](gfx::Device& device,hybrid::HybridLightingBuffer ao,uint32_t lw,uint32_t lh){
+            ++nativeAoFrame_,[&](gfx::Device& device,hybrid::HybridLightingBuffer ao,
+                                  hybrid::HybridLightingBuffer receivers,uint32_t lw,uint32_t lh){
+                if(settings.temporal.enabled){
+                    nativeAoTemporalStats_=nativeAoTemporalOwner_.run(device,ao,receivers,request,settings.temporal,
+                        receiver,vp.m,hybridNativeScene_.tableRevision,[&](hybrid::HybridLightingBuffer filtered){
+                            return composeNativeAo(device,filtered,receiver,input,lw,lh,color,depth,surface,true);
+                        });
+                    if(nativeAoTemporalStats_.consumed)return true;
+                    // If the consumer was attempted and failed, do not apply
+                    // a second HDR correction to a potentially modified scene.
+                    if(nativeAoTemporalStats_.encoded)return false;
+                }
                 return composeNativeAo(device,ao,receiver,input,lw,lh,color,depth,surface);
             });
+        if(settings.temporal.enabled&&!nativeAoStats_.consumed)
+            nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
     }
-    void cancelHybridNativeAo(){nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};}
+    void cancelHybridNativeAo(){
+        if(nativeAoPbr_.temporal.enabled)nativeAoTemporalOwner_.invalidate(nativeAoPbr_.temporal.world,nativeAoPbr_.temporal.camera);
+        nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};nativeAoTemporalStats_={};}
     bool wantsSpecularGBuffer() const override {
         return (hybridRuntime_ && hybridCoordinator_ && (hybridModes_&1u)) || downstream_.wantsSpecularGBuffer();
     }
@@ -481,7 +501,7 @@ public:
     }
 
     gfx::PassDesc scenePass(const gfx::PassDesc& out,int w,int h) override {
-        hybridNativeScene_={};nativeAoStats_={};
+        hybridNativeScene_={};nativeAoStats_={};nativeAoTemporalStats_={};
         hybridSurface_={};hybridWeight_={};hybridEnvironment_={};hybridEncoded_=false;hybridCompositedModes_=0;
         collectRetiredTextures();
         if(!sceneToken_)sceneToken_=++autoViewSerial_;
@@ -540,7 +560,7 @@ public:
         // or output survives an unavailable scene or a rejected dispatch.
         // PBR capture is only legal during the opaque pass. If it was not
         // admitted (MRT conflict, allocation/device failure), skip this view.
-        if(nativeAoPbr_.valid()){nativeAoPbr_={};nativeAoRequest_={};nativeAoStats_={};}
+        if(nativeAoPbr_.valid())cancelHybridNativeAo();
         if(nativeAoPending()) {
             nativeAoStats_={};
             auto consumer=std::move(nativeAoConsumer_);
@@ -674,7 +694,7 @@ private:
     bool composeNativeAo(gfx::Device& d,hybrid::HybridLightingBuffer ao,
                          const hybrid::HybridAoReceiverParams& receiver,
                          const hybrid::HybridAoCompositeInput& input,uint32_t w,uint32_t h,
-                         gfx::TextureHandle color,gfx::TextureHandle depth,gfx::TextureHandle surface) {
+                         gfx::TextureHandle color,gfx::TextureHandle depth,gfx::TextureHandle surface,bool temporal=false) {
         if(!nativeAoCompositePipeline_.valid())nativeAoCompositePipeline_=hybrid::createHybridAoComposite(d);
         if(!nativeAoCompositePipeline_.valid())return false;
         hybrid::HybridAoCompositeUniforms u{};
@@ -682,7 +702,7 @@ private:
         u.extent[0]=input.width;u.extent[1]=input.height;u.extent[2]=w;u.extent[3]=h;
         u.settings[0]=input.strength;u.settings[1]=input.worldPlaneTolerance;
         u.settings[2]=input.worldDistanceTolerance;u.settings[3]=input.normalThreshold;
-        u.flags[0]=receiver.flags[0];u.flags[1]=receiver.flags[1];u.flags[2]=input.darkenOnly?1u:0u;u.depthSettings[0]=receiver.settings[3];
+        u.flags[0]=receiver.flags[0];u.flags[1]=receiver.flags[1];u.flags[2]=input.darkenOnly?1u:0u;u.flags[3]=temporal?1u:0u;u.depthSettings[0]=receiver.settings[3];
         // Fence the pipeline even if dispatch or copy fails after encoding.
         graphicsUse_.markUsed(lumaWeaveSubmittedFence(d));
         if(!hybrid::dispatchHybridAoComposite(d,nativeAoCompositePipeline_,color,
@@ -693,6 +713,8 @@ private:
     hybrid::HybridAoCompositeInput nativeAoComposite_{};
     hybrid::HybridAoPbrSettings nativeAoPbr_{};
     hybrid::HybridAoOwner nativeAoOwner_;
+    hybrid::HybridAoTemporalOwner nativeAoTemporalOwner_;
+    hybrid::HybridAoTemporalResult nativeAoTemporalStats_{};
     hybrid::HybridAoViewRequest nativeAoRequest_{};
     NativeAoConsumer nativeAoConsumer_{};
     hybrid::HybridAoFrameResult nativeAoStats_{};

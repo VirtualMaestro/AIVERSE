@@ -1,6 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridAoRuntime.h"
 #include <array>
+#include <type_traits>
 namespace aiverse::render::hybrid {
 // One request per view. The host certifies the current material-aware
 // snapshot and its coverage; availability of a TLAS alone is not proof.
@@ -78,7 +79,11 @@ public:
   try {
    result.encoded=chosen->encode(scene,depth,surface,receiver,pack,request.samples,
       frame,completed,request.tolerance,request.workBudget,[&](){return dev.gpuHealthy();});
-   if(result.encoded)result.consumed=consume(dev,chosen->result(),request.width,request.height);
+   if(result.encoded){
+    if constexpr(std::is_invocable_r_v<bool,Consumer&,gfx::Device&,HybridLightingBuffer,HybridLightingBuffer,uint32_t,uint32_t>)
+     result.consumed=consume(dev,chosen->result(),chosen->receiverResult(),request.width,request.height);
+    else result.consumed=consume(dev,chosen->result(),request.width,request.height);
+   }
   } catch(...) {result.consumed=false;}
   if(chosen->pending())result.fenced=chosen->finish(fence);
   return result;
