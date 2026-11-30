@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfTriangle.h"
+#include "LumaWeaveHybridSdfGpuGenerate.h"
 #include <vector>
 #include <numeric>
 #include <cstdint>
@@ -13,6 +14,9 @@ struct SdfBounds {
   double x=d(p.x,lo.x,hi.x),y=d(p.y,lo.y,hi.y),z=d(p.z,lo.z,hi.z);return x*x+y*y+z*z;
  }
 };
+struct alignas(16) SdfGpuNode {float lo[4],hi[4];uint32_t links[4];};
+static_assert(sizeof(SdfGpuNode)==48);
+struct SdfGpuBvhPacket {std::vector<SdfGpuNode> nodes;std::vector<SdfGpuTriangle> triangles;double coordinateError{};};
 class SdfBvh {
  struct Node {SdfBounds bounds;uint32_t first{},count{},left{},right{};};
  std::vector<Node> nodes_;
@@ -39,6 +43,20 @@ public:
   SdfBvh next;next.triangles_=triangles;next.order_.resize(n);next.nodes_.reserve(2*n);
   std::iota(next.order_.begin(),next.order_.end(),0u);next.buildNode(0,uint32_t(n));
   nodes_.swap(next.nodes_);triangles_.swap(next.triangles_);order_.swap(next.order_);return true;
+ }
+ std::optional<SdfGpuBvhPacket> exportGpu(SdfVec3 origin,uint64_t budget)const{
+  if(nodes_.empty()||!origin.finite())return std::nullopt;
+  uint64_t nb=uint64_t(nodes_.size())*sizeof(SdfGpuNode),tb=uint64_t(triangles_.size())*sizeof(SdfGpuTriangle);
+  if(nb>budget||tb>budget-nb)return std::nullopt;
+  SdfGpuBvhPacket p;p.nodes.reserve(nodes_.size());p.triangles.reserve(triangles_.size());
+  auto convert=[&](SdfVec3 v,float* dst){v=v-origin;double a[3]={v.x,v.y,v.z};double e=0;
+   for(int i=0;i<3;++i){if(!std::isfinite(a[i])||std::abs(a[i])>1e6)return false;dst[i]=float(a[i]);double d=double(dst[i])-a[i];e+=d*d;}
+   dst[3]=0;p.coordinateError=std::max(p.coordinateError,std::sqrt(e));return true;};
+  for(const auto& n:nodes_){SdfGpuNode g{};if(!convert(n.bounds.lo,g.lo)||!convert(n.bounds.hi,g.hi))return std::nullopt;
+   for(int i=0;i<3;++i){g.lo[i]=std::nextafter(g.lo[i],-INFINITY);g.hi[i]=std::nextafter(g.hi[i],INFINITY);}
+   g.links[0]=n.first;g.links[1]=n.count;g.links[2]=n.left;g.links[3]=n.right;p.nodes.push_back(g);}
+  for(auto i:order_){const auto& t=triangles_[i];SdfGpuTriangle g{};if(!convert(t.a,g.a)||!convert(t.b,g.b)||!convert(t.c,g.c))return std::nullopt;p.triangles.push_back(g);}
+  return p;
  }
  // Exhausted query is unknown, not a conservative distance.
  std::optional<double> nearest(SdfVec3 p,uint32_t visitLimit)const{
