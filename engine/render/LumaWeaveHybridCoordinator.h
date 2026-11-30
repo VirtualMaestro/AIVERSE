@@ -1,6 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridPipelineOwner.h"
 #include "LumaWeaveHybridResolution.h"
+#include "LumaWeaveHybridResolutionGovernor.h"
 #include <memory>
 #include <vector>
 namespace aiverse::render::hybrid {
@@ -15,6 +16,9 @@ class HybridCoordinator {
  std::vector<View> views_;
  uint64_t budget_{};
  TraceResolutionGovernor resolution_;
+ ResolutionGovernor mobileResolution_;
+ uint64_t lastSample_{};
+ bool mobilePolicy_{};
  LumaWeaveGraphicsUseGate gate_;
 public:
  HybridCoordinator()=default;
@@ -33,7 +37,24 @@ public:
  bool observeFrame(float gpuMs,float targetMs,bool thermalPressure){
   return resolution_.observe(gpuMs,targetMs,thermalPressure);
  }
- TraceExtent traceExtent(uint32_t w,uint32_t h)const{return resolution_.extent(w,h);}
+ // One completed sample per device frame, never per camera.
+ bool observeMobileFrame(uint64_t serial,float gpuMs,float targetMs,ThermalPressure thermal,bool memoryPressure){
+  if(!serial||serial<=lastSample_)return false;
+  lastSample_=serial;mobilePolicy_=true;
+  return mobileResolution_.observe(gpuMs,targetMs,thermal,memoryPressure);
+ }
+ void setMobileQualityCeiling(ResolutionTier tier){mobileResolution_.setQualityCeiling(tier);mobilePolicy_=true;}
+ TraceExtent traceExtent(uint32_t w,uint32_t h)const{
+  if(!mobilePolicy_)return resolution_.extent(w,h);
+  auto e=resolutionExtent(w,h,mobileResolution_.tier());return {e.width,e.height};
+ }
+ // Auxiliary cameras may use a lower quality ceiling without changing global telemetry.
+ HybridViewRuntime* acquireMobileView(const ViewResourceKey& key,uint32_t limit,
+   uint64_t completedFence,ResolutionTier ceiling,uint32_t modes=7){
+  auto tier=ResolutionTier(std::max(unsigned(ceiling),unsigned(mobileResolution_.tier())));
+  auto e=resolutionExtent(key.width,key.height,tier);
+  return acquire(key,e.width,e.height,limit,completedFence,modes);
+ }
  HybridViewRuntime* acquireAdaptive(const ViewResourceKey& key,uint32_t limit,
                                     uint64_t completedFence,uint32_t modes=7){
   const auto e=traceExtent(key.width,key.height);
@@ -83,7 +104,7 @@ public:
 private:
  void clearViews(){
   if(device_)for(auto& v:views_)v.runtime->releaseAfterCompletion(*device_);
-  views_.clear();device_=nullptr;budget_=0;resolution_=TraceResolutionGovernor{};gate_.afterGpuIdle();
+  views_.clear();device_=nullptr;budget_=0;resolution_=TraceResolutionGovernor{};mobileResolution_=ResolutionGovernor{};lastSample_=0;mobilePolicy_=false;gate_.afterGpuIdle();
  }
 };
 }
