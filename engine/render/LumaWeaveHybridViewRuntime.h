@@ -32,7 +32,7 @@ public:
   auto layout=planCompactAtlas(key.width,key.height,textureLimit,budget);
   if(!layout)return false;
   uint32_t count=0;for(uint32_t i=0;i<3;++i)if(modes&(1u<<i))++count;
-  uint64_t outputBytes=uint64_t(w)*h*(16+8*count);
+  uint64_t outputBytes=uint64_t(w)*h*(8+8*count);
   if(outputBytes>budget-layout->bytes)return false;
   if(!depth_.allocate(dev,key,budget-layout->bytes-outputBytes))return false;
   auto make=[&](uint32_t x,uint32_t y,gfx::PixelFormat f,const char* label){
@@ -40,7 +40,7 @@ public:
    d.filter=gfx::Filter::Nearest;d.label=label;return dev.createTexture(d);
   };
   atlas_=make(layout->width,layout->height,gfx::PixelFormat::RG32F,"Hybrid atlas");
-  hits_=make(w,h,gfx::PixelFormat::RGBA32F,"Hybrid hits");
+  hits_=make(w,h,gfx::PixelFormat::RGBA16F,"Hybrid hits");
   bool ok=atlas_.valid()&&hits_.valid();
   for(uint32_t i=0;i<3&&ok;++i)if(modes&(1u<<i)){
    resolved_[i]=make(w,h,gfx::PixelFormat::RGBA16F,"Hybrid resolved");ok=resolved_[i].valid();
