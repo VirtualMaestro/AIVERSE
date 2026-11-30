@@ -515,6 +515,7 @@ public:
         if(hybridEncoded_ && hybridCoordinator_ && hybridCompositeOutput_.valid() &&
            hybridCompositeOutput_.id!=scene_.colorTarget.id) {
             auto inputs=hybridCompositeInputs_;inputs.scene=scene_.colorTarget;
+            inputs.depth=scene_.depthTarget;inputs.surface=hybridSurface_;
             if(hybridSpecW_==viewWidth_ && hybridSpecH_==viewHeight_ && hybridWeight_.valid() && hybridEnvironment_.valid()) {
                 inputs.specularWeight=hybridWeight_;inputs.environment=hybridEnvironment_;
             }
