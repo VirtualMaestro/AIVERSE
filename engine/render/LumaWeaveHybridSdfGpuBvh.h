@@ -48,7 +48,7 @@ struct Node{vec4 lo,hi;uvec4 links;};
 layout(std430,binding=0) readonly buffer Triangles{Triangle triangles[];};
 layout(std430,binding=1) writeonly buffer Output{float outputValues[];};
 layout(std430,binding=2) readonly buffer Nodes{Node nodes[];};
-layout(std140,binding=16) uniform Params{vec4 originVoxel;uvec4 counts;uvec4 limits;};
+layout(std140,binding=8) uniform Params{vec4 originVoxel;uvec4 counts;uvec4 limits;};
 )S")+sdfGenerateMath+sdfBvhMath+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+sdfBvhBody+"}";
 }
 inline std::string sdfBvhGenerateMetal(){
