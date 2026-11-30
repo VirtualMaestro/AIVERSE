@@ -11,8 +11,9 @@ inline constexpr char compositeBody[]=R"S(
  vec3 delta=vec3(0.0);
  if((u.z&1u)!=0u){
   vec4 r=LOW(2,p);
-  vec3 weight=clamp(LOAD(5,p).rgb,vec3(0.0),vec3(1.0));
-  delta+=r.rgb*weight-LOAD(6,p).rgb*clamp(r.a,0.0,1.0);
+  vec4 weight=LOAD(5,p);vec4 env=LOAD(6,p);
+  if(weight.a>0.5&&env.a>0.5)
+   delta+=r.rgb*clamp(weight.rgb,vec3(0.0),vec3(1.0))-env.rgb*clamp(r.a,0.0,1.0);
  }
  if((u.z&2u)!=0u){
   vec4 mat=LOAD(1,p);
@@ -122,7 +123,7 @@ inline gfx::ComputeHandle createCompositePipeline(gfx::Device& dev,bool extended
  auto m=compositeMetal(),g=compositeGLSL(extended);gfx::ComputeDesc d{};
  d.msl=m.c_str();d.glsl=g.c_str();d.label="Hybrid PBR composite";
  d.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;
- d.sampledTextureSlots=extended?10:8;
+ d.sampledTextureSlots=(extended||dev.info().backend==gfx::Backend::Metal)?10:8;
  return dev.createCompute(d);
 }
 // All eight bindings must be valid, including neutral placeholders for disabled
