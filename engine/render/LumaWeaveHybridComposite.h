@@ -66,8 +66,6 @@ layout(binding=8) uniform sampler2D t4;
 layout(binding=9) uniform sampler2D t5;
 layout(binding=10) uniform sampler2D t6;
 layout(binding=11) uniform sampler2D t7;
-layout(binding=12) uniform sampler2D t8;
-layout(binding=13) uniform sampler2D t9;
 layout(std140,binding=16) uniform Params{uvec4 u;};
 #define GE(a,b) greaterThanEqual(a,b)
 #define LOAD(k,p) texelFetch(t##k,ivec2(p),0)
@@ -76,7 +74,7 @@ layout(std140,binding=16) uniform Params{uvec4 u;};
 #define TEX sampler2D
 #define READ(t,p) texelFetch(t,p,0)
 #define SIZE(t) textureSize(t,0)
-#define LOW(k,p) ((u.w!=0u)?guided(t##k,t8,t9,ivec2(p),ivec2(u.xy),k==4):NEAREST(k,p))
+#define LOW(k,p) NEAREST(k,p)
 )S")+guidedCompositeBody+R"S(
 void main(){uvec2 p=gl_GlobalInvocationID.xy;
 )S"+compositeBody+"}";
@@ -132,10 +130,13 @@ inline bool dispatchComposite(gfx::Device& dev,gfx::ComputeHandle pipeline,
  if(!dev.bindComputeStorageTexture(0,output))return false;
  int base=dev.info().backend==gfx::Backend::Metal?4:0;
  for(int i=0;i<8;++i)dev.setComputeTexture(base+i,inputs[i]);
- bool guided=depth.valid()&&surface.valid();
+ bool metal=dev.info().backend==gfx::Backend::Metal;
+ bool guided=metal&&depth.valid()&&surface.valid();
  if(guided&&(depth.id==output.id||surface.id==output.id))return false;
- dev.setComputeTexture(base+8,guided?depth:inputs[0]);
- dev.setComputeTexture(base+9,guided?surface:inputs[0]);
+ if(metal){
+  dev.setComputeTexture(base+8,guided?depth:inputs[0]);
+  dev.setComputeTexture(base+9,guided?surface:inputs[0]);
+ }
  uint32_t u[4]={w,h,modes,guided?1u:0u};dev.setComputeUniforms(u,sizeof u);
  return dev.dispatchChecked(w,h);
 }
