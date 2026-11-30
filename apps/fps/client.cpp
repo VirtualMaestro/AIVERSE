@@ -1354,11 +1354,10 @@ public:
         view_.width=pw;view_.height=ph;view_.scale=float(w)/pw;
         ActorViewScope scope(view_);
         if(!initialized_) {app_.init(device_);initialized_=true;}
-        // Payload always initialized: GCC -Wmaybe-uninitialized flags copying a disengaged optional.
-        std::optional<unsigned> steps(std::in_place,stepPending_?1u:0u);
-        if(!paused_) steps.reset();
         const auto before=simulation().tick();
-        app_.frame(device_,dt,steps);
+        // No optional local: GCC -Wmaybe-uninitialized flags copying a disengaged std::optional<unsigned>.
+        if(paused_) app_.frame(device_,dt,stepPending_?1u:0u);
+        else app_.frame(device_,dt);
         if(simulation().tick()!=before) stepPending_=false;
     }
     void event(const platform::Event& event) override {
