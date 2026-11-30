@@ -2066,7 +2066,7 @@ private:
     bool surfaceGBufferRequested_=false, surfaceGBufferPass_=false, surfaceGBufferBroken_=false;
     bool specularGBufferPass_=false;               // MRT 2/3: RT composite specular weight + env specular
     gfx::TextureHandle specularGBuffer_[2]{};      // W, E (RGBA16F), only while RT reflections are wanted
-    bool indirectDiffuseGBufferPass_=false;
+    bool indirectDiffuseGBufferPass_=false,indirectDiffuseGBufferBroken_=false;
     gfx::TextureHandle indirectDiffuseGBuffer_{},indirectDiffuseOutput_{};
     gfx::TextureHandle surfaceGBuffer_{};
     int surfaceGBufferW_=0, surfaceGBufferH_=0;

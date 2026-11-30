@@ -327,7 +327,7 @@ void Renderer3D::shutdown() {
     surfaceGBuffer_={}; surfaceGBufferW_=surfaceGBufferH_=0; surfaceGBufferStatus_={};
     for (auto& t : specularGBuffer_) { retireRenderTargets(t); t = {}; }
     retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);
-    indirectDiffuseGBuffer_=indirectDiffuseOutput_={};indirectDiffuseGBufferPass_=false;
+    indirectDiffuseGBuffer_=indirectDiffuseOutput_={};indirectDiffuseGBufferPass_=indirectDiffuseGBufferBroken_=false;
     if (sceneSelectionTriangle_.valid()) dev_->destroyBuffer(sceneSelectionTriangle_);
     sceneSelectionTriangle_={};
     if (sceneSelectionPrimitiveMaskPipe_.valid())
@@ -2721,8 +2721,9 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     const uint64_t indirectBudget=post_?post_->opaqueIndirectDiffuseTargetBudget():0;
     // The portable RHI supports at most four color attachments. Preserve
     // existing RT specular (4 MRT) rather than silently dropping it.
-    bool indirect=!specular && indirectBudget && !drawCallDebug_ && studioDebugMode_<2 &&
-        w>0 && h>0 && uint64_t(w)*uint64_t(h)<=indirectBudget/16;
+    bool indirect=!specular && indirectBudget && !indirectDiffuseGBufferBroken_ && !drawCallDebug_ && studioDebugMode_<2 &&
+        dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D) &&
+        w>0 && h>0 && w<=16384 && h<=16384 && uint64_t(w)*uint64_t(h)<=indirectBudget/16;
     st.requested = st.requested || specular || indirect;
     auto retireIndirect=[&](){
         retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);
@@ -2795,7 +2796,14 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     }
     mrt.depth.texture = depth; mrt.depth.clear = false;
     dev_->endPass();
-    if (!dev_->beginRenderTargets(mrt)) {
+    bool opened=dev_->beginRenderTargets(mrt);
+    if(!opened&&indirect){
+        // Isolate failures of the new third attachment from established MRT.
+        indirectDiffuseGBufferBroken_=true;indirect=false;
+        mrt.colors[2]={};mrt.colorCount=2;
+        opened=dev_->beginRenderTargets(mrt);
+    }
+    if (!opened) {
         // Failure leaves no pass open: resume the scene pass exactly as before (no clears).
         gfx::PassDesc resume; resume.colorTarget = color; resume.depthTarget = depth;
         resume.clearColorEnabled = false; resume.clearDepthEnabled = false;
@@ -2824,7 +2832,7 @@ void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHan
     // The visible opaque fragment wrote the sideband in the same pass.
     // Apply BEFORE the reopened pass draws outlines, mirrors, water,
     // blended geometry and overlays. Never modify them using opaque data.
-    if(indirect && !surfaceGBufferBroken_ && post_)
+    if(indirect && !indirectDiffuseGBufferBroken_ && !surfaceGBufferBroken_ && post_)
         post_->resolveOpaqueIndirectDiffuse(*dev_,color,depth,surfaceGBuffer_,
             indirectDiffuseGBuffer_,indirectDiffuseOutput_,viewProj_,w,h);
     gfx::PassDesc resume; resume.colorTarget = color; resume.depthTarget = depth;
@@ -2833,6 +2841,14 @@ void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHan
     dev_->setViewport({0, 0, w, h});
     uploadFrameUniforms(false);
     bindShadowMap(0);
+    if(indirect&&indirectDiffuseGBufferBroken_){
+        // Recover opaque models whose new MRT pipeline failed. Replay the
+        // opaque phase with the original color pipelines, not blended draws.
+        renderModels(1);
+        surfaceGBufferStatus_.reason="indirect diffuse MRT pipeline unavailable";
+        if(post_)post_->acceptSurfaceGBuffer({},0,0);
+        return;
+    }
     surfaceGBufferStatus_.written = true;
     surfaceGBufferStatus_.width = w; surfaceGBufferStatus_.height = h;
     if (post_) post_->acceptSurfaceGBuffer(surfaceGBuffer_, w, h);

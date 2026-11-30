@@ -366,12 +366,14 @@ public:
     // Explicit certificate and budgets remain mandatory.
     bool configureHybridNativeAoPbr(const hybrid::HybridAoViewRequest& request,
                                     const hybrid::HybridAoPbrSettings& settings) {
-        if(!ready()||nativeAoPending()||!request.valid()||!settings.valid()||
+        if(!ready()||nativeAoPending()||!request.valid()||!settings.valid()||request.clearDepth!=1.f||
            !dev_->info().rayTracing||!dev_->supportsCompute()||!dev_->gpuHealthy())return false;
         nativeAoRequest_=request;nativeAoPbr_=settings;nativeAoStats_={};return true;
     }
     uint64_t opaqueIndirectDiffuseTargetBudget() const override {
-        return nativeAoPbr_.valid()?nativeAoPbr_.targetBudget:0;
+        // Charge the four reconstruction taps before allocating MRT textures.
+        if(!nativeAoPbr_.valid()||!downstream_.linearScene())return 0;
+        return std::min(nativeAoPbr_.targetBudget/16,nativeAoPbr_.workBudget/4)*16;
     }
     void resolveOpaqueIndirectDiffuse(gfx::Device& d,gfx::TextureHandle color,gfx::TextureHandle depth,
         gfx::TextureHandle surface,gfx::TextureHandle lobe,gfx::TextureHandle output,

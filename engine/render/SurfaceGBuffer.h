@@ -296,8 +296,9 @@ inline std::string prismaSsrBody(const std::string& ssr) {
 // Baked/probe GI and specialized BRDFs keep the invalid alpha sentinel.
 inline const char* kGlslIndirectDiffuseWrite = R"(
 #if AIVERSE_HDR && !defined(LIGHTMAP) && !defined(PROBES)
-    if (m_uv1.y < 0.5 && m_uv1.z <= 0.0 && thin == 0.0 && ao >= 0.0 && ao <= 1.0 &&
-        u_fog.w >= 0.0 && all(greaterThanEqual(col, vec3(0.0)))) {
+    if (m_uv1.y >= 0.0 && m_uv1.y < 0.5 && m_uv1.z <= 0.0 && thin == 0.0 && ao >= 0.0 && ao <= 1.0 &&
+        base.a * v_tint.a >= 0.99 && u_fog.w >= 0.0 && all(greaterThanEqual(col, vec3(0.0))) &&
+        all(lessThanEqual(col, vec3(65504.0)))) {
         vec3 lobe = diff * amb * exp(-dist * u_fog.w);
         if (all(greaterThanEqual(lobe, vec3(0.0))) && all(lessThanEqual(lobe, vec3(65504.0))))
             o_indirectDiffuse = vec4(lobe, ao);
@@ -306,8 +307,9 @@ inline const char* kGlslIndirectDiffuseWrite = R"(
 )";
 inline const char* kMslIndirectDiffuseWrite = R"(
 #if AIVERSE_HDR && !defined(LIGHTMAP) && !defined(PROBES)
-    if (m.uv1.y < 0.5f && m.uv1.z <= 0.0f && thin == 0.0f && ao >= 0.0f && ao <= 1.0f &&
-        f.fog.w >= 0.0f && all(col >= float3(0.0f))) {
+    if (m.uv1.y >= 0.0f && m.uv1.y < 0.5f && m.uv1.z <= 0.0f && thin == 0.0f && ao >= 0.0f && ao <= 1.0f &&
+        base.a * in.tint.a >= 0.99f && f.fog.w >= 0.0f && all(col >= float3(0.0f)) &&
+        all(col <= float3(65504.0f))) {
         float3 lobe = diff * amb * exp(-dist * f.fog.w);
         if (all(lobe >= float3(0.0f)) && all(lobe <= float3(65504.0f)))
             aiverseIndirectDiffuse_ = float4(lobe, ao);

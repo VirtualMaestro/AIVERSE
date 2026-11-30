@@ -443,6 +443,7 @@ void Renderer3D::retireModelPrograms() {
     // They are never mistaken for completed shader handles.
     pendingModelPipes_.clear();
     surfaceGBufferBroken_ = false;   // new shader generation: retry the MRT permutation
+    indirectDiffuseGBufferBroken_ = false;
     pendingColorWarms_.clear(); // invalidated pipeline handles must not be polled
     failedColorWarms_.clear(); // failures belong to this retired pipeline generation
     modelPipes_.clear();
@@ -755,10 +756,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         }
         // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
         // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
+        const bool certifyDiffuse=!subsurface&&!graph&&!vtSampling&&!lightmap&&!probes;
         if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || !gbuffer::injectModelMsl(msl) ||
                            (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))) ||
-                            (gbufferMrt == 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,!subsurface) ||
-                                                !gbuffer::injectIndirectDiffuseMsl(msl,!subsurface))))) {
+                            (gbufferMrt == 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,certifyDiffuse) ||
+                                                !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse))))) {
             modelError_ = "surface G-buffer model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
@@ -2216,7 +2218,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     gfx::PipelineHandle ph = modelPipeline(it, phase, instanced, gpuInstances, instancePalette);
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
     // from the next frame on instead of dropping models every frame.
-    if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) surfaceGBufferBroken_ = true;
+    if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) {
+        if(indirectDiffuseGBufferPass_)indirectDiffuseGBufferBroken_=true;
+        else surfaceGBufferBroken_=true;
+    }
     if (!ph.valid()) return false;
     if (!(ph == currentPipe_)) {
         dev_->setPipeline(ph); currentPipe_ = ph;
