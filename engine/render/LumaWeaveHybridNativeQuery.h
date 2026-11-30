@@ -52,4 +52,25 @@ kernel void nativeQuery(const device Ray* rays [[buffer(0)]],device Hit* hits [[
 // Candidate geometry only. Force opaque semantics: never certify alpha-tested
 // or transmissive hits. Miss requires independent TLAS coverage certification.
 // Pipeline creation and resource layout binding follow in native adapter.
+
+inline gfx::ComputeHandle createHybridNativeQuery(gfx::Device& dev){
+ if(!dev.gpuHealthy()||!dev.supportsCompute()||!dev.info().rayTracing||
+ (dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
+ gfx::ComputeDesc d{};d.glsl=hybridNativeGLSL;d.msl=hybridNativeMetal;
+ d.label="Hybrid native triangle query";d.vulkanLayout=gfx::VulkanComputeLayout::TextureResourcesRayQuery;
+ d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+}
+inline bool dispatchHybridNativeQuery(gfx::Device& dev,gfx::ComputeHandle p,gfx::AccelerationStructureHandle tlas,
+ HybridLightingBuffer rays,HybridLightingBuffer hits,uint32_t count,uint32_t mask,uint64_t budget){
+ const bool metal=dev.info().backend==gfx::Backend::Metal;
+ if(!p.valid()||!tlas.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!dev.info().rayTracing||
+ (!metal&&dev.info().backend!=gfx::Backend::Vulkan)||!count||count>budget||!mask||mask>255||
+ !rays.handle.valid()||!hits.handle.valid()||rays.handle.id==hits.handle.id||count>rays.bytes/32||count>hits.bytes/32)return false;
+ if(!dev.beginCompute(p))return false;
+ struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
+ dev.setComputeBuffer(0,rays.handle);dev.setComputeBuffer(1,hits.handle);
+ uint32_t u[4]={count,mask,0,0};dev.setComputeUniforms(u,sizeof u);
+ return dev.bindComputeAccel(metal?1:0,tlas)&&dev.dispatchChecked(count);
+}
+// Host owns TLAS snapshot and lifetime; ray budget is not traversal budget.
 }
