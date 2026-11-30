@@ -11,9 +11,9 @@ using namespace metal;
 #define F float
 
 // Coordinates are base pixels and normalized device depth.
-// Atlas levels are packed vertically, each with ceil-divided extent.
+// Atlas levels use explicit XY rectangles, each with ceil-divided extent.
 // Returns status (0 miss, 1 hit, 2 budget), t, confidence, visits.
-V4 hybridTrace(texture2d<float, access::read> atlas, V3 a,V3 b,U2 extent,U levels,U budget,F thickness,F startT) {
+V4 hybridTrace(texture2d<float, access::read> atlas, constant uint4* rects, V3 a,V3 b,U2 extent,U levels,U budget,F thickness,F startT) {
  V3 d=b-a;
  F t=startT;
  U mip=levels-1u;
@@ -26,9 +26,8 @@ V4 hybridTrace(texture2d<float, access::read> atlas, V3 a,V3 b,U2 extent,U level
   F tx=d.x==0.0?1e20:(edge.x-a.x)/d.x;
   F ty=d.y==0.0?1e20:(edge.y-a.y)/d.y;
   F endT=min(1.0,max(t,min(tx,ty)));
-  U offset=0u;
-  for(U j=0u;j<mip;++j) offset+=(extent.y+(1u<<j)-1u)>>j;
-  V2 range=atlas.read(U2(cell.x,cell.y+offset)).rg;
+  U2 offset=rects[mip].xy;
+  V2 range=atlas.read(cell+offset).rg;
   F z1=a.z+d.z*endT;
   bool overlap=range.x<1.0 && max(p.z,z1)>=range.x && min(p.z,z1)<=range.y+thickness;
   if(overlap && mip>0u){--mip;continue;}
@@ -58,9 +57,9 @@ inline constexpr char screenTraceGLSL[] = R"GLSL(
 #define READ_DEPTH(p) texelFetch(hybridDepthAtlas,ivec2(p),0).rg
 
 // Coordinates are base pixels and normalized device depth.
-// Atlas levels are packed vertically, each with ceil-divided extent.
+// Atlas levels use explicit XY rectangles, each with ceil-divided extent.
 // Returns status (0 miss, 1 hit, 2 budget), t, confidence, visits.
-V4 hybridTrace(V3 a,V3 b,U2 extent,U levels,U budget,F thickness,F startT) {
+V4 hybridTrace(uvec4 rects[15], V3 a,V3 b,U2 extent,U levels,U budget,F thickness,F startT) {
  V3 d=b-a;
  F t=startT;
  U mip=levels-1u;
@@ -73,9 +72,8 @@ V4 hybridTrace(V3 a,V3 b,U2 extent,U levels,U budget,F thickness,F startT) {
   F tx=d.x==0.0?1e20:(edge.x-a.x)/d.x;
   F ty=d.y==0.0?1e20:(edge.y-a.y)/d.y;
   F endT=min(1.0,max(t,min(tx,ty)));
-  U offset=0u;
-  for(U j=0u;j<mip;++j) offset+=(extent.y+(1u<<j)-1u)>>j;
-  V2 range=READ_DEPTH(U2(cell.x,cell.y+offset));
+  U2 offset=rects[mip].xy;
+  V2 range=READ_DEPTH(cell+offset);
   F z1=a.z+d.z*endT;
   bool overlap=range.x<1.0 && max(p.z,z1)>=range.x && min(p.z,z1)<=range.y+thickness;
   if(overlap && mip>0u){--mip;continue;}
