@@ -17,6 +17,10 @@ struct HybridAoSoftwareScene {
  float origin[3]{};
  float boundsPadding{},distanceError{},barycentricGuard{1e-5f},parallelGuard{1e-6f};
  bool snapshotCertified{},opaqueTwoSided{},completeCoverage{},numericsCertified{};
+ uint64_t submissionFence{}; // nonzero for a managed SDF BVH borrow
+ bool matchesView(uint64_t token,uint64_t fence)const{
+  return valid()&&sceneToken==token&&(!submissionFence||submissionFence==fence);
+ }
  bool valid()const{
   if(!snapshotCertified||!opaqueTwoSided||!completeCoverage||!numericsCertified||
    !sceneToken||!revision||!nodes.handle.valid()||!triangles.handle.valid()||nodes.handle.id==triangles.handle.id||
@@ -128,6 +132,7 @@ inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev){
 inline bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,const HybridAoSoftwareScene& s,
  HybridLightingBuffer rays,HybridLightingBuffer output,uint32_t count,float error,float tolerance,uint64_t work){
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!s.valid()||!count||
+  (s.submissionFence&&(s.submissionFence!=dev.gpuSubmissionFence()||s.submissionFence<=dev.gpuCompletedFence()))||
   count>work/(10ull*s.maxVisits)||!(error>=s.distanceError&&error<=1e6f&&tolerance>=0&&tolerance<=1e6f))return false;
  HybridLightingBuffer b[]={s.triangles,s.nodes,rays,output};
  uint64_t required[]={uint64_t(s.triangleCount)*48,uint64_t(s.nodeCount)*48,uint64_t(count)*32,uint64_t(count)*32};
