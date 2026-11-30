@@ -199,6 +199,14 @@ struct LumaHost {
         settings.software=scene;settings.softwareOnly=true;
         return enabled&&pipeline&&pipeline->configureHybridNativeAoPbr(request,settings);
     }
+    // Existing SDF producer owns the upload; its managed AO borrow is
+    // protected against refit/replacement until the current GPU submission.
+    bool configureMobileSharedAoPbr(const hybrid::HybridAoViewRequest& request,
+                                    const hybrid::HybridAoPbrSettings& settings,
+                                    hybrid::SdfBvhUpload& upload,
+                                    const hybrid::HybridAoSoftwareCertificate& certificate) {
+        return enabled&&pipeline&&pipeline->configureHybridSharedAoPbr(request,settings,upload,certificate);
+    }
     bool endMobileHybridFrame(uint64_t submittedFence) {
         return mobileHybridEnabled&&mobileHybrid.endFrame(submittedFence);
     }
