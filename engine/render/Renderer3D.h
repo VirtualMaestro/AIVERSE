@@ -202,6 +202,7 @@ public:
     // publishes the frame's TLAS/tables before resolve(). acceptRayTracing is called every such
     // frame, with available=false and a reason when nothing can be traced.
     virtual bool wantsRayTracedReflections() const { return false; }
+    virtual bool wantsSpecularGBuffer() const { return wantsRayTracedReflections(); }
     virtual void acceptRayTracing(const RtFrameResources&) {}
     // Specular G-buffer of the same opaque pass: W (split-sum weight) and E (environment specular
     // radiance the model added). Invalid handles = not written this frame.
