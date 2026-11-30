@@ -87,7 +87,7 @@ inline constexpr char fusedMain[]=R"S(
 inline std::string fusedGLSLSource(){
  return std::string(R"S(#version 450
 layout(local_size_x=8,local_size_y=8) in;
-layout(binding=0,rgba32f) writeonly uniform image2D dst;
+layout(binding=0,rgba16f) writeonly uniform image2D dst;
 layout(binding=4) uniform sampler2D hybridDepthAtlas;
 layout(binding=5) uniform sampler2D depthTex;
 layout(binding=6) uniform sampler2D surfaceTex;
