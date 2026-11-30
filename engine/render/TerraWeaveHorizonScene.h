@@ -201,7 +201,7 @@ public:
                     }
                     if(settings_.maxCachedRegions){
                         std::lock_guard lock(cacheMutex_);
-#if defined(__GNUC__) // libstdc++ 14 deprecates the shared_ptr atomic free functions (C++20); libc++ has no std::atomic<std::shared_ptr>
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
@@ -252,7 +252,7 @@ public:
             generation->previous=activeBake_;
             generation->edited.assign(edited.begin(),edited.end());
         }
-#if defined(__GNUC__) // libstdc++ 14 deprecates the shared_ptr atomic free functions (C++20); libc++ has no std::atomic<std::shared_ptr>
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif

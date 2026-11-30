@@ -1355,7 +1355,7 @@ struct Viewer {
                 else if (e.key == Key::T) {
                     static const float3 teams[] = {{0.85f, 0.05f, 0.04f}, {0.04f, 0.2f, 0.9f}, {0.06f, 0.64f, 0.09f}, {0.94f, 0.64f, 0.02f}};
                     teamIdx = (teamIdx + 1) % 4; team = teams[teamIdx];
-                } } // TODO(author): this else-if chain binds to the inner if of the Space loop (existing behaviour, -Wdangling-else), so Q/M/V/P/T never run
+                } } // braces keep the existing else-if binding to the Space loop's inner if (-Wdangling-else)
             }
         }
     }

@@ -738,7 +738,7 @@ public:
             async_.reset();
             asyncCatalog_.clear();
         }
-#if defined(__GNUC__) // libstdc++ 14 deprecates the shared_ptr atomic free functions (C++20); libc++ has no std::atomic<std::shared_ptr>
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
@@ -869,7 +869,7 @@ private:
         residentStarted_ = true;
         observer_ = camera;
         if (!async_) {
-#if defined(__GNUC__) // libstdc++ 14 deprecates the shared_ptr atomic free functions (C++20); libc++ has no std::atomic<std::shared_ptr>
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
@@ -885,7 +885,7 @@ private:
                 limits, asyncReservation_ * (settings_.maxPendingJobs + 1u),
                 settings_.maxPendingJobs,
                 [this](world::Cell cell) -> world::AsyncChunkStream::Payload {
-#if defined(__GNUC__) // libstdc++ 14 deprecates the shared_ptr atomic free functions (C++20); libc++ has no std::atomic<std::shared_ptr>
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif

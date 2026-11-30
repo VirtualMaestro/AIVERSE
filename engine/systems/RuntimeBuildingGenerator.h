@@ -183,7 +183,7 @@ public:
         if(request.targetTriangles>2000000u)
             return fail(RuntimeBuildingError::InvalidInput,"Building targetTriangles must be at most 2000000");
         try {
-            const BuildingGenerationOptions opts{request.detailMode,request.targetTriangles,request.footingDepth,WindowLightingMode::Day,""};
+            const BuildingGenerationOptions opts{request.detailMode,request.targetTriangles,request.footingDepth};
             result.building=dressStructure(it->second,request.function,request.seed,
                                            request.origin,request.yaw,request.size,opts);
             if(result.building.mesh.vertices.empty())
