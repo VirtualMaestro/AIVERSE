@@ -29,6 +29,15 @@ class SdfCsgIndex {
   return id;
  }
 public:
+ // Normalized surface-area proxy; lower is better for comparable topology.
+ double qualityCost()const{
+  if(nodes_.empty())return 0;
+  auto area=[](const Node& n){auto d=n.hi-n.lo;return 2*(d.x*d.y+d.y*d.z+d.z*d.x);};
+  double root=area(nodes_[0]),sum=0;
+  if(!std::isfinite(root)||root<=0)return 0;
+  for(const auto& n:nodes_)sum+=area(n)/root*(n.end-n.begin<=8?double(n.end-n.begin):1.0);
+  return sum;
+ }
  bool build(const SdfVolumeSnapshot& s,size_t budget){
   if(!s.complete||s.ordered.size()>budget||s.ordered.size()>SIZE_MAX/2)return false;
   SdfCsgIndex next;next.source_=s;
