@@ -54,8 +54,8 @@ vec4 guided(TEX low,TEX depth,TEX surface,ivec2 p,ivec2 full,bool contact){
  return total>0.00001?sum/total:neutral;
 }
 )S";
-inline std::string compositeGLSL(){
- return std::string(R"S(#version 450
+inline std::string compositeGLSL(bool extended=false){
+ auto source=std::string(R"S(#version 450
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0,rgba16f) writeonly uniform image2D dst;
 layout(binding=4) uniform sampler2D t0;
@@ -78,6 +78,13 @@ layout(std140,binding=16) uniform Params{uvec4 u;};
 )S")+guidedCompositeBody+R"S(
 void main(){uvec2 p=gl_GlobalInvocationID.xy;
 )S"+compositeBody+"}";
+ if(extended){
+  auto pos=source.find("layout(std140,binding=16)");
+  source.insert(pos,"layout(binding=18) uniform sampler2D t8;\nlayout(binding=19) uniform sampler2D t9;\n");
+  const std::string old="#define LOW(k,p) NEAREST(k,p)";
+  source.replace(source.find(old),old.size(),"#define LOW(k,p) ((u.w!=0u)?guided(t##k,t8,t9,ivec2(p),ivec2(u.xy),k==4):NEAREST(k,p))");
+ }
+ return source;
 }
 inline std::string compositeMetal(){
  return std::string(R"S(#include <metal_stdlib>
@@ -109,19 +116,20 @@ kernel void compositeMain(texture2d<float,access::write> dst [[texture(0)]],
  constant uint4& u [[buffer(8)]],uint2 p [[thread_position_in_grid]]){
 )S")+compositeBody+"}";
 }
-inline gfx::ComputeHandle createCompositePipeline(gfx::Device& dev){
+inline gfx::ComputeHandle createCompositePipeline(gfx::Device& dev,bool extended=false){
  if(!dev.supportsCompute()||!dev.gpuHealthy())return {};
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)return {};
- auto m=compositeMetal(),g=compositeGLSL();gfx::ComputeDesc d{};
+ auto m=compositeMetal(),g=compositeGLSL(extended);gfx::ComputeDesc d{};
  d.msl=m.c_str();d.glsl=g.c_str();d.label="Hybrid PBR composite";
  d.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;
+ d.sampledTextureSlots=extended?10:8;
  return dev.createCompute(d);
 }
 // All eight bindings must be valid, including neutral placeholders for disabled
 // modes. Host guarantees matching full-resolution lobe extents and disjointness.
 inline bool dispatchComposite(gfx::Device& dev,gfx::ComputeHandle pipeline,
  const gfx::TextureHandle (&inputs)[8],gfx::TextureHandle output,
- uint32_t w,uint32_t h,uint32_t modes,gfx::TextureHandle depth={},gfx::TextureHandle surface={}){
+ uint32_t w,uint32_t h,uint32_t modes,gfx::TextureHandle depth={},gfx::TextureHandle surface={},bool extended=false){
  if(!pipeline.valid()||!output.valid()||!w||!h||modes>7||
  !dev.supportsCompute()||!dev.gpuHealthy())return false;
  for(auto t:inputs)if(!t.valid()||t.id==output.id)return false;
@@ -131,9 +139,9 @@ inline bool dispatchComposite(gfx::Device& dev,gfx::ComputeHandle pipeline,
  int base=dev.info().backend==gfx::Backend::Metal?4:0;
  for(int i=0;i<8;++i)dev.setComputeTexture(base+i,inputs[i]);
  bool metal=dev.info().backend==gfx::Backend::Metal;
- bool guided=metal&&depth.valid()&&surface.valid();
+ bool guided=(metal||extended)&&depth.valid()&&surface.valid();
  if(guided&&(depth.id==output.id||surface.id==output.id))return false;
- if(metal){
+ if(metal||extended){
   dev.setComputeTexture(base+8,guided?depth:inputs[0]);
   dev.setComputeTexture(base+9,guided?surface:inputs[0]);
  }
