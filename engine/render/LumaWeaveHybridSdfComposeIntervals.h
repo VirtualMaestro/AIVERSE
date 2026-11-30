@@ -36,7 +36,7 @@ kernel void composeSdf(const device float2* terrain [[buffer(0)]],const device f
 inline gfx::ComputeHandle createSdfComposePipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=sdfComposeMetal(),g=sdfComposeGLSL();gfx::ComputeDesc d{};
- d.msl=m.c_str();d.glsl=g.c_str();d.label="SDF terrain mesh composition";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=3;d.localSizeX=64;d.localSizeY=1;
+ d.msl=m.c_str();d.glsl=g.c_str();d.label="SDF terrain mesh composition";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
  return dev.createCompute(d);
 }
 inline bool dispatchSdfCompose(gfx::Device& dev,gfx::ComputeHandle p,
