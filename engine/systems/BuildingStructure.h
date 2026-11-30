@@ -2192,7 +2192,7 @@ inline StyledStructure dressStructureGeometry(const BuildingStyle& st,const std:
 
 // Backwards-compatible overload accepting a bare BuildingDetailMode.
 inline StyledStructure dressStructureGeometry(const BuildingStyle& st,const std::string& kindId,uint64_t seed,Vec3 origin,uint32_t yaw,StructureSize body,BuildingDetailMode detail){
-    return dressStructureGeometry(st,kindId,seed,origin,yaw,body,BuildingGenerationOptions{detail,0,0.f});
+    return dressStructureGeometry(st,kindId,seed,origin,yaw,body,BuildingGenerationOptions{detail,0,0.f,WindowLightingMode::Day,""});
 }
 
 // The requested Width/Height/Depth are bounds on the complete finished mesh.
@@ -2327,7 +2327,7 @@ inline StyledStructure dressStructure(const BuildingStyle& st,const std::string&
 inline StyledStructure dressStructure(const BuildingStyle& st,const std::string& kindId,
                                      uint64_t seed,Vec3 origin,uint32_t yaw,
                                      StructureSize size,BuildingDetailMode detail){
-    return dressStructure(st,kindId,seed,origin,yaw,size,BuildingGenerationOptions{detail,0,0.f});
+    return dressStructure(st,kindId,seed,origin,yaw,size,BuildingGenerationOptions{detail,0,0.f,WindowLightingMode::Day,""});
 }
 
 // Semantic LOD1..LOD3 chain for dressStructure() presets: packed into base.visualLods

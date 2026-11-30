@@ -437,8 +437,8 @@ int main(int argc,char** argv){
             CHECK(medStrata.mesh.triangles()>medStd.mesh.triangles()*4&&medStrata.mesh.triangles()>80000);
             CHECK(medStrata.boxes==medStd.boxes);
             // Adaptive STRATA targetTriangles scaling (low budget < default < high budget > 200k).
-            const auto medLow=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingGenerationOptions{BuildingDetailMode::Strata,35000u,0.f});
-            const auto medHigh=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingGenerationOptions{BuildingDetailMode::Strata,360000u,0.f});
+            const auto medLow=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingGenerationOptions{BuildingDetailMode::Strata,35000u,0.f,WindowLightingMode::Day,""});
+            const auto medHigh=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingGenerationOptions{BuildingDetailMode::Strata,360000u,0.f,WindowLightingMode::Day,""});
             CHECK(medLow.mesh.triangles()>medStd.mesh.triangles()&&medLow.mesh.triangles()<medStrata.mesh.triangles());
             CHECK(medHigh.mesh.triangles()>medStrata.mesh.triangles()*2&&medHigh.mesh.triangles()>200000);
             // Unified semantic LOD chain embedded into StyledStructure::visualLods.
@@ -451,7 +451,7 @@ int main(int argc,char** argv){
                 prevT=lv.mesh.triangles();
             }
             // Sub-grade foundation footingDepth extends below y=0 while preserving exact above-ground height!
-            const auto medSlope=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingGenerationOptions{BuildingDetailMode::Standard,0u,1.8f});
+            const auto medSlope=dressStructure(med,"residence",42,{},0,StructureSize{18.f,12.f,14.f},BuildingGenerationOptions{BuildingDetailMode::Standard,0u,1.8f,WindowLightingMode::Day,""});
             CHECK(!medSlope.mesh.vertices.empty());
             CHECK(std::abs(medSlope.mesh.boundsMin[1]-(-1.8f))<0.02f);
             CHECK(std::abs(medSlope.mesh.boundsMax[1]-12.0f)<0.02f);
