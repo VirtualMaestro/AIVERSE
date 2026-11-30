@@ -12,6 +12,7 @@
 // Vertex / index buffers addressed by the instance records are made resident with
 // Device::useComputeBuffers before the dispatch.
 #pragma once
+#include "RtTraversalShaders.h"
 
 #include "GiDynamicShaders.h"
 #include "LightShaders.h"
@@ -149,37 +150,9 @@ static bool rtrFrontFace(const device RtInstanceRef& r, uint prim, float3 d) {
     float3 ng = float3(dot(r.normalRow[0].xyz, c), dot(r.normalRow[1].xyz, c), dot(r.normalRow[2].xyz, c));
     return dot(ng, d) <= 0.0f;
 }
-struct RtrHit { bool hit; float t; uint custom; uint prim; float2 bc; bool front; };
-static RtrHit rtrTrace(RTR_TRACE, float3 o, float3 d, float tMax, uint mask, bool anyHit) {
-    ray r(o, d, 0.0f, tMax);
-    intersection_params params;
-    params.assume_geometry_type(geometry_type::triangle);
-    params.accept_any_intersection(anyHit);
-    intersection_query<triangle_data, instancing> q;
-    q.reset(r, tlas, mask, params);
-    while (q.next()) {
-        if (q.get_candidate_intersection_type() == intersection_type::triangle) {
-            uint row = q.get_candidate_user_instance_id();
-            bool accept = rtrRecordOk(rtrBounds, instances, row, q.get_candidate_primitive_id());
-            if (accept) {
-                RtInstance inst = instances[row];
-                RtMaterial m = materials[inst.materialIndex];
-                float2 bc = q.get_candidate_triangle_barycentric_coord();
-                accept = rtAlphaTest(table, smp, m, inst, rtrUv(rtrRef(instances, row), q.get_candidate_primitive_id(), bc), 0.0f);
-            }
-            if (accept) q.commit_triangle_intersection();
-        }
-    }
-    RtrHit h;
-    h.hit = q.get_committed_intersection_type() == intersection_type::triangle;
-    h.t = h.hit ? q.get_committed_distance() : 0.0f;
-    h.custom = h.hit ? q.get_committed_user_instance_id() : 0u;
-    h.prim = h.hit ? q.get_committed_primitive_id() : 0u;
-    h.bc = h.hit ? q.get_committed_triangle_barycentric_coord() : float2(0.0f);
-    if (h.hit && !rtrRecordOk(rtrBounds, instances, h.custom, h.prim)) h.hit = false;   // opaque instance without a record
-    h.front = h.hit && !anyHit ? rtrFrontFace(rtrRef(instances, h.custom), h.prim, d) : true;   // shadow rays need no facing
-    return h;
-}
+)" ;
+    s += kRtTraversalMsl;
+    s += R"(
 // Glass (same contract as the GLSL rtrTraceGlass): transparent instances are non-opaque in the TLAS; opaque
 // candidates commit, glass candidates are kept as up to 4 layers sorted by distance, never committed.
 constant uint RT_MASK_TRANSPARENT = 2u;
