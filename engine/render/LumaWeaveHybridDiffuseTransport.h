@@ -54,7 +54,7 @@ struct alignas(16) HybridDiffuseParams{uint32_t counts[4];float settings[4];};
 inline gfx::ComputeHandle createHybridDiffuseTransport(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=hybridDiffuseTransportMetal(),g=hybridDiffuseTransportGLSL();gfx::ComputeDesc d{};
- d.msl=m.c_str();d.glsl=g.c_str();d.label="GI diffuse transport";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=2;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ d.msl=m.c_str();d.glsl=g.c_str();d.label="GI diffuse transport";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
 }
 inline bool dispatchHybridDiffuseTransport(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer in,HybridLightingBuffer out,const HybridDiffuseParams& u,uint64_t budget){
  uint64_t n=u.counts[0];float gain=u.settings[0],cap=u.settings[1];
