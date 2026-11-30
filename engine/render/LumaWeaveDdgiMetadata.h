@@ -7,6 +7,7 @@ class DdgiMetadata {
  gfx::Device* device_{};
  gfx::BufferHandle buffer_{};
  std::vector<DdgiProbe> shadow_;
+ gfx::BufferHandle remap_{};
  uint64_t grid_{},volume_{},geometry_{},offset_{},fence_{};
  bool valid_{},unknown_{};
  void mark(){auto f=device_->gpuSubmissionFence();unknown_|=!f;fence_=std::max(fence_,f);}
@@ -47,8 +48,37 @@ public:
      geometry_!=v.revision()||offset_!=v.offsetRevision())return {};
   mark();return buffer_;
  }
+ // Scroll transaction: validate mapping, upload remapped metadata, then publish paired history.
+ bool scroll(DdgiVolume& v,const DdgiVolumeDesc& next,DdgiHistoryResources& history,
+ gfx::ComputeHandle pipeline,uint64_t lighting,uint64_t maxBytes,uint64_t maxTexels){
+  if(!device_||!valid_||v.desc().grid!=grid_||v.desc().volume!=volume_||
+     v.revision()!=geometry_||v.offsetRevision()!=offset_||v.size()!=shadow_.size()||
+     unknown_||(fence_&&device_->gpuCompletedFence()<fence_))return false;
+  DdgiScrollPlan plan;
+  if(!planDdgiScroll(v.desc(),next,maxBytes,plan))return false;
+  if(plan.delta[0]==0&&plan.delta[1]==0&&plan.delta[2]==0)return true;
+  uint64_t bytes=uint64_t(v.size())*(sizeof(DdgiProbe)+sizeof(uint32_t));
+  if(bytes>maxBytes)return false;
+  DdgiVolume staged=v;if(!staged.remap(next,plan.previous))return false;
+  if(!remap_.valid()){
+   gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;desc.usage=gfx::Usage::Dynamic;
+   desc.size=v.size()*sizeof(uint32_t);desc.label="DDGI scroll remap";
+   remap_=device_->createBuffer(desc);if(!remap_.valid())return false;
+  }
+  mark();
+  if(!device_->updateStorageBufferChecked(remap_,plan.previous.data(),plan.previous.size()*sizeof(uint32_t)))return false;
+  if(!device_->updateStorageBufferChecked(buffer_,staged.metadata(),staged.size()*sizeof(DdgiProbe))){
+   valid_=false;history.invalidate();return false;
+  }
+  if(!history.scroll(pipeline,remap_,uint32_t(v.size()),geometry_,lighting,maxTexels)){
+   valid_=false;history.invalidate();return false;
+  }
+  v=std::move(staged);std::copy(v.metadata(),v.metadata()+v.size(),shadow_.begin());
+  offset_=v.offsetRevision();return true;
+ }
  void shutdownAfterGpuIdle(){
   if(!device_)return;
+  if(remap_.valid())device_->destroyBuffer(remap_);remap_={};
   device_->destroyBuffer(buffer_);buffer_={};device_=nullptr;shadow_.clear();
   valid_=false;unknown_=false;fence_=0;
  }
