@@ -42,6 +42,38 @@ public:
   if(!next.entries_.empty())next.buildNode(0,next.entries_.size());
   next.ready_=true;*this=std::move(next);return true;
  }
+ // Refit only when ordered identities and bounded/unbounded membership match.
+ bool refit(const SdfVolumeSnapshot& s,size_t budget){
+  if(!ready_||!s.complete||s.world!=source_.world||s.region!=source_.region||
+   s.tick<=source_.tick||s.ordered.size()!=source_.ordered.size()||s.ordered.size()>budget)return false;
+  auto next=*this;
+  for(size_t i=0;i<s.ordered.size();++i){
+   const auto& a=source_.ordered[i];const auto& b=s.ordered[i];
+   if(a.entity!=b.entity||a.generation!=b.generation||b.revision<a.revision||
+    !evaluateSdfVolume(b,b.a))return false;
+   if(b.operation!=SdfCsgOp::Union&&b.operation!=SdfCsgOp::Subtraction&&b.operation!=SdfCsgOp::Intersection)return false;
+  }
+  for(auto& e:next.entries_){
+   auto b=sdfExcavationBounds(s.world,s.region,s.ordered[e.index]);
+   if(!b)return false;e.lo=b->lo;e.hi=b->hi;
+  }
+  for(auto i:next.always_)if(sdfExcavationBounds(s.world,s.region,s.ordered[i]))return false;
+  auto merge=[](Node& n,SdfVec3 lo,SdfVec3 hi){
+   n.lo={std::min(n.lo.x,lo.x),std::min(n.lo.y,lo.y),std::min(n.lo.z,lo.z)};
+   n.hi={std::max(n.hi.x,hi.x),std::max(n.hi.y,hi.y),std::max(n.hi.z,hi.z)};
+  };
+  for(size_t i=next.nodes_.size();i>0;--i){
+   auto& n=next.nodes_[i-1];
+   if(n.end-n.begin<=8){
+    n.lo=next.entries_[n.begin].lo;n.hi=next.entries_[n.begin].hi;
+    for(size_t j=n.begin+1;j<n.end;++j)merge(n,next.entries_[j].lo,next.entries_[j].hi);
+   }else{
+    const auto& l=next.nodes_[n.left];const auto& r=next.nodes_[n.right];
+    n.lo=l.lo;n.hi=l.hi;merge(n,r.lo,r.hi);
+   }
+  }
+  next.source_=s;*this=std::move(next);return true;
+ }
  std::optional<SdfVolumeSnapshot> query(SdfVec3 lo,SdfVec3 hi,double radius,double margin,size_t visits,size_t output)const{
   if(!ready_||!lo.finite()||!hi.finite()||lo.x>hi.x||lo.y>hi.y||lo.z>hi.z||
    !std::isfinite(radius)||radius<=0||!std::isfinite(margin)||margin<0||!std::isfinite(radius+margin)||always_.size()>output)return std::nullopt;
