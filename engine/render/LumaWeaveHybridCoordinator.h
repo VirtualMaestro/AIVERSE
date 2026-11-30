@@ -28,6 +28,7 @@ public:
   uint64_t total=0;for(const auto& v:views_)total+=v.runtime->bytes();return total;
  }
  const HybridPipelines& pipelines() const{return owner_.pipelines();}
+ gfx::ComputeHandle compositePipeline() const{return owner_.composite();}
  // Resize is admitted only after the previous GPU uses are complete.
  // Host must not call during unsubmitted work involving the old view.
  HybridViewRuntime* acquire(const ViewResourceKey& key,uint32_t w,uint32_t h,
