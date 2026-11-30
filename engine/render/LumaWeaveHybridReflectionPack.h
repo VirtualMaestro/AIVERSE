@@ -37,7 +37,7 @@ kernel void reflectionPack(const device Receiver* receivers [[buffer(0)]],const 
 }
 inline gfx::ComputeHandle createHybridReflectionPack(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=hybridReflectionPackMetal(),g=hybridReflectionPackGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Reflection input packing";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=5;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ auto m=hybridReflectionPackMetal(),g=hybridReflectionPackGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Reflection input packing";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
 }
 inline bool dispatchHybridReflectionPack(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer receivers,HybridLightingBuffer resolved,HybridLightingBuffer materials,HybridLightingBuffer samples,HybridLightingBuffer output,uint32_t count,uint64_t budget){
  HybridLightingBuffer b[]={receivers,resolved,materials,samples,output};
