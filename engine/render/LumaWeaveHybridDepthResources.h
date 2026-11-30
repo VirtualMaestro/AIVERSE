@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAtlas.h"
+#include "LumaWeaveTextureRetirement.h"
 #include "../gfx/Gfx.h"
 #include <array>
 namespace aiverse::render::hybrid {
@@ -51,6 +52,12 @@ public:
             w=(w+1)/2;h=(h+1)/2;
         }
         key_=key;bytes_=total;return true;
+    }
+    // Call after the final consumer has been submitted. Zero fence quarantines.
+    bool retire(LumaWeaveTextureRetirement& queue,uint64_t lastUseFence) {
+        if(!queue.prepare(count_)) return false;
+        for(uint32_t i=0;i<count_;++i) queue.retire(textures_[i],lastUseFence);
+        count_=0;bytes_=0;key_={};return true;
     }
     // Host must establish completion of all uses on this same device.
     void releaseAfterCompletion(gfx::Device& dev) {
