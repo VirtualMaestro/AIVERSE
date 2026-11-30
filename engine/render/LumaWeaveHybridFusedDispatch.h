@@ -18,6 +18,7 @@ inline gfx::ComputeHandle createFusedPipeline(gfx::Device& dev,bool exportRays=f
  gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();
  d.label="LumaWeave fused hybrid trace";
  d.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;
+ d.localSizeX=8;d.localSizeY=8;
  return dev.createCompute(d);
 }
 inline gfx::TextureHandle allocateFusedHits(gfx::Device& dev,uint32_t w,uint32_t h,uint64_t budget){
