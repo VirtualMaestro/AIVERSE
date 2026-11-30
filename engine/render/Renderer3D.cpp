@@ -326,7 +326,7 @@ void Renderer3D::shutdown() {
     retireRenderTargets(surfaceGBuffer_);
     surfaceGBuffer_={}; surfaceGBufferW_=surfaceGBufferH_=0; surfaceGBufferStatus_={};
     for (auto& t : specularGBuffer_) { retireRenderTargets(t); t = {}; }
-    retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);
+    retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);retireRenderTargets(aoReplaySurface_);aoReplaySurface_={};resetAoReplay();
     indirectDiffuseGBuffer_=indirectDiffuseOutput_={};indirectDiffuseGBufferPass_=indirectDiffuseGBufferBroken_=false;
     retireRenderTargets(aoMotionIdentity_);aoMotionIdentity_={};aoMotionRasterPass_=aoMotionRasterBroken_=false;
     aoMotionViews_.clear();aoMotionRows_.clear();aoMotionPreviousPoses_.clear();aoMotionNextSurfaceId_=1;
@@ -975,7 +975,7 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addTexture(surfaceGBuffer_,nullptr);   // only while a surface G-buffer is requested
     for (const auto& t : specularGBuffer_) addTexture(t,nullptr);   // RT reflections only
     addTexture(indirectDiffuseGBuffer_,nullptr);
-    addTexture(indirectDiffuseOutput_,nullptr);
+    addTexture(indirectDiffuseOutput_,nullptr);addTexture(aoReplaySurface_,nullptr);
     addTexture(aoMotionIdentity_,nullptr);
     addTexture(dummyDepth_,nullptr);
     addTexture(dummyHeight_,nullptr);
@@ -2501,11 +2501,12 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
     const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     renderModels(1);
+    const uint32_t opaqueEnd=profile_.triangles[1];
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
     modelSubmissionMainEncoded_=true;
-    profile_.cameraModelTriangles += uint32_t(profile_.triangles[1] - opaqueStart);
+    profile_.cameraModelTriangles += uint32_t(opaqueEnd - opaqueStart);
     if (!sceneSelectionOutline_) renderModels(3); // legacy game outline; editor uses a depth-tested mask
     if (capture) {
         endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
@@ -2825,24 +2826,92 @@ bool Renderer3D::prepareAoMotionRows(const hybrid::HybridAoMotionRasterRequest& 
     return !aoMotionRows_.empty();
 }
 
+void Renderer3D::resetAoReplay(){
+    aoReplayCapture_=aoReplayComplete_=aoReplayExecuting_=aoReplayMotion_=aoReplayDeformed_=false;
+    aoReplayBatches_.clear();aoReplayIndices_.clear();aoReplayTriangles_=0;aoReplayLimits_={};
+}
+bool Renderer3D::prepareAoReplay(const hybrid::HybridAoReflectionReplayRequest& limits){
+    if(!limits.valid())return false;
+    try{aoReplayBatches_.reserve(limits.maxDraws);aoReplayIndices_.reserve(limits.maxInstances);}
+    catch(...){return false;}
+    aoReplayLimits_=limits;aoReplayComplete_=true;return true;
+}
+void Renderer3D::recordAoReplay(const uint32_t* items,uint32_t count){
+    if(!aoReplayCapture_||!aoReplayComplete_)return;
+    if(!count||!items||items[0]>=modelItems_.size()){aoReplayComplete_=false;return;}
+    const auto& it=modelItems_[items[0]];
+    const uint64_t triangles=uint64_t(it.indexCount/3)*count;
+    if(aoReplayBatches_.size()>=aoReplayLimits_.maxDraws||
+       count>aoReplayLimits_.maxInstances-aoReplayIndices_.size()||
+       triangles>aoReplayLimits_.triangleBudget-aoReplayTriangles_){aoReplayComplete_=false;return;}
+    for(uint32_t i=0;i<count;++i)if(items[i]>=modelItems_.size()){aoReplayComplete_=false;return;}
+    aoReplayBatches_.push_back({uint32_t(aoReplayIndices_.size()),count,it.firstIndex,it.indexCount});
+    aoReplayIndices_.insert(aoReplayIndices_.end(),items,items+count);
+    aoReplayTriangles_+=triangles;
+}
+bool Renderer3D::executeAoReplay(gfx::TextureHandle depth,int w,int h){
+    auto& st=surfaceGBufferStatus_;
+    if(!aoReplayComplete_||aoReplayBatches_.empty()||!aoReplaySurface_.valid()||!dev_->gpuHealthy()){
+        st.aoReplayReason="opaque replay incomplete or over budget";return false;
+    }
+    gfx::RenderTargetPassDesc mrt{};
+    mrt.colorCount=aoReplayMotion_?4:3;
+    mrt.colors[0].texture=indirectDiffuseOutput_;
+    mrt.colors[1].texture=aoReplaySurface_;
+    mrt.colors[2].texture=indirectDiffuseGBuffer_;mrt.colors[2].clearColor[3]=-1.f;
+    if(aoReplayMotion_)mrt.colors[3].texture=aoMotionIdentity_;
+    mrt.depth.texture=depth;mrt.depth.clear=false;
+    bool opened=dev_->beginRenderTargets(mrt);
+    if(!opened&&aoReplayMotion_){
+        aoMotionRasterBroken_=true;aoReplayMotion_=aoReplayDeformed_=false;
+        mrt.colors[3]={};mrt.colorCount=3;opened=dev_->beginRenderTargets(mrt);
+    }
+    if(!opened){st.aoReplayReason="AO replay MRT unavailable";return false;}
+    aoReplayExecuting_=surfaceGBufferPass_=indirectDiffuseGBufferPass_=true;
+    aoMotionRasterPass_=aoReplayMotion_;aoMotionDeformedRasterPass_=aoReplayDeformed_;
+    dev_->setViewport({0,0,w,h});uploadFrameUniforms(false);bindShadowMap(0);
+    currentPipe_={};lastItem_=nullptr;
+    bool ok=true;
+    for(const auto& batch:aoReplayBatches_){
+        const auto* indices=aoReplayIndices_.data()+batch.offset;
+        auto& item=modelItems_[indices[0]];
+        const uint32_t oldFirst=item.firstIndex,oldCount=item.indexCount;
+        item.firstIndex=batch.firstIndex;item.indexCount=batch.indexCount;
+        const bool drew=drawModelBatch(indices,batch.count,1);
+        item.firstIndex=oldFirst;item.indexCount=oldCount;
+        if(!drew){ok=false;break;}
+        ++st.aoReplayDraws;st.aoReplayTriangles+=uint64_t(batch.indexCount/3)*batch.count;
+    }
+    dev_->endPass();
+    aoReplayExecuting_=surfaceGBufferPass_=indirectDiffuseGBufferPass_=aoMotionRasterPass_=aoMotionDeformedRasterPass_=false;
+    currentPipe_={};lastItem_=nullptr;
+    st.aoReplayEncoded=ok&&dev_->gpuHealthy()&&!indirectDiffuseGBufferBroken_&&!(aoReplayMotion_&&aoMotionRasterBroken_);
+    if(!st.aoReplayEncoded)st.aoReplayReason="AO replay shader/draw failed";
+    return st.aoReplayEncoded;
+}
+
 bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h) {
     SurfaceGBufferStatus& st = surfaceGBufferStatus_;
-    st = {};
+    st = {};resetAoReplay();
     st.requested = surfaceGBufferRequested_ || (post_ && post_->wantsSurfaceGBuffer());
     // RT reflections also need the specular G-buffer (W, E) of the same pass (SurfaceGBuffer.h).
     const bool specular = post_ && post_->wantsSpecularGBuffer();
     const uint64_t indirectBudget=post_?post_->opaqueIndirectDiffuseTargetBudget():0;
-    // The portable RHI supports at most four color attachments. Preserve
-    // existing RT specular (4 MRT) rather than silently dropping it.
-    bool indirect=!specular && indirectBudget && !indirectDiffuseGBufferBroken_ && !drawCallDebug_ && studioDebugMode_<2 &&
+    // Preserve primary W/E and surface; only replay AO on a separate MRT
+    // when the bounded depth-equal path is admitted.
+    const auto replay=specular&&post_?post_->opaqueAoReflectionReplayRequest():hybrid::HybridAoReflectionReplayRequest{};
+    st.aoReplayRequested=specular&&indirectBudget!=0;
+    bool indirect=(!specular||(dev_->supportsExactDepthReplay()&&replay.admits(w,h))) && indirectBudget && !indirectDiffuseGBufferBroken_ && !drawCallDebug_ && studioDebugMode_<2 &&
         dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D) &&
         w>0 && h>0 && w<=16384 && h<=16384 && uint64_t(w)*uint64_t(h)<=indirectBudget/16;
     st.requested = st.requested || specular || indirect;
     auto retireIndirect=[&](){
-        retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);
-        indirectDiffuseGBuffer_=indirectDiffuseOutput_={};
+        retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);retireRenderTargets(aoReplaySurface_);
+        indirectDiffuseGBuffer_=indirectDiffuseOutput_=aoReplaySurface_={};
     };
     if(!indirect){retireIndirect();retireRenderTargets(aoMotionIdentity_);aoMotionIdentity_={};}
+    if(!specular&&aoReplaySurface_.valid()){retireRenderTargets(aoReplaySurface_);aoReplaySurface_={};}
+    if(st.aoReplayRequested&&!indirect)st.aoReplayReason="combined replay not admitted by capability or budget";
     if (!specular) for (auto& t : specularGBuffer_) if (t.valid()) { retireRenderTargets(t); t = {}; }
     if (!st.requested) {
         // Nobody asks: no texture is kept (zero memory), no pass split, unchanged shaders.
@@ -2895,6 +2964,13 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
         if(indirectDiffuseGBuffer_.valid())indirectDiffuseOutput_=dev_->createTexture(td);
         if(!indirectDiffuseGBuffer_.valid()||!indirectDiffuseOutput_.valid()){retireIndirect();indirect=false;}
     }
+    if(specular&&indirect){
+        if(!aoReplaySurface_.valid()){
+            gfx::TextureDesc td{};td.width=w;td.height=h;td.format=gfx::PixelFormat::RGBA16F;td.renderTarget=true;td.filter=gfx::Filter::Nearest;td.label="AO replay surface";
+            aoReplaySurface_=dev_->createTexture(td);
+        }
+        if(!aoReplaySurface_.valid()||!prepareAoReplay(replay)){retireIndirect();indirect=false;st.aoReplayReason="AO replay resources unavailable";}
+    }
     const auto motionRequest=indirect&&post_?post_->opaqueAoMotionRasterRequest(w,h):hybrid::HybridAoMotionRasterRequest{};
     bool motion=indirect&&!aoMotionRasterBroken_&&motionRequest.valid()&&uint64_t(w)*uint64_t(h)<=motionRequest.targetBudget/motionRequest.targetStride()&&
         (!motionRequest.includeDeformed||dev_->supports(gfx::PixelFormat::RGBA32F))&&prepareAoMotionRows(motionRequest);
@@ -2913,19 +2989,19 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
         mrt.colors[2].texture = specularGBuffer_[0]; mrt.colors[2].clear = true;
         mrt.colors[3].texture = specularGBuffer_[1]; mrt.colors[3].clear = true;
     }
-    if(indirect){
+    if(indirect&&!specular){
         mrt.colors[2].texture=indirectDiffuseGBuffer_;mrt.colors[2].clear=true;
         mrt.colors[2].clearColor[3]=-1.0f;
     }
-    if(motion){mrt.colors[3].texture=aoMotionIdentity_;mrt.colors[3].clear=true;}
+    if(motion&&!specular){mrt.colors[3].texture=aoMotionIdentity_;mrt.colors[3].clear=true;}
     mrt.depth.texture = depth; mrt.depth.clear = false;
     dev_->endPass();
     bool opened=dev_->beginRenderTargets(mrt);
-    if(!opened&&motion){
+    if(!opened&&motion&&!specular){
         aoMotionRasterBroken_=true;motion=false;mrt.colors[3]={};mrt.colorCount=3;
         opened=dev_->beginRenderTargets(mrt);
     }
-    if(!opened&&indirect){
+    if(!opened&&indirect&&!specular){
         // Isolate failures of the new third attachment from established MRT.
         indirectDiffuseGBufferBroken_=true;indirect=false;
         mrt.colors[2]={};mrt.colorCount=2;
@@ -2947,16 +3023,25 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     bindShadowMap(0);
     surfaceGBufferPass_ = true;
     specularGBufferPass_ = specular;
-    indirectDiffuseGBufferPass_=indirect;aoMotionRasterPass_=motion;aoMotionDeformedRasterPass_=motion&&motionRequest.includeDeformed;
+    aoReplayCapture_=specular&&indirect;aoReplayMotion_=aoReplayCapture_&&motion;aoReplayDeformed_=aoReplayMotion_&&motionRequest.includeDeformed;
+    indirectDiffuseGBufferPass_=indirect&&!specular;aoMotionRasterPass_=motion&&!specular;aoMotionDeformedRasterPass_=aoMotionRasterPass_&&motionRequest.includeDeformed;
     return true;
 }
 
 void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h) {
     surfaceGBufferPass_ = false;
     const bool specular = specularGBufferPass_;
-    const bool indirect=indirectDiffuseGBufferPass_,motion=aoMotionRasterPass_;
+    const bool indirect=indirectDiffuseGBufferPass_,motion=aoMotionRasterPass_,joint=aoReplayCapture_;
+    aoReplayCapture_=false;
     specularGBufferPass_ = false;indirectDiffuseGBufferPass_=aoMotionRasterPass_=aoMotionDeformedRasterPass_=false;
     dev_->endPass();
+    if(joint&&!surfaceGBufferBroken_&&post_&&executeAoReplay(depth,w,h)){
+        post_->acceptOpaqueAoReplayReference(surfaceGBuffer_);
+        if(aoReplayMotion_)post_->acceptOpaqueAoMotionRaster(aoMotionIdentity_,aoMotionRows_);
+        post_->resolveOpaqueIndirectDiffuse(*dev_,color,depth,aoReplaySurface_,indirectDiffuseGBuffer_,indirectDiffuseOutput_,viewProj_,w,h);
+        post_->acceptOpaqueAoMotionRaster({},{});post_->acceptOpaqueAoReplayReference({});
+    }
+    resetAoReplay();
     // The visible opaque fragment wrote the sideband in the same pass.
     // Apply BEFORE the reopened pass draws outlines, mirrors, water,
     // blended geometry and overlays. Never modify them using opaque data.

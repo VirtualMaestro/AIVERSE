@@ -652,6 +652,9 @@ struct PipelineDesc {
         PixelFormat::RGBA8, PixelFormat::RGBA8, PixelFormat::RGBA8
     };
     bool vertexPerInstance=false; // optional single binding instance-rate stream
+    // Exact read-only depth replay, currently native Metal/Vulkan only.
+    // Callers must gate by supportsExactDepthReplay() and disable depth writes.
+    bool depthEqualOnly=false;
 };
 
 // Default: render to the screen. With targets: render into textures (both must match in size).
@@ -1262,6 +1265,7 @@ public:
     // Success opens a regular render pass; finish with endPass(). Failure must
     // leave the active pass unchanged and never begin a reduced/silent fallback.
     virtual bool supportsRenderTargetPasses() const { return false; }
+    bool supportsExactDepthReplay() const {return info().backend==Backend::Metal||info().backend==Backend::Vulkan;}
     virtual bool beginRenderTargets(const RenderTargetPassDesc&) { return false; }
     virtual void endPass() = 0;
     // Diagnostic GPU frame-capture grouping. Other backends are harmless

@@ -541,10 +541,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt, subsurface};
+    const uint8_t gbufferKey=gbufferMrt|uint8_t(aoReplayExecuting_&&phase==1?0x80u:0u);
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface};
     const auto blendMode=blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt, subsurface};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -847,6 +848,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.additionalColorFormats[2] = gbufferMrt==5?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F; // specular E or AO guide
             pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : gbufferMrt == 3 ? "model + surface + indirect diffuse" : "model + surface G-buffer";
         }
+        if(aoReplayExecuting_&&phase==1){pd.depthTest=true;pd.depthWrite=false;pd.depthEqualOnly=true;}
         if (warmingPipelines_) {
             auto job=dev_->createPipelineAsync(pd);
             if (!job(ph)) { pendingModelPipes_.push_back({pkey,std::move(job)}); warmingPending_=true; return {}; }
@@ -2218,7 +2220,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             }
         }
     }
-    if(aoMotionDeformedRasterPass_&&phase==1&&count>1&&(it.joints>=0||it.baked||it.morph>=0)){
+    if((aoMotionDeformedRasterPass_||(aoReplayCapture_&&aoReplayDeformed_))&&phase==1&&count>1&&(it.joints>=0||it.baked||it.morph>=0)){
         if(!submit)return false;
         bool ok=true;for(uint32_t i=0;i<count;++i)ok=drawModelBatch(items+i,1,phase)&&ok;
         return ok;
@@ -2232,7 +2234,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         else if(indirectDiffuseGBufferPass_)indirectDiffuseGBufferBroken_=true;
         else surfaceGBufferBroken_=true;
     }
-    if (!ph.valid()) return false;
+    if (!ph.valid()){if(aoReplayCapture_&&phase==1)aoReplayComplete_=false;return false;}
     if (!(ph == currentPipe_)) {
         dev_->setPipeline(ph); currentPipe_ = ph;
         // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
@@ -2473,8 +2475,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     else
         dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
                           int32_t(it.model->gpuBaseVertex), count);
-    // A real gfx indexed draw was encoded, not merely staged/warmed.
-    for(uint32_t n=0;n<count;++n)
+    // Capture the actual indexed batch and source range for exact replay.
+    if(aoReplayCapture_&&phase==1)recordAoReplay(items,count);
+    // Replay is a separate GPU cost, not a second visible model submission.
+    if(!aoReplayExecuting_)for(uint32_t n=0;n<count;++n)
         recordModelSubmission(modelItems_[items[n]],phase,
                               count==1u?ModelSubmissionKind::Direct:
                                   ModelSubmissionKind::DirectInstanced,ph);
@@ -3767,7 +3771,7 @@ void Renderer3D::renderModels(int phase) {
     }();
     const char* paletteSafe = std::getenv("AIVERSE_RENDER_SAFE");
     const char* paletteIndirectOff = std::getenv("AIVERSE_MULTI_DRAW_INDIRECT");
-    const bool paletteSort = instancePaletteRequested && phase == 1 && !aoMotionRasterPass_ &&
+    const bool paletteSort = instancePaletteRequested && phase == 1 && !aoMotionRasterPass_ && !aoReplayCapture_ &&
         modelMultiDrawEnabled_ && dev_->supportsMultiDrawIndirect() &&
         !gpuAdaptiveInstancingFallback_ &&
         !(paletteSafe && std::strcmp(paletteSafe, "1") == 0) &&
@@ -4065,7 +4069,7 @@ void Renderer3D::renderModels(int phase) {
     ProfileTimer timer(profiling_?&profile_.drawMs[size_t(phase)]:nullptr);
     currentPipe_ = {};
     lastItem_ = nullptr;
-    auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0 && !(aoMotionDeformedRasterPass_&&x.baked); };
+    auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0 && !((aoMotionDeformedRasterPass_||(aoReplayCapture_&&aoReplayDeformed_))&&x.baked); };
     auto sameBatch = [&](uint32_t xIndex, uint32_t yIndex) {
         const ModelItem& x = modelItems_[xIndex];
         const ModelItem& y = modelItems_[yIndex];
@@ -4114,7 +4118,7 @@ void Renderer3D::renderModels(int phase) {
     const bool autoCpuPermit = autoCpuMdiPermit(autoCpuBatch_, autoBatchCpu,
         autoCpuLearn, size_t(phase), order_.size(), autoCpuMdiMinimum);
     const uint64_t cpuMdiBefore = modelStats_.multiDrawSubmissions;
-    const bool allowIndirect = autoCpuPermit && modelMultiDrawEnabled_ && !aoMotionRasterPass_ &&
+    const bool allowIndirect = autoCpuPermit && modelMultiDrawEnabled_ && !aoMotionRasterPass_ && !aoReplayCapture_ &&
         (!gpuAdaptiveInstancingFallback_ || groupAdaptive) &&
         !(renderSafe && std::strcmp(renderSafe, "1") == 0) &&
         !(indirectToggle && std::strcmp(indirectToggle, "off") == 0) &&
@@ -4271,7 +4275,7 @@ void Renderer3D::renderModels(int phase) {
         }
     }
     for (size_t i = 0; i < order_.size();) {
-        if (phase == 1 && !gpuEncodedCovered_.empty() &&
+        if (phase == 1 && !aoReplayCapture_ && !gpuEncodedCovered_.empty() &&
             gpuEncodedCovered_[order_[i]]) { ++i; continue; }
         // STRATA Stage 16.3: the ONLY production source of Vulkan GPU
         // indexed cluster draws is Renderer3D, after its own model pipeline,
@@ -4285,7 +4289,7 @@ void Renderer3D::renderModels(int phase) {
             : ((phase==1 && !geometryMainView_)
                 ? strataItem.gpuReflectionIndexed
                 : strataItem.gpuIndexed);
-        if(packet.valid()){
+        if(packet.valid()&&!aoReplayCapture_){
             ++modelStats_.strataGpuCandidates;
             const bool correctMain=phase==1 && geometryMainView_ &&
                 !auxiliaryModelPass_ &&
@@ -4394,7 +4398,7 @@ void Renderer3D::renderModels(int phase) {
             return (flag && std::strcmp(flag, "1") == 0) ||
                    (autoFlag && std::strcmp(autoFlag, "1") == 0);
         }();
-        if (!adaptiveGpuIcbFallback && !aoMotionRasterPass_ &&
+        if (!adaptiveGpuIcbFallback && !aoMotionRasterPass_ && !aoReplayCapture_ &&
             phase == 1 && modelMultiDrawEnabled_ && geometryMainView_ &&
             !auxiliaryModelPass_ && gpuModelCommandsReady_ && !drawCallDebug_ &&
             modelIndex < gpuModelSlots_.size() &&

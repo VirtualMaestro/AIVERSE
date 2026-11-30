@@ -380,6 +380,12 @@ public:
         if(!nativeAoPbr_.valid()||!downstream_.linearScene())return 0;
         return std::min(nativeAoPbr_.targetBudget/16,nativeAoPbr_.workBudget/4)*16;
     }
+    hybrid::HybridAoReflectionReplayRequest opaqueAoReflectionReplayRequest() const override {
+        const auto& s=nativeAoPbr_;
+        if(!s.valid()||!s.allowReflectionReplay||!downstream_.linearScene())return {};
+        return {std::min(s.targetBudget/24,s.workBudget/4)*24,s.replayTriangleBudget,s.maxReplayDraws,s.maxReplayInstances};
+    }
+    void acceptOpaqueAoReplayReference(gfx::TextureHandle surface) override {nativeAoReplayReference_=surface;}
     hybrid::HybridAoMotionRasterRequest opaqueAoMotionRasterRequest(int w,int h) const override {
         const auto& s=nativeAoPbr_;const auto& t=s.temporal;const auto& r=s.rigidMotion;
         if(!s.valid()||!r.enabled||!t.motionGeometryCertified||w<=0||h<=0||
@@ -402,6 +408,7 @@ public:
            request.width>uint32_t(w)||request.height>uint32_t(h)||
            !sceneToken_||uint64_t(w)*uint64_t(h)>settings.targetBudget/16)return;
         auto input=settings.input(lobe,output,sceneToken_,uint32_t(w),uint32_t(h));
+        input.referenceSurface=nativeAoReplayReference_;
         if(!input.valid())return;
         const auto receiver=makeNativeAoReceiver(d,vp,request,uint32_t(w),uint32_t(h));
         nativeAoTemporalStats_={};
@@ -427,7 +434,7 @@ public:
     }
     void cancelHybridNativeAo(){
         if(nativeAoPbr_.temporal.enabled)nativeAoTemporalOwner_.invalidate(nativeAoPbr_.temporal.world,nativeAoPbr_.temporal.camera);
-        nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};nativeAoTemporalStats_={};nativeAoMotionIdentity_={};nativeAoMotionRows_={};}
+        nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};nativeAoTemporalStats_={};nativeAoMotionIdentity_={};nativeAoMotionRows_={};nativeAoReplayReference_={};}
     bool wantsSpecularGBuffer() const override {
         return (hybridRuntime_ && hybridCoordinator_ && (hybridModes_&1u)) || downstream_.wantsSpecularGBuffer();
     }
@@ -515,7 +522,7 @@ public:
     }
 
     gfx::PassDesc scenePass(const gfx::PassDesc& out,int w,int h) override {
-        hybridNativeScene_={};nativeAoStats_={};nativeAoTemporalStats_={};nativeAoMotionIdentity_={};nativeAoMotionRows_={};
+        hybridNativeScene_={};nativeAoStats_={};nativeAoTemporalStats_={};nativeAoMotionIdentity_={};nativeAoMotionRows_={};nativeAoReplayReference_={};
         hybridSurface_={};hybridWeight_={};hybridEnvironment_={};hybridEncoded_=false;hybridCompositedModes_=0;
         collectRetiredTextures();
         if(!sceneToken_)sceneToken_=++autoViewSerial_;
@@ -716,7 +723,7 @@ private:
         u.extent[0]=input.width;u.extent[1]=input.height;u.extent[2]=w;u.extent[3]=h;
         u.settings[0]=input.strength;u.settings[1]=input.worldPlaneTolerance;
         u.settings[2]=input.worldDistanceTolerance;u.settings[3]=input.normalThreshold;
-        u.flags[0]=receiver.flags[0];u.flags[1]=receiver.flags[1];u.flags[2]=input.darkenOnly?1u:0u;u.flags[3]=temporal?1u:0u;u.depthSettings[0]=receiver.settings[3];
+        u.flags[0]=receiver.flags[0];u.flags[1]=receiver.flags[1];u.flags[2]=input.darkenOnly?1u:0u;u.flags[3]=temporal?1u:0u;u.depthSettings[0]=receiver.settings[3];u.depthSettings[1]=input.referenceSurface.valid()?1.f:0.f;
         // Fence the pipeline even if dispatch or copy fails after encoding.
         graphicsUse_.markUsed(lumaWeaveSubmittedFence(d));
         if(!hybrid::dispatchHybridAoComposite(d,nativeAoCompositePipeline_,color,
@@ -729,7 +736,7 @@ private:
     hybrid::HybridAoOwner nativeAoOwner_;
     hybrid::HybridAoTemporalOwner nativeAoTemporalOwner_;
     hybrid::HybridAoRigidMotionOwner nativeAoRigidMotionOwner_;
-    gfx::TextureHandle nativeAoMotionIdentity_{};
+    gfx::TextureHandle nativeAoMotionIdentity_{},nativeAoReplayReference_{};
     std::span<const hybrid::HybridAoRigidMotionRow> nativeAoMotionRows_{};
     hybrid::HybridAoTemporalResult nativeAoTemporalStats_{};
     hybrid::HybridAoViewRequest nativeAoRequest_{};

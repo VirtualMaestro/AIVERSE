@@ -9,7 +9,7 @@ namespace aiverse::render::hybrid {
 // scene. Negative alpha denotes an uncertified pixel (including overlays).
 // No direct/specular/emissive/transmission contribution is permitted.
 struct HybridAoCompositeInput {
- gfx::TextureHandle indirectDiffuse{},output{};
+ gfx::TextureHandle indirectDiffuse{},output{},referenceSurface{}; // optional original opaque surface for replay validation
  uint64_t sceneToken{},workBudget{};
  uint32_t width{},height{};
  float strength{1},worldPlaneTolerance{0.05f},worldDistanceTolerance{0.5f},normalThreshold{0.85f};
@@ -30,9 +30,12 @@ struct HybridAoPbrSettings {
  HybridAoTemporalSettings temporal{};
  HybridAoMotionInput motion{}; // optional GPU guide, borrowed through the view fence
  HybridAoRigidMotionSettings rigidMotion{};
+ bool allowReflectionReplay{true};
+ uint32_t maxReplayDraws{4096},maxReplayInstances{32768};
+ uint64_t replayTriangleBudget{4000000};
  float strength{1},worldPlaneTolerance{0.05f},worldDistanceTolerance{0.5f},normalThreshold{0.85f};
  bool valid() const {
-  return (!temporal.enabled||temporal.valid())&&(!rigidMotion.enabled||(rigidMotion.valid()&&temporal.valid()&&temporal.motionGeometryCertified&&!motion.certified))&&targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
+  return (!allowReflectionReplay||(maxReplayDraws&&maxReplayDraws<=16384&&maxReplayInstances&&maxReplayInstances<=262144&&replayTriangleBudget))&&(!temporal.enabled||temporal.valid())&&(!rigidMotion.enabled||(rigidMotion.valid()&&temporal.valid()&&temporal.motionGeometryCertified&&!motion.certified))&&targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
    worldPlaneTolerance>0&&worldPlaneTolerance<=1e6&&
    worldDistanceTolerance>=worldPlaneTolerance&&worldDistanceTolerance<=1e6&&
    normalThreshold>=0&&normalThreshold<1;
@@ -49,7 +52,7 @@ struct alignas(16) HybridAoCompositeUniforms {
  uint32_t extent[4]; // full w,h, low w,h
  float settings[4]; // strength, plane threshold, distance threshold, normal threshold
  uint32_t flags[4]; // flip Y, zero-to-one depth, darken only, history layout
- float depthSettings[4]; // clear depth
+ float depthSettings[4]; // clear depth, require original/replay surface match
 };
 static_assert(sizeof(HybridAoCompositeUniforms)==128);
 inline constexpr char hybridAoCompositeGuide[]=R"S(
@@ -72,7 +75,9 @@ inline constexpr char hybridAoCompositeBody[]=R"S(
  vec4 base=SCENE(p),lobe=LOBE(p);
  if(!(lobe.a>=0.0&&lobe.a<=1.0&&lobe.r>=0.0&&lobe.r<=65504.0&&lobe.g>=0.0&&lobe.g<=65504.0&&lobe.b>=0.0&&lobe.b<=65504.0)){STORE(base);return;}
  vec3 pos,n;
- if(!guide(ivec2(p),DEPTH(p),SURFACE(p),pos,n,inverseViewProjection,extent,flags,depthSettings.x)){STORE(base);return;}
+ vec4 surface=SURFACE(p);
+ if(depthSettings.y>0.5&&!MATCH_SURFACE(surface,REFERENCE(p))){STORE(base);return;}
+ if(!guide(ivec2(p),DEPTH(p),surface,pos,n,inverseViewProjection,extent,flags,depthSettings.x)){STORE(base);return;}
  vec2 q=(vec2(p)+vec2(0.5))*vec2(extent.zw)/vec2(extent.xy)-vec2(0.5);
  ivec2 origin=ivec2(floor(q));vec2 f=q-floor(q);
  float delta=0.0;
@@ -82,8 +87,9 @@ inline constexpr char hybridAoCompositeBody[]=R"S(
   if(w<=0.0)continue;
   // Same low receiver center as HybridAoReceivers.
   uvec2 g=min(uvec2((vec2(k)+vec2(0.5))/vec2(extent.zw)*vec2(extent.xy)),extent.xy-uvec2(1u));
-  vec3 gp,gn;
-  if(!guide(ivec2(g),DEPTH(g),SURFACE(g),gp,gn,inverseViewProjection,extent,flags,depthSettings.x))continue;
+  vec3 gp,gn;vec4 gs=SURFACE(g);
+  if(depthSettings.y>0.5&&!MATCH_SURFACE(gs,REFERENCE(g)))continue;
+  if(!guide(ivec2(g),DEPTH(g),gs,gp,gn,inverseViewProjection,extent,flags,depthSettings.x))continue;
   vec3 d=gp-pos;
   float plane=max(abs(dot(d,n)),abs(dot(d,gn))),dist=length(d),nd=dot(n,gn);
   if(!(plane<=settings.y&&dist<=settings.z&&nd>=settings.w))continue;
@@ -109,6 +115,7 @@ layout(binding=4) uniform sampler2D sceneTex;
 layout(binding=5) uniform sampler2D lobeTex;
 layout(binding=6) uniform sampler2D depthTex;
 layout(binding=7) uniform sampler2D surfaceTex;
+layout(binding=8) uniform sampler2D referenceTex;
 layout(std430,binding=12) readonly buffer A{vec4 values[];};
 layout(std140,binding=16) uniform Params{mat4 inverseViewProjection;uvec4 extent;vec4 settings;uvec4 flags;vec4 depthSettings;};
 #define OUT(T) out T
@@ -116,6 +123,8 @@ layout(std140,binding=16) uniform Params{mat4 inverseViewProjection;uvec4 extent
 #define LOBE(p) texelFetch(lobeTex,ivec2(p),0)
 #define DEPTH(p) texelFetch(depthTex,ivec2(p),0).r
 #define SURFACE(p) texelFetch(surfaceTex,ivec2(p),0)
+#define REFERENCE(p) texelFetch(referenceTex,ivec2(p),0)
+#define MATCH_SURFACE(a,b) all(equal(a,b))
 #define STORE(v) imageStore(dst,ivec2(p),v)
 )S")+hybridAoCompositeGuide+"\nvoid main(){uvec2 p=gl_GlobalInvocationID.xy;\n"+hybridAoCompositeBody+"}";
 }
@@ -134,6 +143,8 @@ using namespace metal;
 #define LOBE(p) lobeTex.read(p)
 #define DEPTH(p) depthTex.read(p)
 #define SURFACE(p) surfaceTex.read(p)
+#define REFERENCE(p) referenceTex.read(p)
+#define MATCH_SURFACE(a,b) all((a)==(b))
 #define STORE(v) dst.write(v,p)
 struct Params{float4x4 inverseViewProjection;uint4 extent;float4 settings;uint4 flags;float4 depthSettings;};
 )S")+hybridAoCompositeGuide+R"S(
@@ -142,6 +153,7 @@ kernel void aoComposite(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> lobeTex [[texture(5)]],
  depth2d<float> depthTex [[texture(6)]],
  texture2d<float,access::read> surfaceTex [[texture(7)]],
+ texture2d<float,access::read> referenceTex [[texture(8)]],
  const device float4* values [[buffer(0)]],constant Params& u [[buffer(8)]],uint2 p [[thread_position_in_grid]]){
  auto inverseViewProjection=u.inverseViewProjection;uint4 extent=u.extent,flags=u.flags;float4 settings=u.settings,depthSettings=u.depthSettings;
 )S"+hybridAoCompositeBody+"}";
@@ -162,7 +174,7 @@ inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeli
   u.extent[0]!=input.width||u.extent[1]!=input.height||!n||u.extent[2]>input.width||
   u.extent[3]>input.height||!ao.handle.valid()||u.flags[3]>1||n>UINT32_MAX/5||
   n>ao.bytes/(u.flags[3]?sizeof(HybridAoHistoryPixel):sizeof(HybridAoWeightedResult))||
-  u.flags[0]>1||u.flags[1]>1||u.flags[2]!=(input.darkenOnly?1u:0u)||!(u.depthSettings[0]>=0&&u.depthSettings[0]<=1)||
+  u.flags[0]>1||u.flags[1]>1||u.flags[2]!=(input.darkenOnly?1u:0u)||u.depthSettings[1]!=(input.referenceSurface.valid()?1.f:0.f)||!(u.depthSettings[0]>=0&&u.depthSettings[0]<=1)||
   u.settings[0]!=input.strength||u.settings[1]!=input.worldPlaneTolerance||
   u.settings[2]!=input.worldDistanceTolerance||u.settings[3]!=input.normalThreshold)return false;
  for(float v:u.inverseViewProjection)if(!std::isfinite(v))return false;
@@ -173,11 +185,16 @@ inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeli
    info.height!=int(input.height)||info.format!=(i==2?gfx::PixelFormat::Depth:gfx::PixelFormat::RGBA16F))return false;
   for(unsigned j=0;j<i;++j)if(textures[i].id==textures[j].id)return false;
  }
+ if(input.referenceSurface.valid()){
+  gfx::TextureInfo info{};
+  if(!dev.textureInfo(input.referenceSurface,info)||info.format!=gfx::PixelFormat::RGBA16F||info.width!=int(input.width)||info.height!=int(input.height)||input.referenceSurface.id==input.output.id)return false;
+ }
  if(!dev.beginCompute(pipeline))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
  if(!dev.bindComputeStorageTexture(0,input.output))return false;
  int b=dev.info().backend==gfx::Backend::Metal?4:0;
  for(int i=0;i<4;++i)dev.setComputeTexture(b+i,textures[i]);
+ dev.setComputeTexture(b+4,input.referenceSurface.valid()?input.referenceSurface:surface);
  dev.setComputeBuffer(0,ao.handle);dev.setComputeUniforms(&u,sizeof u);
  return dev.dispatchChecked(input.width,input.height);
 }

@@ -15,6 +15,14 @@ struct HybridAoRigidMotionSettings {
  bool valid()const{return enabled&&maxRows&&maxRows<=(includeDeformed?4095u:1048575u)&&targetBudget>=targetStride()&&memoryBudget>=144&&workBudget&&
   (!includeDeformed||(maxDeformedRows&&maxDeformedRows<=256));}
 };
+// Combined RT reflection + AO uses a bounded exact opaque draw replay.
+// targetBudget covers lobe, output and independent replay surface (24 B/pixel).
+struct HybridAoReflectionReplayRequest {
+ uint64_t targetBudget{},triangleBudget{};
+ uint32_t maxDraws{},maxInstances{};
+ bool valid()const{return targetBudget>=24&&triangleBudget&&maxDraws&&maxDraws<=16384&&maxInstances&&maxInstances<=262144;}
+ bool admits(int w,int h)const{return valid()&&w>0&&h>0&&uint64_t(w)*uint64_t(h)<=targetBudget/24;}
+};
 struct HybridAoMotionRasterRequest {
  uint64_t world{},camera{},epoch{},sceneRevision{},sequence{};
  uint32_t maxRows{};

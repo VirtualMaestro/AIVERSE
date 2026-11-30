@@ -201,6 +201,8 @@ public:
     // RGBA16F lobe and storage output (16 logical bytes per full-res pixel).
     // Zero disables. Called outside passes before mirrors/transparency/UI.
     virtual uint64_t opaqueIndirectDiffuseTargetBudget() const { return 0; }
+    virtual hybrid::HybridAoReflectionReplayRequest opaqueAoReflectionReplayRequest() const {return {};}
+    virtual void acceptOpaqueAoReplayReference(gfx::TextureHandle) {}
     virtual hybrid::HybridAoMotionRasterRequest opaqueAoMotionRasterRequest(int,int) const {return {};}
     // Borrowed CPU rows and same-pass identity texture are valid only until the
     // immediately following resolveOpaqueIndirectDiffuse callback returns.
@@ -1413,6 +1415,9 @@ public:
         bool requested = false, written = false;
         int width = 0, height = 0;
         std::string reason;   // why a requested G-buffer was not written
+        bool aoReplayRequested{},aoReplayEncoded{};
+        uint32_t aoReplayDraws{};uint64_t aoReplayTriangles{};
+        std::string aoReplayReason;
     };
     // Valid after render() for the frame that wrote it (also handed to PostProcess::acceptSurfaceGBuffer).
     gfx::TextureHandle surfaceGBuffer() const { return surfaceGBufferStatus_.written ? surfaceGBuffer_ : gfx::TextureHandle{}; }
@@ -2073,7 +2078,19 @@ private:
     bool specularGBufferPass_=false;               // MRT 2/3: RT composite specular weight + env specular
     gfx::TextureHandle specularGBuffer_[2]{};      // W, E (RGBA16F), only while RT reflections are wanted
     bool indirectDiffuseGBufferPass_=false,indirectDiffuseGBufferBroken_=false;
-    gfx::TextureHandle indirectDiffuseGBuffer_{},indirectDiffuseOutput_{};
+    gfx::TextureHandle indirectDiffuseGBuffer_{},indirectDiffuseOutput_{},aoReplaySurface_{};
+    // Capture the actual successfully submitted primary direct/instanced
+    // batch stream, including CPU cluster subranges. Replay never owns it.
+    struct AoReplayBatch {uint32_t offset{},count{},firstIndex{},indexCount{};};
+    std::vector<AoReplayBatch> aoReplayBatches_;
+    std::vector<uint32_t> aoReplayIndices_;
+    hybrid::HybridAoReflectionReplayRequest aoReplayLimits_{};
+    uint64_t aoReplayTriangles_{};
+    bool aoReplayCapture_{},aoReplayComplete_{},aoReplayExecuting_{},aoReplayMotion_{},aoReplayDeformed_{};
+    bool prepareAoReplay(const hybrid::HybridAoReflectionReplayRequest&);
+    void recordAoReplay(const uint32_t*,uint32_t);
+    bool executeAoReplay(gfx::TextureHandle depth,int w,int h);
+    void resetAoReplay();
     bool aoMotionRasterPass_{},aoMotionRasterBroken_{},aoMotionDeformedRasterPass_{},aoMotionIdentityFloat32_{};
     gfx::TextureHandle aoMotionIdentity_{};
     struct AoMotionDeformedPose {
@@ -2593,7 +2610,7 @@ private:
         uint32_t variant;
         std::shared_ptr<const graph::Program> graph;
         gfx::BlendMode blend = gfx::BlendMode::Opaque;
-        uint8_t gbuffer = 0;    // MRT permutation: 1 surface, 2 + specular, 3 + indirect diffuse
+        uint8_t gbuffer = 0;    // MRT permutation 1..5, high bit = read-only depth-equal AO replay
         uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
         bool operator==(const ModelShaderKey& other) const {
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
