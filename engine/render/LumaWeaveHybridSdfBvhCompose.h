@@ -13,6 +13,8 @@ inline std::optional<double> nearestComposedSdf(const SdfBvh* a,const SdfBvh* b,
 // Both exports must use the same origin and coordinate frame.
 inline std::optional<SdfGpuBvhPacket> composeSdfGpuBvhs(const SdfGpuBvhPacket& a,
  const SdfGpuBvhPacket& b,uint64_t budget){
+ if(!std::isfinite(a.coordinateError)||!std::isfinite(b.coordinateError)||
+  a.coordinateError<0||b.coordinateError<0)return std::nullopt;
  const bool knownOrigin=a.originKnown&&b.originKnown;
  if(knownOrigin&&(!a.origin.finite()||!b.origin.finite()||
   a.origin.x!=b.origin.x||a.origin.y!=b.origin.y||a.origin.z!=b.origin.z))return std::nullopt;
