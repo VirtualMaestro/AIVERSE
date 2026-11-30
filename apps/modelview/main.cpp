@@ -1347,7 +1347,7 @@ struct Viewer {
                 else if (e.key == Key::G) showGround = !showGround;
                 else if (e.key == Key::R) resetWalkToFront();
                 else if (e.key == Key::I) resetWalkInside();
-                else if (e.key == Key::Space && !walkMode) for (auto& in : inst) if (in.model && !in.model->clips.empty()) { in.clip = (in.clip + 1) % int(in.model->clips.size()); play(in); }
+                else if (e.key == Key::Space && !walkMode) { for (auto& in : inst) if (in.model && !in.model->clips.empty()) { in.clip = (in.clip + 1) % int(in.model->clips.size()); play(in); } }
                 else if (e.key == Key::Q && !walkMode) r3d.setMaterialQuality(MaterialQuality((int(r3d.materialQuality()) + 1) % 3));
                 else if (e.key == Key::M) r3d.setMaterialQuality(MaterialQuality((int(r3d.materialQuality()) + 1) % 3));
                 else if (e.key == Key::V) variant = variant + 1 >= 4 ? -1 : variant + 1;
