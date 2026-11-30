@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridPipelineOwner.h"
+#include "LumaWeaveHybridResolution.h"
 #include <memory>
 #include <vector>
 namespace aiverse::render::hybrid {
@@ -13,6 +14,7 @@ class HybridCoordinator {
  HybridPipelineOwner owner_;
  std::vector<View> views_;
  uint64_t budget_{};
+ TraceResolutionGovernor resolution_;
  LumaWeaveGraphicsUseGate gate_;
 public:
  HybridCoordinator()=default;
@@ -26,6 +28,16 @@ public:
  }
  uint64_t bytes() const {
   uint64_t total=0;for(const auto& v:views_)total+=v.runtime->bytes();return total;
+ }
+ // Observe once per completed frame, not once per camera.
+ bool observeFrame(float gpuMs,float targetMs,bool thermalPressure){
+  return resolution_.observe(gpuMs,targetMs,thermalPressure);
+ }
+ TraceExtent traceExtent(uint32_t w,uint32_t h)const{return resolution_.extent(w,h);}
+ HybridViewRuntime* acquireAdaptive(const ViewResourceKey& key,uint32_t limit,
+                                    uint64_t completedFence,uint32_t modes=7){
+  const auto e=traceExtent(key.width,key.height);
+  return acquire(key,e.width,e.height,limit,completedFence,modes);
  }
  const HybridPipelines& pipelines() const{return owner_.pipelines();}
  gfx::ComputeHandle compositePipeline() const{return owner_.composite();}
@@ -70,7 +82,7 @@ public:
 private:
  void clearViews(){
   if(device_)for(auto& v:views_)v.runtime->releaseAfterCompletion(*device_);
-  views_.clear();device_=nullptr;budget_=0;gate_.afterGpuIdle();
+  views_.clear();device_=nullptr;budget_=0;resolution_=TraceResolutionGovernor{};gate_.afterGpuIdle();
  }
 };
 }
