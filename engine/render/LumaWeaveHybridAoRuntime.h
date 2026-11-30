@@ -8,6 +8,7 @@ class HybridAoRuntime {
  HybridLightingBuffer receivers_{},ranges_{},evidence_{},output_{};
  uint32_t pixels_{},samples_{};
  uint64_t fence_{};
+ uint32_t textureCapacity_{};
  bool leased_{},encoded_{},quarantined_{},nativeAcquired_{};
 public:
  HybridAoRuntime()=default;
@@ -16,7 +17,7 @@ public:
  bool initialize(gfx::Device& dev,uint32_t pixels,uint32_t samples,uint32_t textures,uint64_t budget){
   uint64_t rays=uint64_t(pixels)*samples;
   if(dev_||!pixels||!samples||samples>1024||rays>UINT32_MAX/4||rays>SIZE_MAX/128||uint64_t(pixels)*96+rays*256>budget)return false;
-  dev_=&dev;pixels_=pixels;samples_=samples;
+  dev_=&dev;pixels_=pixels;samples_=samples;textureCapacity_=textures;
   if(!native_.initialize(dev,uint32_t(rays),textures,rays*224)){quarantined_=true;return false;}
   extract_=createHybridAoReceivers(dev);generate_=createHybridAoRays(dev);convert_=createHybridEvidenceConvert(dev);resolve_=createHybridAoWeighted(dev);
   if(!extract_.valid()||!generate_.valid()||!convert_.valid()||!resolve_.valid()){quarantined_=true;return false;}
@@ -49,6 +50,9 @@ public:
   return encoded_;
  }
  bool pending()const{return leased_;}
+ bool compatible(uint32_t pixels,uint32_t samples,uint32_t textures)const{return dev_&&!quarantined_&&pixels<=pixels_&&samples<=samples_&&textures==textureCapacity_;}
+ bool canRetire(uint64_t completed)const{return !leased_&&!quarantined_&&fence_<=completed;}
+ uint64_t bytes()const{return uint64_t(pixels_)*(96+256*uint64_t(samples_));}
  HybridLightingBuffer result()const{return leased_&&encoded_?output_:HybridLightingBuffer{};}
  bool finish(uint64_t fence){
   if(!leased_)return false;
@@ -61,7 +65,7 @@ public:
   native_.shutdownAfterGpuIdle();
   if(dev_){for(auto b:{receivers_,ranges_,evidence_,output_})if(b.handle.valid())dev_->destroyBuffer(b.handle);
    for(auto p:{extract_,generate_,convert_,resolve_})if(p.valid())dev_->destroyCompute(p);}
-  dev_=nullptr;receivers_=ranges_=evidence_=output_={};extract_=generate_=convert_=resolve_={};pixels_=samples_=0;fence_=0;leased_=encoded_=quarantined_=nativeAcquired_=false;
+  dev_=nullptr;receivers_=ranges_=evidence_=output_={};extract_=generate_=convert_=resolve_={};pixels_=samples_=textureCapacity_=0;fence_=0;leased_=encoded_=quarantined_=nativeAcquired_=false;
  }
 };
 // Explicit owner-thread lifetime. Finish every pending lease even on failed
