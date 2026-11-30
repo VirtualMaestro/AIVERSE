@@ -6,7 +6,7 @@ inline gfx::ComputeHandle createSdfSurfaceHitPipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=sdfSurfaceHitMetal(),g=sdfSurfaceHitGLSL();gfx::ComputeDesc d{};
  d.msl=m.c_str();d.glsl=g.c_str();d.label="SDF surface refinement";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=7;d.localSizeX=64;d.localSizeY=1;
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
  return dev.createCompute(d);
 }
 template<class Order>
