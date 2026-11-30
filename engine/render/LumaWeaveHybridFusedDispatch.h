@@ -11,10 +11,10 @@ struct alignas(16) FusedUniforms {
  uint32_t flags[4]{},frame[4]{};
 };
 static_assert(sizeof(FusedUniforms)==464);
-inline gfx::ComputeHandle createFusedPipeline(gfx::Device& dev){
+inline gfx::ComputeHandle createFusedPipeline(gfx::Device& dev,bool exportRays=false){
  if(!dev.supportsCompute()||!dev.gpuHealthy()) return {};
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan) return {};
- auto m=fusedMetalSource(),g=fusedGLSLSource();
+ auto m=fusedMetalSource(exportRays),g=fusedGLSLSource(exportRays);
  gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();
  d.label="LumaWeave fused hybrid trace";
  d.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;
@@ -31,7 +31,8 @@ inline gfx::TextureHandle allocateFusedHits(gfx::Device& dev,uint32_t w,uint32_t
 inline bool dispatchFused(gfx::Device& dev,gfx::ComputeHandle pipeline,
  gfx::TextureHandle atlas,gfx::TextureHandle depth,gfx::TextureHandle surface,
  gfx::TextureHandle output,const CompactAtlas& layout,FusedUniforms u,
- uint32_t w,uint32_t h,uint32_t budget){
+ uint32_t w,uint32_t h,uint32_t budget,gfx::BufferHandle rays={},uint64_t rayCapacity=0){
+ if(rays.valid()&&rayCapacity<uint64_t(w)*h)return false;
  if(!pipeline.valid()||!atlas.valid()||!depth.valid()||!surface.valid()||!output.valid()||
  output.id==atlas.id||output.id==depth.id||output.id==surface.id||
  !layout.count||layout.count>15||!w||!h||w>16384||h>16384||!budget||budget>256||
@@ -59,6 +60,7 @@ inline bool dispatchFused(gfx::Device& dev,gfx::ComputeHandle pipeline,
  if(!dev.bindComputeStorageTexture(0,output)) return false;
  int base=dev.info().backend==gfx::Backend::Metal?4:0;
  dev.setComputeTexture(base,atlas);dev.setComputeTexture(base+1,depth);dev.setComputeTexture(base+2,surface);
+ if(rays.valid())dev.setComputeBuffer(0,rays);
  dev.setComputeUniforms(&u,sizeof u);
  return dev.dispatchChecked(w,h);
 }
