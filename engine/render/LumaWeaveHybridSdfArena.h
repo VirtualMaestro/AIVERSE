@@ -44,9 +44,9 @@ public:
   if(!valid_||pending_||(used_&&(!fence_||fence_>completed)))return false;
   pending_=true;return true;
  }
- bool reservePage(uint32_t page,uint32_t slot,uint64_t generation,uint64_t revision){
+ bool reservePage(uint32_t page,uint32_t slot,uint64_t generation,uint64_t revision,bool signedField=false){
   if(!valid_||!pending_||page>=pageCount_||slot>=slots_||!generation||!revision)return false;
-  SdfGpuPage p{slot,uint32_t(generation),uint32_t(generation>>32),2,0,0,uint32_t(revision),uint32_t(revision>>32)};
+  SdfGpuPage p{slot,uint32_t(generation),uint32_t(generation>>32),signedField?4u:2u,0,0,uint32_t(revision),uint32_t(revision>>32)};
   return dev_->updateStorageBufferChecked(pages_,&p,sizeof p,size_t(page)*sizeof p);
  }
  gfx::BufferHandle pages()const{return pages_;}
