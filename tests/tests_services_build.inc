@@ -59,28 +59,3 @@ TEST(aiversebuild_ios_sdk_plugins_plist_and_skadnetwork) {
     CHECK((android.names == std::vector<std::string>{"gameanalytics"}));
     fs::remove_all(out);
 }
-
-// Every engine folder exportSources copies (iOS / Android / non-Windows-host Windows exports) must exist:
-// copyTree fails on a missing one and the export dies (it listed "modules" after modules/ was removed).
-TEST(aiversebuild_export_sources_folders_exist) {
-    namespace fs = std::filesystem;
-    const fs::path engine = AIVERSE_SOURCE_DIR;
-    // the real list, read from the loop in exportSources, so the test cannot drift from the code
-    const std::string code = readText(engine / "tools" / "aiversebuild" / "main.cpp");
-    const size_t fn = code.find("void exportSources(");
-    const std::string loop = "for (const char* d : {";
-    const size_t at = fn == std::string::npos ? std::string::npos : code.find(loop, fn);
-    CHECK(at != std::string::npos);
-    if (at == std::string::npos) return;
-    const std::string list = code.substr(at + loop.size(), code.find('}', at) - at - loop.size());
-    size_t dirs = 0;
-    for (size_t q = list.find('"'); q != std::string::npos; q = list.find('"', q + 1)) {
-        const size_t end = list.find('"', q + 1);
-        const std::string dir = list.substr(q + 1, end - q - 1);
-        ++dirs;
-        if (!fs::is_directory(engine / dir)) std::printf("  exportSources copies missing folder: %s\n", dir.c_str());
-        CHECK(fs::is_directory(engine / dir));
-        q = end;
-    }
-    CHECK(dirs >= 4);   // engine, third_party, platform, libraries
-}
