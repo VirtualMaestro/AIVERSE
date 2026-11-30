@@ -42,7 +42,7 @@ layout(local_size_x=64) in;
 struct Triangle{vec4 a;vec4 b;vec4 c;};
 layout(std430,binding=0) readonly buffer Input{Triangle triangles[];};
 layout(std430,binding=1) writeonly buffer Output{float outputValues[];};
-layout(std140,binding=16) uniform Params{vec4 originVoxel;uvec4 counts;};
+layout(std140,binding=8) uniform Params{vec4 originVoxel;uvec4 counts;};
 )S")+sdfGenerateMath+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+sdfGenerateBody+"}";
 }
 inline std::string sdfGenerateMetal(){
