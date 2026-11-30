@@ -9,7 +9,7 @@ inline gfx::ComputeHandle createHybridDirectionalPipeline(gfx::Device& dev,bool 
  auto m=update?hybridDirectionalUpdateMetal():hybridDirectionalSampleMetal();
  auto g=update?hybridDirectionalUpdateGLSL():hybridDirectionalSampleGLSL();
  gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label=update?"GI probe update":"GI probe sample";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=update?3:4;d.localSizeX=64;d.localSizeY=1;
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
  return dev.createCompute(d);
 }
 inline bool hybridProbeBindings(const HybridLightingBuffer* b,unsigned n){
