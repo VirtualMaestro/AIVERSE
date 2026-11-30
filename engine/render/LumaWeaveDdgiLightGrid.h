@@ -53,6 +53,19 @@ public:
   if(it!=cells_.end())next.insert(next.end(),it->second.begin(),it->second.end());
   std::sort(next.begin(),next.end());out.swap(next);return true;
  }
+ struct alignas(16) GpuCell {int32_t x{},y{},z{};uint32_t first{},count{},reserved[3]{};};
+ static_assert(sizeof(GpuCell)==32);
+ // Sorted lexicographic cells permit bounded binary search without hash collisions.
+ bool exportGpu(uint64_t revision,uint64_t budget,std::vector<GpuCell>& cells,std::vector<uint32_t>& indices,uint32_t& globalCount,float& spacing)const{
+  if(!revision_||revision!=revision_||cells_.size()>UINT32_MAX||global_.size()>UINT32_MAX)return false;
+  float step=float(spacing_);if(!std::isfinite(step)||step<=0||double(step)!=spacing_)return false;
+  uint64_t n=global_.size();for(auto& e:cells_){if(e.second.size()>UINT32_MAX-n)return false;n+=e.second.size();}
+  if(uint64_t(cells_.size())*32+n*4>budget)return false;
+  std::vector<GpuCell> c;std::vector<uint32_t> ids=global_;
+  c.reserve(cells_.size());ids.reserve(size_t(n));
+  for(auto& e:cells_){GpuCell g{};g.x=e.first[0];g.y=e.first[1];g.z=e.first[2];g.first=uint32_t(ids.size());g.count=uint32_t(e.second.size());c.push_back(g);ids.insert(ids.end(),e.second.begin(),e.second.end());}
+  cells.swap(c);indices.swap(ids);globalCount=uint32_t(global_.size());spacing=step;return true;
+ }
  uint32_t lightCount()const{return count_;}
 };
 }
