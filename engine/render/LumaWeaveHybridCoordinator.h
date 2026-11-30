@@ -1,0 +1,74 @@
+#pragma once
+#include "LumaWeaveHybridPipelineOwner.h"
+#include <memory>
+#include <vector>
+namespace aiverse::render::hybrid {
+class HybridCoordinator {
+ struct View {
+  ViewResourceKey key;
+  uint32_t w,h;
+  std::unique_ptr<HybridViewRuntime> runtime;
+ };
+ gfx::Device* device_{};
+ HybridPipelineOwner owner_;
+ std::vector<View> views_;
+ uint64_t budget_{};
+ LumaWeaveGraphicsUseGate gate_;
+public:
+ HybridCoordinator()=default;
+ HybridCoordinator(const HybridCoordinator&)=delete;
+ HybridCoordinator& operator=(const HybridCoordinator&)=delete;
+ bool init(gfx::Device& dev,uint64_t budget){
+  if(!budget)return false;
+  if(device_)return device_==&dev&&budget==budget_;
+  if(!owner_.init(dev))return false;
+  device_=&dev;budget_=budget;return true;
+ }
+ uint64_t bytes() const {
+  uint64_t total=0;for(const auto& v:views_)total+=v.runtime->bytes();return total;
+ }
+ const HybridPipelines& pipelines() const{return owner_.pipelines();}
+ // Resize is admitted only after the previous GPU uses are complete.
+ // Host must not call during unsubmitted work involving the old view.
+ HybridViewRuntime* acquire(const ViewResourceKey& key,uint32_t w,uint32_t h,
+                            uint32_t limit,uint64_t completedFence){
+  if(!device_||!device_->gpuHealthy())return nullptr;
+  for(auto it=views_.begin();it!=views_.end();++it){
+   if(it->key.world!=key.world||it->key.camera!=key.camera)continue;
+   if(it->key==key&&it->w==w&&it->h==h)return it->runtime.get();
+   if(!gate_.canRelease(completedFence))return nullptr;
+   it->runtime->releaseAfterCompletion(*device_);
+   views_.erase(it);break;
+  }
+  if(views_.size()>=32||bytes()>=budget_)return nullptr;
+  // Reserve before allocating GPU resources to avoid losing ownership on growth.
+  views_.reserve(views_.size()+1);
+  auto runtime=std::make_unique<HybridViewRuntime>();
+  if(!runtime->ensure(*device_,key,w,h,limit,budget_-bytes()))return nullptr;
+  auto* result=runtime.get();
+  views_.push_back({key,w,h,std::move(runtime)});
+  return result;
+ }
+ void markSubmitted(uint64_t fence){gate_.markUsed(fence);owner_.markSubmitted(fence);}
+ bool remove(uint64_t world,uint64_t camera,uint64_t completedFence){
+  if(!device_||!gate_.canRelease(completedFence))return false;
+  for(auto it=views_.begin();it!=views_.end();++it)
+   if(it->key.world==world&&it->key.camera==camera){
+    it->runtime->releaseAfterCompletion(*device_);views_.erase(it);return true;
+   }
+  return false;
+ }
+ bool shutdown(uint64_t completedFence){
+  if(!gate_.canRelease(completedFence))return false;
+  if(!owner_.shutdown(completedFence))return false;
+  clearViews();return true;
+ }
+ // Only after full queue idle; never substitute frame count.
+ void shutdownAfterGpuIdle(){owner_.shutdownAfterGpuIdle();clearViews();}
+private:
+ void clearViews(){
+  if(device_)for(auto& v:views_)v.runtime->releaseAfterCompletion(*device_);
+  views_.clear();device_=nullptr;budget_=0;gate_.afterGpuIdle();
+ }
+};
+}
