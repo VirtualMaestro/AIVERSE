@@ -57,7 +57,7 @@ kernel void lookupMaterial(const device Material* materials [[buffer(0)]],const 
 }
 inline gfx::ComputeHandle createHybridMaterialLookup(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=hybridMaterialMetal(),g=hybridMaterialGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Hybrid surface materials";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=3;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ auto m=hybridMaterialMetal(),g=hybridMaterialGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Hybrid surface materials";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
 }
 inline bool dispatchHybridMaterialLookup(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer materials,HybridLightingBuffer queries,HybridLightingBuffer results,uint32_t count,uint32_t materialCount,uint64_t budget){
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!count||!materialCount||count>budget||
