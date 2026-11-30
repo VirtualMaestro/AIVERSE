@@ -1,11 +1,11 @@
 #pragma once
 #include "LumaWeaveHybridAoWeighted.h"
 namespace aiverse::render::hybrid {
-struct alignas(16) HybridContactReceiver {
+struct alignas(16) HybridSoftContactReceiver {
  float positionRange[4],normalBias[4],light[4],settings[4];
  uint32_t mode[4]; // 0 directional toward light, 1 local position
 };
-static_assert(sizeof(HybridContactReceiver)==80);
+static_assert(sizeof(HybridSoftContactReceiver)==80);
 inline constexpr char hybridSoftContactBody[]=R"S(
  if(i>=count)return;
  uint receiver=i/perReceiver,j=i%perReceiver;
