@@ -21,6 +21,7 @@ vec4 reconstruct(ivec2 p){
  for(int y=0;y<2;++y)for(int x=0;x<2;++x){
   ivec2 k=clamp(origin+ivec2(x,y),ivec2(0),ivec2(extent.zw)-1);
   ivec2 guide=clamp(ivec2((vec2(k)+0.5)*vec2(extent.xy)/vec2(extent.zw)),ivec2(0),ivec2(extent.xy)-1);
+  if(SURFACE(guide).z<0.02)continue;
   float dz=abs(DEPTH(guide)-z);
   vec4 neighbor=SURFACE(guide);
   if(neighbor.z<0.02)continue;
