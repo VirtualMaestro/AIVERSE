@@ -39,4 +39,21 @@ public:
   return best;
  }
 };
+inline bool generateSdfBrick(const SdfGrid& grid,const SdfJob& job,
+ const SdfGeometryCache& cache,double truncation,SdfBrick& output){
+ if(grid.world!=job.key.world||job.geometryRevision!=cache.revision()||!cache.revision()||
+ job.key.level>=16||!std::isfinite(grid.baseVoxel)||grid.baseVoxel<=0||
+ !std::isfinite(truncation)||truncation<=0||truncation>std::numeric_limits<float>::max())return false;
+ double v=std::ldexp(grid.baseVoxel,int(job.key.level));
+ if(!std::isfinite(v))return false;
+ SdfBrick next;next.revision=job.geometryRevision;
+ for(int z=0;z<8;++z)for(int y=0;y<8;++y)for(int x=0;x<8;++x){
+  auto d=cache.nearest({grid.origin.x+(double(job.key.x)*8+x+.5)*v,
+   grid.origin.y+(double(job.key.y)*8+y+.5)*v,
+   grid.origin.z+(double(job.key.z)*8+z+.5)*v},truncation);
+  if(!d)return false;
+  next.distance[x+8*(y+8*z)]=float(*d);
+ }
+ output=next;return true;
+}
 }
