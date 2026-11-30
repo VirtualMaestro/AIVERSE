@@ -6,7 +6,7 @@ inline gfx::ComputeHandle createHybridLightingResolve(gfx::Device& dev,bool evid
  auto m=evidence?sdfLightingResolveMetal():hybridLightingResolveMetal();
  auto g=evidence?sdfLightingResolveGLSL():hybridLightingResolveGLSL();
  gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label=evidence?"SDF evidence":"Hybrid lighting";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=evidence?2:3;d.localSizeX=64;d.localSizeY=1;
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
  return dev.createCompute(d);
 }
 struct HybridLightingBuffer {gfx::BufferHandle handle{};uint64_t bytes{};};
