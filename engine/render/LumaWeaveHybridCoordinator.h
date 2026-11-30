@@ -46,7 +46,7 @@ public:
   // Reserve before allocating GPU resources to avoid losing ownership on growth.
   views_.reserve(views_.size()+1);
   auto runtime=std::make_unique<HybridViewRuntime>();
-  if(!runtime->ensure(*device_,key,w,h,limit,budget_-bytes(),modes))return nullptr;
+  if(!runtime->ensure(*device_,key,w,h,limit,budget_-bytes(),modes,owner_.pipelines().streaming.valid()))return nullptr;
   auto* result=runtime.get();
   views_.push_back({key,w,h,modes,std::move(runtime)});
   return result;
