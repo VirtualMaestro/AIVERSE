@@ -4,14 +4,16 @@
 namespace aiverse::render::hybrid {
 inline constexpr char upsampleBody[]=R"S(
 vec3 decodeOct(vec2 e){
- vec2 f=e*2.0-1.0;
+ vec2 f=clamp(e,vec2(-1.0),vec2(1.0));
  vec3 n=vec3(f,1.0-abs(f.x)-abs(f.y));
  if(n.z<0.0)n.xy=(1.0-abs(n.yx))*vec2(n.x>=0.0?1.0:-1.0,n.y>=0.0?1.0:-1.0);
  return normalize(n);
 }
 vec4 reconstruct(ivec2 p){
  float z=DEPTH(p);
- vec3 n=decodeOct(SURFACE(p).xy);
+ vec4 center=SURFACE(p);
+ if(center.z<0.02)return params.z>0.5?vec4(1.0,0.0,0.0,0.0):vec4(0.0);
+ vec3 n=decodeOct(center.xy);
  vec2 q=(vec2(p)+0.5)*vec2(extent.zw)/vec2(extent.xy)-0.5;
  ivec2 origin=ivec2(floor(q));
  vec2 frac=q-floor(q);
@@ -20,7 +22,9 @@ vec4 reconstruct(ivec2 p){
   ivec2 k=clamp(origin+ivec2(x,y),ivec2(0),ivec2(extent.zw)-1);
   ivec2 guide=clamp(ivec2((vec2(k)+0.5)*vec2(extent.xy)/vec2(extent.zw)),ivec2(0),ivec2(extent.xy)-1);
   float dz=abs(DEPTH(guide)-z);
-  float nd=max(dot(n,decodeOct(SURFACE(guide).xy)),0.0);
+  vec4 neighbor=SURFACE(guide);
+  if(neighbor.z<0.02)continue;
+  float nd=max(dot(n,decodeOct(neighbor.xy)),0.0);
   float w=(x==0?1.0-frac.x:frac.x)*(y==0?1.0-frac.y:frac.y);
   w*=exp(-dz*params.x)*pow(nd,params.y);
   sum+=LOW(k)*w;total+=w;
