@@ -25,6 +25,7 @@
 #include "LumaWeaveHybridNativeBatch.h"
 #include "LumaWeaveHybridAoOwner.h"
 #include "LumaWeaveHybridAoComposite.h"
+#include "LumaWeaveHybridAoSoftwarePublication.h"
 #include <functional>
 #include <utility>
 #include <cstring>
@@ -376,9 +377,22 @@ public:
         if(!ready()||nativeAoPending()||!settings.valid()||request.clearDepth!=1.f||
            !dev_->supportsCompute()||!dev_->gpuHealthy())return false;
         const bool native=!settings.softwareOnly&&dev_->info().rayTracingHardware&&dev_->info().rayTracing&&request.valid();
-        const bool software=settings.software.valid()&&sceneToken_&&settings.software.sceneToken==sceneToken_&&request.validForSoftware(settings.software.maxVisits);
+        const bool software=settings.software.matchesView(sceneToken_,dev_->gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits);
         if(!native&&!software)return false;
         nativeAoRequest_=request;nativeAoPbr_=settings;nativeAoStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;return true;
+    }
+    // Share a producer-owned BVH, pinning its exact published content through
+    // this submission. Hardware remains preferred unless softwareOnly is set.
+    bool configureHybridSharedAoPbr(const hybrid::HybridAoViewRequest& request,
+                                    hybrid::HybridAoPbrSettings settings,
+                                    hybrid::SdfBvhUpload& upload,
+                                    const hybrid::HybridAoSoftwareCertificate& certificate) {
+        if(!ready()||nativeAoPending()||!sceneToken_||
+           !request.validForSoftware(certificate.maxVisits))return false;
+        auto scene=hybrid::borrowHybridAoSoftwareScene(*dev_,upload,certificate,sceneToken_);
+        if(!scene)return false;
+        settings.software=*scene;
+        return configureHybridNativeAoPbr(request,settings);
     }
     uint64_t opaqueIndirectDiffuseTargetBudget() const override {
         // Charge the four reconstruction taps before allocating MRT textures.
@@ -421,7 +435,7 @@ public:
         hybrid::HybridBackendResources resources{};
         resources.nativeSceneReady=hybridNativeScene_.available&&hybridNativeScene_.textureCapacity&&d.textureTableCaps().supported;
         resources.nativeKernelReady=true; // owner creates/validates actual kernels before encoding
-        resources.softwareReady=settings.software.valid()&&settings.software.sceneToken==sceneToken_&&request.validForSoftware(settings.software.maxVisits);
+        resources.softwareReady=settings.software.matchesView(sceneToken_,d.gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits);
         aoBackend_=hybrid::selectHybridBackend(d,backendRequest,resources);
         const bool software=aoBackend_==hybrid::HybridTraceBackend::SoftwareCompute;
         const uint64_t revision=software?settings.software.revision:hybridNativeScene_.tableRevision;
