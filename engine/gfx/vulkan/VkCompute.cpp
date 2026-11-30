@@ -44,6 +44,15 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
                      : compileComputeProgram(desc.glsl,spirv,error_))) return {};
     VCompute compute;
     compute.rayQuery=rayQuery;
+    compute.sampledBindings=desc.sampledTextureSlots;
+    const auto& limits=gpuProps_.limits;
+    if(!bufferOnly&&!extended&&(compute.sampledBindings<8||compute.sampledBindings>12||
+       (compute.sampledBindings>8&&(rayQuery||desc.textureTableCapacity||
+        compute.sampledBindings>limits.maxPerStageDescriptorSamplers||compute.sampledBindings>limits.maxDescriptorSetSamplers||
+        compute.sampledBindings>limits.maxPerStageDescriptorSampledImages||compute.sampledBindings>limits.maxDescriptorSetSampledImages||
+        compute.sampledBindings+9>limits.maxPerStageResources)))){
+        error_="Vulkan: unsupported extended sampled compute layout";return {};
+    }
     compute.bufferPushConstants=bufferOnly;compute.storageUniforms=extended;
     compute.bufferBindings=extended?desc.storageUniformSlots:bufferOnly ? std::min(8u,std::min(
         gpuProps_.limits.maxPerStageDescriptorStorageBuffers,
@@ -85,6 +94,10 @@ ComputeHandle VulkanDevice::createCompute(const ComputeDesc& desc) {
             bindings[i]={i,extended&&i==8?VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
     }
     li.bindingCount=(bufferOnly||extended) ? compute.bufferBindings : rayQuery ? 18u : 17u;
+    if(!bufferOnly&&!extended&&compute.sampledBindings>8){
+        for(uint32_t i=8;i<compute.sampledBindings;++i)
+            bindings[li.bindingCount++]={18u+i-8u,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
+    }
     li.pBindings=bindings.data();
     if (vkCreateDescriptorSetLayout(device_,&li,nullptr,&compute.descriptorLayout)!=VK_SUCCESS) {
         error_="Vulkan: compute resource binding layout creation failed";
@@ -176,10 +189,10 @@ void VulkanDevice::setComputeBuffer(int slot,BufferHandle buffer) {
 
 void VulkanDevice::setComputeTexture(int slot,TextureHandle image) {
     if (!activeComputeId_ || (computes_.get(activeComputeId_)->bufferPushConstants||computes_.get(activeComputeId_)->storageUniforms) ||
-        slot<0 || slot>=int(computeSampled_.size()) ||
+        slot<0 || slot>=int(computes_.get(activeComputeId_)->sampledBindings) ||
         !textures_.get(image.id)) {
         computeStateValid_=false;
-        error_="Vulkan: compute sampled texture requires active pipeline and slot 0..7";
+        error_="Vulkan: compute sampled texture requires active pipeline and slot within pipeline sampled layout";
         return;
     }
     computeSampled_[size_t(slot)]=image;
@@ -261,7 +274,7 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     }
     std::array<VkDescriptorPoolSize,5> poolSizes{{
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,4},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,8},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,compute->sampledBindings},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,4},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1}
@@ -290,9 +303,9 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
 
     // Immutable addresses; no vector reallocation can invalidate the
     // VkWriteDescriptorSet pImageInfo/pBufferInfo pointers.
-    std::array<VkDescriptorImageInfo,12> images{};
+    std::array<VkDescriptorImageInfo,16> images{};
     std::array<VkDescriptorBufferInfo,33> buffers{};
-    std::array<VkWriteDescriptorSet,46> writes{};
+    std::array<VkWriteDescriptorSet,50> writes{};
     size_t writeCount=0;
     auto pushImage=[&](uint32_t binding,VkDescriptorType type,
                        VkDescriptorImageInfo* image) {
@@ -322,7 +335,7 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
     }
     // Mixed descriptor sets reserve all eight samplers, even for buffer-only shaders.
     // Populate unused entries with the device-owned texture, as for graphics draws.
-    const size_t sampledCount = (compute->bufferPushConstants || compute->storageUniforms) ? 0 : computeSampled_.size();
+    const size_t sampledCount = (compute->bufferPushConstants || compute->storageUniforms) ? 0 : compute->sampledBindings;
     for(size_t slot=0;slot<sampledCount;++slot) {
         const auto handle=computeSampled_[slot];
         const VTexture* t=handle.valid() ? textures_.get(handle.id) : &dummy_;
@@ -331,7 +344,7 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
             vkDestroyDescriptorPool(device_,pool,nullptr);return false;
         }
         images[4u+slot]={t->sampler,t->view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        pushImage(uint32_t(4u+slot),VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        pushImage(uint32_t(slot<8?4u+slot:18u+slot-8u),VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                   &images[4u+slot]);
     }
     for(size_t slot=0;slot<compute->bufferBindings;++slot) {
