@@ -22,6 +22,7 @@
 #include "RtReflections.h"
 #include "LumaWeaveHybridViewRuntime.h"
 #include "LumaWeaveHybridBackendPolicy.h"
+#include "LumaWeaveHybridNativeBatch.h"
 #include "LumaWeaveHybridCompositeBridge.h"
 #include <memory>
 #include <algorithm>
@@ -319,6 +320,14 @@ public:
     // reflection request path. Keep this separate from default Luma lighting.
     void requestHybridNativeScene(bool enabled) {hybridNativeRequested_=enabled;}
     const RtFrameResources& hybridNativeScene() const {return hybridNativeScene_;}
+    // One-shot externally prepared ray batch, consumed in resolve before PRISMA.
+    void configureHybridNativeBatch(hybrid::HybridTraceFrameBuffers buffers,
+        gfx::ComputeHandle query,gfx::ComputeHandle pack,gfx::ComputeHandle fuse,
+        hybrid::HybridNativePackParams params,uint64_t budget) {
+        nativeBatch_=buffers;nativeQuery_=query;nativePack_=pack;nativeFuse_=fuse;
+        nativeParams_=params;nativeBudget_=budget;nativeBatchPending_=true;
+    }
+    bool hybridNativeBatchEncoded() const {return nativeBatchEncoded_;}
     bool wantsSpecularGBuffer() const override {
         return (hybridRuntime_ && hybridCoordinator_ && (hybridModes_&1u)) || downstream_.wantsSpecularGBuffer();
     }
@@ -456,6 +465,11 @@ public:
     // tonemapping/presentation. No read/write feedback: additive blending only.
     void resolve(gfx::Device& device,const gfx::PassDesc& out,
                  const PostFrame& frame) override {
+        nativeBatchEncoded_=false;
+        if(nativeBatchPending_ && hybridNativeRequested_ && hybridNativeScene_.available && &device==dev_) {
+            nativeBatchEncoded_=hybrid::encodeHybridNativeBatch(device,hybridNativeScene_,nativeQuery_,nativePack_,nativeFuse_,nativeBatch_,nativeParams_,nativeBudget_,[&](){return device.gpuHealthy();});
+        }
+        nativeBatchPending_=false;
         last_=frame_;
         const bool sameMaterial=material_.valid() && receiverDepth_.valid() && materialToken_==sceneToken_ &&
             materialWidth_==uint32_t(viewWidth_) &&
@@ -551,6 +565,11 @@ public:
     }
 
 private:
+    hybrid::HybridTraceFrameBuffers nativeBatch_{};
+    gfx::ComputeHandle nativeQuery_{},nativePack_{},nativeFuse_{};
+    hybrid::HybridNativePackParams nativeParams_{};
+    uint64_t nativeBudget_{};
+    bool nativeBatchPending_{},nativeBatchEncoded_{};
     bool hybridNativeRequested_{};
     RtFrameResources hybridNativeScene_{};
     const hybrid::HybridCoordinator* hybridCoordinator_{};
