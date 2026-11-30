@@ -21,8 +21,8 @@ inline gfx::ComputeHandle createFusedPipeline(gfx::Device& dev){
  return dev.createCompute(d);
 }
 inline gfx::TextureHandle allocateFusedHits(gfx::Device& dev,uint32_t w,uint32_t h,uint64_t budget){
- if(!w||!h||w>16384||h>16384||uint64_t(w)*h*16>budget||!dev.gpuHealthy()) return {};
- gfx::TextureDesc d{};d.width=w;d.height=h;d.format=gfx::PixelFormat::RGBA32F;
+ if(!w||!h||w>16384||h>16384||uint64_t(w)*h*8>budget||!dev.gpuHealthy()) return {};
+ gfx::TextureDesc d{};d.width=w;d.height=h;d.format=gfx::PixelFormat::RGBA16F;
  d.filter=gfx::Filter::Nearest;d.storage=true;d.label="LumaWeave fused hits";
  return dev.createTexture(d);
 }
