@@ -24,7 +24,7 @@ std::optional<SdfStreamingPlan> planSdfStreaming(const SdfClipmap& source,
    const auto& p=source.pages()[*a];
    uint64_t rev=uint64_t(p.revisionLo)|(uint64_t(p.revisionHi)<<32);
    uint64_t gen=uint64_t(p.generationLo)|(uint64_t(p.generationHi)<<32);
-   if(!(p.flags&1u)||!gen||!rev||rev!=revision(key)||p.slot>=slots||used[p.slot])continue;
+   if((p.flags!=1u&&p.flags!=5u)||!gen||!rev||rev!=revision(key)||p.slot>=slots||used[p.slot])continue;
    if(out.retained.size()>=copyBudget/cost)continue;
    used[p.slot]=1;retained[*b]=1;
    out.retained.push_back({*a,*b,p.slot,p.slot,rev,gen});
@@ -32,7 +32,7 @@ std::optional<SdfStreamingPlan> planSdfStreaming(const SdfClipmap& source,
  }
  for(uint32_t i=0;i<slots;++i)if(!used[i])out.freeSlots.push_back(i);
  // Destination must be a fresh empty clipmap; retained mask suppresses copies.
- for(const auto& p:dest.pages())if(p.flags&1u)return std::nullopt;
+ for(const auto& p:dest.pages())if(p.flags!=0u)return std::nullopt;
  out.missing=selectSdfRequests(dest,grid,eye,
   std::min(requestLimit,uint32_t(out.freeSlots.size())),[&](const SdfBrickKey& key){
    auto i=dest.index(key);return !i||retained[*i]||!revision(key);
