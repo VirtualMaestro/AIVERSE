@@ -6,6 +6,7 @@ class HybridPipelineOwner {
  gfx::Device* device_{};
  HybridPipelines pipelines_{};
  gfx::ComputeHandle composite_{};
+ bool extendedComposite_{};
  LumaWeaveGraphicsUseGate gate_{};
 public:
  HybridPipelineOwner()=default;
@@ -13,6 +14,7 @@ public:
  HybridPipelineOwner& operator=(const HybridPipelineOwner&)=delete;
  const HybridPipelines& pipelines() const noexcept{return pipelines_;}
  gfx::ComputeHandle composite() const noexcept{return composite_;}
+ bool extendedComposite()const{return extendedComposite_;}
  bool init(gfx::Device& dev){
   if(device_)return device_==&dev&&pipelines_.valid()&&composite_.valid();
   if(!dev.supportsCompute()||!dev.gpuHealthy())return false;
@@ -24,7 +26,11 @@ public:
   pipelines_.trace=createFusedPipeline(dev);
   pipelines_.resolve=createResolvePipeline(dev);
   if(!pipelines_.valid()){release();return false;}
-  composite_=createCompositePipeline(dev);
+  if(dev.info().backend==gfx::Backend::Vulkan){
+   composite_=createCompositePipeline(dev,true);
+   extendedComposite_=composite_.valid();
+  }
+  if(!composite_.valid())composite_=createCompositePipeline(dev);
   if(!composite_.valid()){release();return false;}
   return true;
  }
@@ -40,7 +46,7 @@ private:
  void release(){
   if(device_)for(auto* p:{&pipelines_.depth,&pipelines_.pack,&pipelines_.trace,&pipelines_.resolve,&pipelines_.streaming,&composite_})
    if(p->valid())device_->destroyCompute(*p);
-  composite_={};pipelines_={};device_=nullptr;gate_.afterGpuIdle();
+  extendedComposite_=false;composite_={};pipelines_={};device_=nullptr;gate_.afterGpuIdle();
  }
 };
 }
