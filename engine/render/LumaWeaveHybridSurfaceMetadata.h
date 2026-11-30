@@ -58,7 +58,7 @@ kernel void resolveMetadata(const device Hit* hits [[buffer(0)]],const device Me
 }
 inline gfx::ComputeHandle createHybridMetadata(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=hybridMetadataMetal(),g=hybridMetadataGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Surface metadata";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=3;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ auto m=hybridMetadataMetal(),g=hybridMetadataGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Surface metadata";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
 }
 inline bool dispatchHybridMetadata(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer hits,HybridLightingBuffer metadata,HybridLightingBuffer results,uint32_t count,uint32_t triangles,uint64_t budget){
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!count||!triangles||count>budget)return false;
