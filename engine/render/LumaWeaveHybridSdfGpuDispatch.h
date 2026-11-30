@@ -10,7 +10,7 @@ inline gfx::ComputeHandle createSdfGenerationPipeline(gfx::Device& dev,bool bvh)
  gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();
  d.label=bvh?"SDF BVH generation":"SDF reference generation";
  d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;
- d.storageUniformSlots=bvh?3:2;d.localSizeX=64;d.localSizeY=1;
+ d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
  return dev.createCompute(d);
 }
 struct SdfGenerationBuffers {
