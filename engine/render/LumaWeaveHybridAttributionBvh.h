@@ -64,7 +64,7 @@ kernel void attributeBvh(const device Triangle* triangles [[buffer(0)]],const de
 }
 inline gfx::ComputeHandle createHybridAttributionBvh(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=hybridAttributionBvhMetal(),g=hybridAttributionBvhGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Surface BVH attribution";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=4;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ auto m=hybridAttributionBvhMetal(),g=hybridAttributionBvhGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Surface BVH attribution";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
 }
 inline bool dispatchHybridAttributionBvh(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer triangles,HybridLightingBuffer nodes,HybridLightingBuffer rays,HybridLightingBuffer hits,const uint32_t (&counts)[4],uint64_t budget){
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!counts[0]||!counts[1]||!counts[2]||!counts[3]||counts[0]>budget/8/counts[3])return false;
