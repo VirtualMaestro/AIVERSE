@@ -63,7 +63,7 @@ kernel void generateRegionalPlanet(const device float* heights [[buffer(0)]],dev
 inline gfx::ComputeHandle createSdfRegionalPlanetPipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=sdfRegionalPlanetMetal(),g=sdfRegionalPlanetGLSL();gfx::ComputeDesc d{};
- d.msl=m.c_str();d.glsl=g.c_str();d.label="Regional planet SDF";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=2;d.localSizeX=64;d.localSizeY=1;
+ d.msl=m.c_str();d.glsl=g.c_str();d.label="Regional planet SDF";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
  return dev.createCompute(d);
 }
 inline bool dispatchSdfRegionalPlanet(gfx::Device& dev,gfx::ComputeHandle p,const SdfHeightBuffers& b,const SdfRegionalPlanetParams& u,uint64_t budget){
