@@ -1,6 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiTemporalDispatch.h"
 #include "LumaWeaveDdgiVisibilityDispatch.h"
+#include "LumaWeaveDdgiScrollDispatch.h"
 namespace aiverse::render::hybrid {
 // One owner per volume, ordered device stream. Explicit shutdown required.
 class DdgiHistoryResources {
@@ -45,6 +46,16 @@ public:
  bool acquire(uint64_t geometry,uint64_t lighting,gfx::TextureHandle& irr,gfx::TextureHandle& vis){
   irr={};vis={};if(!device_||state_.needsReset(geometry,lighting))return false;
   mark();irr=irradiance_[state_.current()];vis=visibility_[state_.current()];return true;
+ }
+ bool scroll(gfx::ComputeHandle pipeline,gfx::BufferHandle remap,uint32_t capacity,
+ uint64_t geometry,uint64_t lighting,uint64_t maxTexels){
+  if(!device_||state_.needsReset(geometry,lighting)||capacity<irr_.probes)return false;
+  uint64_t ni=uint64_t(irr_.width)*irr_.height,nv=uint64_t(vis_.width)*vis_.height;
+  if(ni>maxTexels||nv>maxTexels-ni)return false;
+  mark();auto c=state_.current(),n=state_.destination();
+  bool a=dispatchDdgiScroll(*device_,pipeline,irradiance_[c],irradiance_[n],remap,irr_,capacity,ni);
+  bool v=a&&dispatchDdgiScroll(*device_,pipeline,visibility_[c],visibility_[n],remap,vis_,capacity,nv);
+  return state_.publish(geometry,lighting,a,v);
  }
  void invalidate(){state_.invalidate();}
  void shutdownAfterGpuIdle(){
