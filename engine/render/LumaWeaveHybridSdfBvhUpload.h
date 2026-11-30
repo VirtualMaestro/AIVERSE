@@ -63,7 +63,7 @@ public:
  uint64_t contentVersion()const{return valid_?version_:0;}
  std::optional<SdfBvhSubmissionView> borrowForSubmission(gfx::Device& dev,uint64_t expectedVersion){
   const uint64_t fence=dev.gpuSubmissionFence(),completed=dev.gpuCompletedFence();
-  if(!valid_||dev_!=&dev||!expectedVersion||expectedVersion!=version_||
+  if(!valid_||pending_||!used_||!fence_||fence_>fence||dev_!=&dev||!expectedVersion||expectedVersion!=version_||
    !mirror_.originKnown||!mirror_.origin.finite()||!std::isfinite(mirror_.coordinateError)||
    mirror_.coordinateError<0||!dev.gpuHealthy()||!fence||fence<=completed||fence<borrowFence_)return std::nullopt;
   // Independent of the SDF producer's markUse/markSubmitted protocol.
