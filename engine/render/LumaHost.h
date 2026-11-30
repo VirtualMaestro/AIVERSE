@@ -2,6 +2,7 @@
 #include "engine/data/Json.h"
 #include "engine/render/LumaWeavePostProcess.h"
 #include "engine/render/LumaWeaveHybridHost.h"
+#include "engine/render/LumaWeaveDdgiHost.h"
 namespace aiverse::render {
 // Explicit native owner. Unsupported auto mode retains the existing LightSystem.
 // Settings (map/recipe "luma" block):
@@ -19,6 +20,7 @@ struct LumaHost {
     std::unique_ptr<render::LumaWeavePostProcess> pipeline;
     hybrid::HybridHost mobileHybrid;
     bool mobileHybridEnabled=false;
+    std::unique_ptr<hybrid::DdgiHost> mobileDdgi;
     render::LumaWeaveRegistry sources;
     render::LumaWeaveClusters clusters;
     render::GiGpuBvh geometry;
@@ -189,6 +191,13 @@ struct LumaHost {
     bool endMobileHybridFrame(uint64_t submittedFence) {
         return mobileHybridEnabled&&mobileHybrid.endFrame(submittedFence);
     }
+    bool enableMobileDdgi(gfx::Device& d,uint64_t cpuBytes,uint64_t gpuBytes,uint64_t minRays,uint64_t maxRays) {
+        if(!enabled||!pipeline||mobileDdgi||!maxRays||minRays>maxRays)return false;
+        auto host=std::make_unique<hybrid::DdgiHost>(minRays,maxRays);
+        if(!host->initialize(d,cpuBytes,gpuBytes))return false;
+        mobileDdgi=std::move(host);return true;
+    }
+    hybrid::DdgiHost* ddgiHost(){return mobileDdgi.get();}
     void presented() {
         if(!enabled)return;
         if(!pipeline->stats().composited)throw std::runtime_error("Luma did not compose the requested view");
@@ -199,6 +208,7 @@ struct LumaHost {
         if(!d.waitForSubmittedGpuWork() || !d.waitForResourceIdle())return false;
         if(mobileHybridEnabled&&!mobileHybrid.shutdown(lumaWeaveCompletedFence(d)))return false;
         mobileHybridEnabled=false;
+        if(mobileDdgi){mobileDdgi->shutdownAfterGpuIdle();mobileDdgi.reset();}
         pipeline->pollGpu();
         if(!pipeline->drainRetiredAfterGpuIdle() || !pipeline->shutdown())return false;
         pipeline.reset();enabled=false;return true;
