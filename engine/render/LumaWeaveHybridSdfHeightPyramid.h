@@ -56,6 +56,36 @@ public:
   }
   return std::isfinite(best)?std::optional<double>(best):std::nullopt;
  }
+ // Refine nearest bounds first; unvisited frontier remains a valid lower bound.
+ std::optional<double> adaptiveLowerDistance(SdfVec3 p,uint32_t targetLevel,uint64_t visits)const{
+  if(!p.finite()||targetLevel>=levels_.size()||!visits)return std::nullopt;
+  struct Item {uint32_t level,i,j;double d;};
+  auto distance=[&](uint32_t level,uint32_t i,uint32_t j){
+   const auto& l=levels_[level];const auto& r=l.cells[size_t(j)*l.nx+i];
+   double span=std::ldexp(step_,int(level));
+   auto axis=[](double v,double lo,double hi){return std::max({lo-v,v-hi,0.0});};
+   return std::hypot(axis(p.x,x_+i*span,x_+std::min((double(i)+1)*span,(nx_-1)*step_)),
+    axis(p.y,r.lo,r.hi),axis(p.z,z_+j*span,z_+std::min((double(j)+1)*span,(nz_-1)*step_)));
+  };
+  auto cmp=[](const Item& a,const Item& b){return a.d>b.d;};
+  uint32_t top=uint32_t(levels_.size()-1);
+  std::vector<Item> heap{{top,0,0,distance(top,0,0)}};
+  uint64_t used=1;
+  while(!heap.empty()){
+   auto a=heap.front();
+   if(!std::isfinite(a.d))return std::nullopt;
+   if(a.level==targetLevel||visits-used<4)return a.d;
+   std::pop_heap(heap.begin(),heap.end(),cmp);heap.pop_back();
+   const auto& child=levels_[a.level-1];
+   for(uint32_t dz=0;dz<2;++dz)for(uint32_t dx=0;dx<2;++dx){
+    uint64_t i=uint64_t(a.i)*2+dx,j=uint64_t(a.j)*2+dz;
+    if(i>=child.nx||j>=child.nz)continue;
+    double d=distance(a.level-1,uint32_t(i),uint32_t(j));if(!std::isfinite(d))return std::nullopt;
+    heap.push_back({a.level-1,uint32_t(i),uint32_t(j),d});std::push_heap(heap.begin(),heap.end(),cmp);++used;
+   }
+  }
+  return std::nullopt;
+ }
  size_t levels()const{return levels_.size();}
 };
 }
