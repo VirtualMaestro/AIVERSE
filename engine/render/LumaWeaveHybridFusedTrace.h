@@ -1,0 +1,93 @@
+#pragma once
+#include "LumaWeaveHybridRayGeneration.h"
+#include "LumaWeaveHybridScreenShaders.h"
+#include <string>
+namespace aiverse::render::hybrid {
+inline constexpr char fusedUniformBlock[]=R"S(
+struct FusedU {
+ mat4 vp; mat4 invVP;
+ uvec4 rects[15];
+ uvec4 extent; // base width,height,levels,budget
+ vec4 eye; vec4 light;
+ vec4 params; // distance,normal bias,device thickness,startT
+ uvec4 flags; // mode,zeroToOne,flipY,reversedZ
+ uvec4 frame; // frame seed, output width,height,reserved
+};
+)S";
+inline constexpr char fusedBody[]=R"S(
+HYBRID_FN vec3 hybridOct(vec2 e){
+ vec3 n=vec3(e,1.0-abs(e.x)-abs(e.y));
+ float t=max(-n.z,0.0);
+ n.x+=n.x>=0.0?-t:t; n.y+=n.y>=0.0?-t:t;
+ return normalize(n);
+}
+HYBRID_FN uint hybridHash(uint x){
+ x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;return x^(x>>16u);
+}
+HYBRID_FN vec2 hybridRandom(uvec2 p,uint frame){
+ uint h=hybridHash(p.x^hybridHash(p.y)^hybridHash(frame));
+ return vec2(float(h&65535u),float(h>>16u))/65536.0;
+}
+)S";
+inline constexpr char fusedMain[]=R"S(
+ if(any(GE(p,u.frame.yz))) RETURN;
+ uvec2 fp=min(uvec2((vec2(p)+vec2(0.5))*vec2(u.extent.xy)/vec2(u.frame.yz)),u.extent.xy-uvec2(1));
+ float z=LOAD_DEPTH(fp);
+ vec4 result=vec4(3,0,0,0);
+ if((u.flags.w!=0u?1.0-z:z)<1.0){
+  vec4 pos=hybridUnproject(vec2(fp)+vec2(0.5),z,u.invVP,vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u);
+  vec4 surf=LOAD_SURFACE(fp);
+  vec3 N=hybridOct(surf.xy);
+  if(pos.w>0.0 && length(u.eye.xyz-pos.xyz)>1e-6 && (u.flags.x!=2u||length(u.light.xyz)>1e-6)){
+   vec3 D=hybridDirection(pos.xyz,N,u.eye.xyz,u.light.xyz,surf.z,hybridRandom(p,u.frame.x),u.flags.x);
+   vec3 origin=pos.xyz+N*u.params.y;
+   vec4 a=hybridProject(origin,u.vp,vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u,u.flags.w!=0u);
+   vec4 b=hybridProject(origin+D*u.params.x,u.vp,vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u,u.flags.w!=0u);
+   if(a.w>0.0&&b.w>0.0&&a.z>=0.0&&a.z<=1.0&&b.z>=0.0&&b.z<=1.0)
+    result=TRACE(a.xyz,b.xyz);
+  }
+ }
+ STORE(result);
+)S";
+inline std::string fusedGLSLSource(){
+ return std::string(R"S(#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,rgba32f) writeonly uniform image2D dst;
+layout(binding=4) uniform sampler2D hybridDepthAtlas;
+layout(binding=5) uniform sampler2D depthTex;
+layout(binding=6) uniform sampler2D surfaceTex;
+#define HYBRID_FN
+)S")+screenTraceGLSL+fusedUniformBlock+R"S(
+layout(std140,binding=16) uniform Block { FusedU u; };
+#define GE(a,b) greaterThanEqual(a,b)
+#define RETURN return
+#define LOAD_DEPTH(p) texelFetch(depthTex,ivec2(p),0).r
+#define LOAD_SURFACE(p) texelFetch(surfaceTex,ivec2(p),0)
+#define TRACE(a,b) hybridTrace(u.rects,a,b,u.extent.xy,u.extent.z,u.extent.w,u.params.z,u.params.w)
+#define STORE(r) imageStore(dst,ivec2(p),r)
+)S"+rayGenerationBody+fusedBody+"void main(){uvec2 p=gl_GlobalInvocationID.xy;"+fusedMain+"}";
+}
+inline std::string fusedMetalSource(){
+ return std::string(screenTraceMetal)+R"S(
+#define vec2 float2
+#define vec3 float3
+#define vec4 float4
+#define uvec2 uint2
+#define uvec4 uint4
+#define mat4 float4x4
+#define HYBRID_FN static
+#define GE(a,b) ((a)>=(b))
+#define RETURN return
+#define LOAD_DEPTH(p) depthTex.read(p).r
+#define LOAD_SURFACE(p) surfaceTex.read(p)
+#define TRACE(a,b) hybridTrace(atlas,u.rects,a,b,u.extent.xy,u.extent.z,u.extent.w,u.params.z,u.params.w)
+#define STORE(r) dst.write(r,p)
+)S"+fusedUniformBlock+rayGenerationBody+fusedBody+R"S(
+kernel void fusedMainKernel(texture2d<float,access::write> dst [[texture(0)]],
+ texture2d<float,access::read> atlas [[texture(4)]],
+ texture2d<float,access::read> depthTex [[texture(5)]],
+ texture2d<float,access::read> surfaceTex [[texture(6)]],
+ constant FusedU& u [[buffer(8)]],uint2 p [[thread_position_in_grid]]){
+)S"+fusedMain+"}";
+}
+}
