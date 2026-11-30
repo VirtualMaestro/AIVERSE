@@ -5953,17 +5953,12 @@ if(AIVERSE_BUILD_TESTS)
     foreach(_aiverse_target IN LISTS _aiverse_all_targets)
         if(_aiverse_target MATCHES "^aiverse_physis_.*_tests?$")
             list(APPEND _aiverse_physis_test_targets ${_aiverse_target})
+            if(EMSCRIPTEN)   # the tests catch exceptions (off by default in wasm); big grids need a growable heap
+                target_compile_options(${_aiverse_target} PRIVATE -fexceptions)
+                target_link_options(${_aiverse_target} PRIVATE -fexceptions -sALLOW_MEMORY_GROWTH=1)
+            endif()
         endif()
     endforeach()
-    # PHYSIS tests assert rejections with try/catch; Emscripten disables
-    # C++ exception catching unless it is enabled per target. Large grid
-    # tests also outgrow the default fixed wasm heap.
-    if(EMSCRIPTEN)
-        foreach(_aiverse_target IN LISTS _aiverse_physis_test_targets)
-            target_compile_options(${_aiverse_target} PRIVATE -fexceptions)
-            target_link_options(${_aiverse_target} PRIVATE -fexceptions -sALLOW_MEMORY_GROWTH=1)
-        endforeach()
-    endif()
     add_custom_target(aiverse_physis_tests)
     if(_aiverse_physis_test_targets)
         add_dependencies(aiverse_physis_tests ${_aiverse_physis_test_targets})
