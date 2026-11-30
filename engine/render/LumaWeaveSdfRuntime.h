@@ -19,6 +19,11 @@ class SparseSdfRuntime {
  bool unknown_{};
  void mark(){auto f=device_->gpuSubmissionFence();unknown_|=!f;fence_=std::max(fence_,f);}
 public:
+ bool matchesGridRevision(const gfx::Device& d,uint64_t grid,uint64_t revision)const{
+  if(device_!=&d||grid_!=grid||!revision||minimumRevision_!=revision)return false;
+  for(const auto& item:resident_)if(item.second.second!=revision)return false;
+  return true;
+ }
  bool initialize(gfx::Device& d,uint64_t grid,uint32_t bricks,uint32_t pages,float truncation,uint64_t budget){
   if(device_||!grid||!std::isfinite(truncation)||truncation<=0||!bricks||bricks>UINT32_MAX/256u||uint64_t(bricks)*2>pages)return false;
   auto residency=std::make_unique<SdfGpuResidency>(bricks);
