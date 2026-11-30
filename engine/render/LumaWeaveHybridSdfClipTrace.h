@@ -21,7 +21,9 @@ inline constexpr char sdfClipTraceBody[]=R"S(
    Level level=levels[l];uint page;vec3 local;
    if(!sdfLookupLevel(p,level.originVoxel,level.layout,counts.z,page,local))continue;
    Page pg=pages[page];
-   if(!sdfLookupPageValid(pg.identity,pg.metadata,uvec2(limits.z,limits.w),counts.w))continue;
+   uvec4 expected=identities[page];
+   if(pg.identity.x!=expected.x||pg.identity.y!=expected.y||pg.identity.z!=expected.z)continue;
+   if(!sdfLookupPageValid(pg.identity,pg.metadata,uvec2(expected.w,expectedRevisions[page]),counts.w))continue;
    uint cells=level.layout.z;if(cells<4u||cells>32u)continue;
    uint n=cells+3u,wp=(n*n*n+1u)/2u;
    if(pg.identity.x>=limits.y/wp)continue;
@@ -62,6 +64,8 @@ layout(std430,binding=1) readonly buffer Rays{Ray rays[];};
 layout(std430,binding=2) writeonly buffer Hits{Hit hits[];};
 layout(std430,binding=3) readonly buffer Levels{Level levels[];};
 layout(std430,binding=4) readonly buffer Pages{Page pages[];};
+layout(std430,binding=5) readonly buffer Identities{uvec4 identities[];};
+layout(std430,binding=6) readonly buffer Revisions{uint expectedRevisions[];};
 layout(std140,binding=8) uniform Params{uvec4 counts,limits;vec4 settings;};
 #define FLOAT(x) uintBitsToFloat(x)
 )S")+sdfUnifiedSampleGLSL()+sdfClipLookupGLSL()+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+sdfClipTraceBody+"}";
@@ -81,11 +85,11 @@ struct Params{uint4 counts,limits;float4 settings;};
 #define uvec2 uint2
 #define uvec3 uint3
 #define uvec4 uint4
-kernel void traceClip(const device uint* words [[buffer(0)]],const device Ray* rays [[buffer(1)]],device Hit* hits [[buffer(2)]],const device Level* levels [[buffer(3)]],const device Page* pages [[buffer(4)]],constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
+kernel void traceClip(const device uint* words [[buffer(0)]],const device Ray* rays [[buffer(1)]],device Hit* hits [[buffer(2)]],const device Level* levels [[buffer(3)]],const device Page* pages [[buffer(4)]],const device uint4* identities [[buffer(5)]],const device uint* expectedRevisions [[buffer(6)]],constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=u.counts,limits=u.limits;float4 settings=u.settings;
 )S"+sdfClipTraceBody+"}";
 }
 // Requires globally certified distance bounds, uniform brick cell count,
-// immutable slots and common revision across all levels. No local-only
+// immutable slots and independent expected identity and revision arrays. No local-only
 // distance estimates: steps may cross brick boundaries.
 }
