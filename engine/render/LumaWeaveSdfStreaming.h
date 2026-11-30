@@ -48,6 +48,16 @@ public:
   }
   return done;
  }
+ // Reconcile desired CPU bricks after GPU eviction; bounded by desired capacity.
+ size_t reconcile(const SparseSdfRuntime& gpu){
+  size_t added=0;
+  for(const auto& item:desired_){
+   const auto* brick=cpu_.find(item.first);
+   if(brick&&brick->revision==item.second&&!gpu.resident(item.first,item.second))
+    added+=pending_.insert(item.first).second?1:0;
+  }
+  return added;
+ }
  size_t pending()const{return pending_.size();}
 };
 }
