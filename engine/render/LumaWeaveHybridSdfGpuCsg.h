@@ -60,7 +60,7 @@ kernel void generateCsg(const device float2* base [[buffer(0)]],const device Vol
 inline gfx::ComputeHandle createSdfGpuCsgPipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=sdfGpuCsgMetal(),g=sdfGpuCsgGLSL();gfx::ComputeDesc d{};
- d.msl=m.c_str();d.glsl=g.c_str();d.label="Signed volumetric CSG";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=3;d.localSizeX=64;d.localSizeY=1;
+ d.msl=m.c_str();d.glsl=g.c_str();d.label="Signed volumetric CSG";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
  return dev.createCompute(d);
 }
 inline bool dispatchSdfGpuCsg(gfx::Device& dev,gfx::ComputeHandle p,
