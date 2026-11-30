@@ -21,6 +21,7 @@
 #include "LumaWeaveGpuPacket.h"
 #include "RtReflections.h"
 #include "LumaWeaveHybridViewRuntime.h"
+#include "LumaWeaveHybridBackendPolicy.h"
 #include "LumaWeaveHybridCompositeBridge.h"
 #include <memory>
 #include <algorithm>
@@ -506,7 +507,12 @@ public:
                 last_.composited=additiveCompose(device,direct,shaded);
             }
         }
-        if(hybridRuntime_ && hybridPipelines_ && hybridModes_ && downstream_.linearScene() &&
+        // Portable backends keep the authored downstream PRISMA effects.
+        // Do not attempt Metal/Vulkan-only hybrid compute on GLES/GL.
+        const bool hybridComputeBackend =
+            device.info().backend==gfx::Backend::Metal || device.info().backend==gfx::Backend::Vulkan;
+        if(hybridComputeBackend && device.supportsCompute() && device.gpuHealthy() &&
+           hybridRuntime_ && hybridPipelines_ && hybridModes_ && downstream_.linearScene() &&
            hybridSurface_.valid() && hybridSurfaceW_==viewWidth_ && hybridSurfaceH_==viewHeight_ &&
            scene_.depthTarget.valid() && scene_.colorTarget.valid()) {
             hybridEncoded_=hybridRuntime_->run(device,*hybridPipelines_,scene_.depthTarget,
