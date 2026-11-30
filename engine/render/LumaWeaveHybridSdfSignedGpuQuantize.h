@@ -71,7 +71,7 @@ kernel void quantizeSigned(const device float2* intervals [[buffer(0)]],device u
 inline gfx::ComputeHandle createSdfSignedGpuQuantize(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=sdfSignedGpuQuantizeMetal(),g=sdfSignedGpuQuantizeGLSL();gfx::ComputeDesc d{};
- d.msl=m.c_str();d.glsl=g.c_str();d.label="Signed SDF quantization";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=3;d.localSizeX=64;
+ d.msl=m.c_str();d.glsl=g.c_str();d.label="Signed SDF quantization";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;
  return dev.createCompute(d);
 }
 inline bool dispatchSdfSignedGpuQuantize(gfx::Device& dev,gfx::ComputeHandle p,
