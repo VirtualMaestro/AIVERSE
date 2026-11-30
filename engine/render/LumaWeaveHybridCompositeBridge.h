@@ -3,6 +3,7 @@
 namespace aiverse::render::hybrid {
 struct CompositeInputs {
  gfx::TextureHandle scene{},material{},specularWeight{},environment{},selectedDirect{},neutral{};
+ gfx::TextureHandle depth{},surface{};
  bool indirectDisjoint{},directLobeExact{},environmentLobeExact{};
 };
 struct CompositeResult { bool encoded{};uint32_t modes{}; };
@@ -24,7 +25,7 @@ inline CompositeResult compositeView(gfx::Device& dev,const HybridCoordinator& c
  (modes&4u)?in.selectedDirect:in.neutral};
  // Material is read unconditionally by current shader, so require a
  // full-resolution neutral texture when indirect is disabled.
- if(!dispatchComposite(dev,coordinator.compositePipeline(),inputs,output,w,h,modes))return {};
+ if(!dispatchComposite(dev,coordinator.compositePipeline(),inputs,output,w,h,modes,in.depth,in.surface))return {};
  return {true,modes};
 }
 }
