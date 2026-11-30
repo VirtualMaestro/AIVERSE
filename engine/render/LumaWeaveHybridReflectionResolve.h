@@ -55,7 +55,7 @@ kernel void reflectionResolve(const device Input* inputs [[buffer(0)]],device fl
 struct alignas(16) HybridReflectionResolveParams{uint32_t counts[4];float settings[4];};
 inline gfx::ComputeHandle createHybridReflectionResolve(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=hybridReflectionResolveMetal(),g=hybridReflectionResolveGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="GGX reflection resolve";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=2;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ auto m=hybridReflectionResolveMetal(),g=hybridReflectionResolveGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="GGX reflection resolve";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
 }
 inline bool dispatchHybridReflectionResolve(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer in,HybridLightingBuffer out,const HybridReflectionResolveParams& u,uint64_t budget){
  uint32_t n=u.counts[0];float cap=u.settings[0];
