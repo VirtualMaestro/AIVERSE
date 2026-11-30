@@ -314,13 +314,18 @@ public:
         downstream_.acceptSurfaceGBuffer(texture,w,h);
     }
     // RT reflections (RtReflections.h) are composited by the downstream PRISMA.
-    bool wantsRayTracedReflections() const override {return downstream_.wantsRayTracedReflections();}
+    bool wantsRayTracedReflections() const override {return hybridNativeRequested_ || downstream_.wantsRayTracedReflections();}
+    // Explicit opt-in; renderer builds the existing RT scene through its
+    // reflection request path. Keep this separate from default Luma lighting.
+    void requestHybridNativeScene(bool enabled) {hybridNativeRequested_=enabled;}
+    const RtFrameResources& hybridNativeScene() const {return hybridNativeScene_;}
     bool wantsSpecularGBuffer() const override {
         return (hybridRuntime_ && hybridCoordinator_ && (hybridModes_&1u)) || downstream_.wantsSpecularGBuffer();
     }
     // RT reflection hits are lit by the published LumaWeave lights too (RtReflectionShaders.h rtrLumaLights):
     // the frame carries this view's packet while LumaWeave is on and has sources.
     void acceptRayTracing(const RtFrameResources& frame) override {
+        if(hybridNativeRequested_)hybridNativeScene_=frame;
         if(!enabled_ || quality_==LumaWeaveQuality::Off || !sourcesPublished_ || !rtPacket_ || rtPacket_->lights.empty()) {
             downstream_.acceptRayTracing(frame);
             return;
@@ -401,6 +406,7 @@ public:
     }
 
     gfx::PassDesc scenePass(const gfx::PassDesc& out,int w,int h) override {
+        hybridNativeScene_={};
         hybridSurface_={};hybridWeight_={};hybridEnvironment_={};hybridEncoded_=false;hybridCompositedModes_=0;
         collectRetiredTextures();
         if(!sceneToken_)sceneToken_=++autoViewSerial_;
@@ -545,6 +551,8 @@ public:
     }
 
 private:
+    bool hybridNativeRequested_{};
+    RtFrameResources hybridNativeScene_{};
     const hybrid::HybridCoordinator* hybridCoordinator_{};
     hybrid::CompositeInputs hybridCompositeInputs_{};
     gfx::TextureHandle hybridCompositeOutput_{},hybridWeight_{},hybridEnvironment_{};
