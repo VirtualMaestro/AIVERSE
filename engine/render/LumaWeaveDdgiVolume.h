@@ -63,6 +63,20 @@ public:
   auto& p=probes_[i];if(p.offset[0]==v[0]&&p.offset[1]==v[1]&&p.offset[2]==v[2])return true;
   p=DdgiProbe{};for(int j=0;j<3;++j)p.offset[j]=v[j];++offsetRevision_;return true;
  }
+ // Caller supplies validated new-to-old mapping and synchronizes GPU history.
+ bool remap(const DdgiVolumeDesc& next,const std::vector<uint32_t>& previous){
+  if(next.grid!=desc_.grid||next.volume!=desc_.volume||next.cascade!=desc_.cascade||
+     next.dimensions!=desc_.dimensions||next.spacing!=desc_.spacing||
+     previous.size()!=probes_.size()||offsetRevision_==UINT64_MAX)return false;
+  for(double x:next.origin)if(!std::isfinite(x))return false;
+  std::vector<DdgiProbe> data(probes_.size());
+  for(size_t i=0;i<previous.size();++i){
+   if(previous[i]==UINT32_MAX)continue;
+   if(previous[i]>=probes_.size())return false;
+   data[i]=probes_[previous[i]];
+  }
+  probes_.swap(data);desc_=next;++offsetRevision_;return true;
+ }
  uint64_t offsetRevision()const{return offsetRevision_;}
  const DdgiProbe* metadata()const{return probes_.data();}
  uint64_t revision()const{return revision_;}
