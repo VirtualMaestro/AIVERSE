@@ -16,7 +16,7 @@ struct SdfBounds {
 };
 struct alignas(16) SdfGpuNode {float lo[4],hi[4];uint32_t links[4];};
 static_assert(sizeof(SdfGpuNode)==48);
-struct SdfGpuBvhPacket {std::vector<SdfGpuNode> nodes;std::vector<SdfGpuTriangle> triangles;double coordinateError{};};
+struct SdfGpuBvhPacket {std::vector<SdfGpuNode> nodes;std::vector<SdfGpuTriangle> triangles;double coordinateError{};SdfVec3 origin{};bool originKnown{};};
 class SdfBvh {
  struct Node {SdfBounds bounds;uint32_t first{},count{},left{},right{};};
  std::vector<Node> nodes_;
@@ -75,7 +75,7 @@ public:
   if(nodes_.empty()||!origin.finite())return std::nullopt;
   uint64_t nb=uint64_t(nodes_.size())*sizeof(SdfGpuNode),tb=uint64_t(triangles_.size())*sizeof(SdfGpuTriangle);
   if(nb>budget||tb>budget-nb)return std::nullopt;
-  SdfGpuBvhPacket p;p.nodes.reserve(nodes_.size());p.triangles.reserve(triangles_.size());
+  SdfGpuBvhPacket p;p.origin=origin;p.originKnown=true;p.nodes.reserve(nodes_.size());p.triangles.reserve(triangles_.size());
   auto convert=[&](SdfVec3 v,float* dst){v=v-origin;double a[3]={v.x,v.y,v.z};double e=0;
    for(int i=0;i<3;++i){if(!std::isfinite(a[i])||std::abs(a[i])>1e6)return false;dst[i]=float(a[i]);double d=double(dst[i])-a[i];e+=d*d;}
    dst[3]=0;p.coordinateError=std::max(p.coordinateError,std::sqrt(e));return true;};
