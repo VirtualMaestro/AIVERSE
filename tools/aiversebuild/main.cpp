@@ -928,7 +928,7 @@ aiverse::build::BrandingContext branding(const Game& g, const Options& o) {
 
 // ------------------------------------------------------------------ source export
 // Copies everything the runtime needs into `dst` so the generated project is self-contained.
-// Keep the folder list a literal in this loop: tests/libraries/native_consumer.py and strategy_native.py read it.
+// Keep the folder list a literal in this loop: tests/tests_services_build.inc and tests/libraries/*.py read it.
 void exportSources(const Options& o, const fs::path& dst) {
     for (const char* d : {"engine", "third_party", "platform", "libraries"}) copyDir(o.engine / d, dst / d);
     copyDir(o.engine / "apps" / "client", dst / "apps" / "client");
