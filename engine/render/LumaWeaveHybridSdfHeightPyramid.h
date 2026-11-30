@@ -1,0 +1,61 @@
+#pragma once
+#include "LumaWeaveHybridSdfHeightfield.h"
+namespace aiverse::render::hybrid {
+class SdfHeightPyramid {
+ struct Range {double lo,hi;};
+ struct Level {uint32_t nx,nz;std::vector<Range> cells;};
+ std::vector<Level> levels_;
+ double x_{},z_{},step_{};
+ uint32_t nx_{},nz_{};
+public:
+ bool build(uint32_t nx,uint32_t nz,double x,double z,double step,
+ const std::vector<double>& heights,uint64_t budget){
+  if(nx<2||nz<2||uint64_t(nx)*nz!=heights.size()||!std::isfinite(x)||!std::isfinite(z)||
+   !std::isfinite(step)||step<=0||!std::isfinite(x+(nx-1)*step)||!std::isfinite(z+(nz-1)*step))return false;
+  for(double h:heights)if(!std::isfinite(h))return false;
+  std::vector<Level> next;
+  uint32_t w=nx-1,h=nz-1;
+  for(;;){
+   uint64_t count=uint64_t(w)*h;
+   if(count>budget/sizeof(Range)||count>SIZE_MAX/sizeof(Range))return false;
+   budget-=count*sizeof(Range);
+   Level l{w,h,{}};l.cells.resize(size_t(count));
+   for(uint32_t j=0;j<h;++j)for(uint32_t i=0;i<w;++i){
+    Range r{INFINITY,-INFINITY};
+    auto add=[&](double lo,double hi){r.lo=std::min(r.lo,lo);r.hi=std::max(r.hi,hi);};
+    if(next.empty()){
+     size_t k=size_t(j)*nx+i;
+     for(double v:{heights[k],heights[k+1],heights[k+nx],heights[k+nx+1]})add(v,v);
+    }else{
+     const auto& p=next.back();
+     for(uint32_t dz=0;dz<2;++dz)for(uint32_t dx=0;dx<2;++dx){
+      uint64_t a=uint64_t(i)*2+dx,b=uint64_t(j)*2+dz;
+      if(a<p.nx&&b<p.nz){auto q=p.cells[size_t(b)*p.nx+size_t(a)];add(q.lo,q.hi);}
+     }
+    }
+    l.cells[size_t(j)*w+i]=r;
+   }
+   next.push_back(std::move(l));
+   if(w==1&&h==1)break;
+   w=w/2+w%2;h=h/2+h%2;
+  }
+  levels_.swap(next);nx_=nx;nz_=nz;x_=x;z_=z;step_=step;return true;
+ }
+ // Minimum distance to enclosing cell AABBs at selected hierarchy level.
+ // Coarse levels remain conservative; budget exhaustion returns unknown.
+ std::optional<double> lowerDistance(SdfVec3 p,uint32_t level,uint64_t visits)const{
+  if(!p.finite()||level>=levels_.size())return std::nullopt;
+  const auto& l=levels_[level];if(l.cells.size()>visits)return std::nullopt;
+  double span=std::ldexp(step_,int(level)),best=INFINITY;
+  auto axis=[](double v,double lo,double hi){return std::max({lo-v,v-hi,0.0});};
+  for(uint32_t j=0;j<l.nz;++j)for(uint32_t i=0;i<l.nx;++i){
+   const auto& r=l.cells[size_t(j)*l.nx+i];
+   double dx=axis(p.x,x_+i*span,x_+std::min((double(i)+1)*span,(nx_-1)*step_));
+   double dz=axis(p.z,z_+j*span,z_+std::min((double(j)+1)*span,(nz_-1)*step_));
+   best=std::min(best,std::hypot(dx,axis(p.y,r.lo,r.hi),dz));
+  }
+  return std::isfinite(best)?std::optional<double>(best):std::nullopt;
+ }
+ size_t levels()const{return levels_.size();}
+};
+}
