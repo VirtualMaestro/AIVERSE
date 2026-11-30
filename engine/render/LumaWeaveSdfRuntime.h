@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveSdfGpuDispatch.h"
+#include <memory>
 namespace aiverse::render::hybrid {
 // One stable grid per runtime. Owner thread; all uploads and dispatches
 // occur inside the same ordered device frame.
@@ -10,6 +11,7 @@ class SparseSdfRuntime {
  gfx::ComputeHandle pipeline_{};
  std::map<SdfBrickKey,std::pair<uint32_t,uint64_t>> resident_;
  uint64_t grid_{};
+ uint64_t minimumRevision_{};
  uint32_t bricks_{},pages_{};
  float truncation_{};
  uint64_t fence_{};
@@ -24,12 +26,21 @@ public:
   if(!pipeline_.valid()){buffers_.shutdownAfterGpuIdle();return false;}
   device_=&d;grid_=grid;bricks_=bricks;pages_=pages;truncation_=truncation;residency_=std::move(residency);return true;
  }
+ // Global revision barrier: conservative full invalidation, bounded metadata.
+ bool advanceRevision(uint64_t revision){
+  if(!device_||!revision||revision<minimumRevision_)return false;
+  minimumRevision_=revision;
+  for(auto it=resident_.begin();it!=resident_.end();){
+   if(it->second.second<revision){residency_->retire(it->first);it=resident_.erase(it);}else ++it;
+  }
+  residency_->collect(device_->gpuCompletedFence());return true;
+ }
  bool retire(const SdfBrickKey& key){
   if(!residency_||!residency_->retire(key))return false;
   resident_.erase(key);return true;
  }
  bool upload(const SdfBrickKey& key,const SdfBrick& brick){
-  if(!device_||key.world!=grid_)return false;
+  if(!device_||key.world!=grid_||brick.revision<minimumRevision_)return false;
   SdfGpuBrick encoded;if(!encodeSdfGpuBrick(brick,truncation_,encoded))return false;
   auto old=resident_.find(key);
   if(old!=resident_.end()){
@@ -37,7 +48,12 @@ public:
    if(!retire(key))return false;
   }
   residency_->collect(device_->gpuCompletedFence());
-  auto r=residency_->reserve(key,brick.revision);if(!r)return false;
+  auto r=residency_->reserve(key,brick.revision);
+  if(!r){
+   auto victim=residency_->evictionCandidate();
+   if(victim){retire(*victim);residency_->collect(device_->gpuCompletedFence());r=residency_->reserve(key,brick.revision);}
+  }
+  if(!r)return false;
   mark();residency_->markUsed(r->slot,device_->gpuSubmissionFence(),0);
   if(!buffers_.uploadBrick(r->slot,encoded)||!residency_->publish(*r)){residency_->retire(key);return false;}
   resident_[key]={r->slot,brick.revision};return true;
@@ -58,11 +74,18 @@ public:
   u.params[2]=truncation_;u.counts[2]=pages_-1;u.counts[3]=bricks_;
   return dispatchSdfTrace(*device_,pipeline_,buffers_,*version,rays,hits,rayCapacity,pages_,bricks_,u,maxRaySteps);
  }
+ // Requires verified device idle and no unsubmitted references.
+ void shutdownAfterGpuIdle(){
+  if(!device_)return;
+  buffers_.shutdownAfterGpuIdle();device_->destroyCompute(pipeline_);
+  pipeline_={};device_=nullptr;residency_.reset();resident_.clear();
+  fence_=0;unknown_=false;minimumRevision_=0;
+ }
  bool shutdown(){
   if(!device_)return true;
   auto c=device_->gpuCompletedFence();
   if(unknown_||(fence_&&(!c||c<fence_))||!buffers_.shutdown())return false;
-  device_->destroyCompute(pipeline_);pipeline_={};device_=nullptr;residency_.reset();resident_.clear();fence_=0;unknown_=false;return true;
+  device_->destroyCompute(pipeline_);pipeline_={};device_=nullptr;residency_.reset();resident_.clear();fence_=0;unknown_=false;minimumRevision_=0;return true;
  }
 };
 }
