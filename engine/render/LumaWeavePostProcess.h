@@ -20,6 +20,7 @@
 #include "LumaWeaveTextureRetirement.h"
 #include "LumaWeaveGpuPacket.h"
 #include "RtReflections.h"
+#include "LumaWeaveHybridViewRuntime.h"
 #include <memory>
 #include <algorithm>
 #include <cmath>
@@ -292,8 +293,16 @@ public:
         downstream_.acceptMotionReactiveMask(texture);
     }
     // Shared surface G-buffer (SurfaceGBuffer.h) belongs to the downstream PRISMA consumers.
-    bool wantsSurfaceGBuffer() const override {return downstream_.wantsSurfaceGBuffer();}
+    // Borrowed per-view runtime and pipelines; host owns allocation and fences.
+    void configureHybridView(hybrid::HybridViewRuntime& runtime,const hybrid::HybridPipelines& pipelines,
+                             hybrid::FusedUniforms uniforms,uint32_t budget,uint32_t modes) {
+        hybridRuntime_=&runtime;hybridPipelines_=&pipelines;hybridUniforms_=uniforms;
+        hybridBudget_=budget;hybridModes_=modes&7u;hybridEncoded_=false;
+    }
+    bool hybridEncoded() const {return hybridEncoded_;}
+    bool wantsSurfaceGBuffer() const override {return hybridRuntime_ || downstream_.wantsSurfaceGBuffer();}
     void acceptSurfaceGBuffer(gfx::TextureHandle texture,int w,int h) override {
+        hybridSurface_=texture;hybridSurfaceW_=w;hybridSurfaceH_=h;
         downstream_.acceptSurfaceGBuffer(texture,w,h);
     }
     // RT reflections (RtReflections.h) are composited by the downstream PRISMA.
@@ -380,6 +389,7 @@ public:
     }
 
     gfx::PassDesc scenePass(const gfx::PassDesc& out,int w,int h) override {
+        hybridSurface_={};hybridEncoded_=false;
         collectRetiredTextures();
         if(!sceneToken_)sceneToken_=++autoViewSerial_;
         // Each view must explicitly populate its material side channel; a
@@ -485,6 +495,13 @@ public:
                 last_.composited=additiveCompose(device,direct,shaded);
             }
         }
+        if(hybridRuntime_ && hybridPipelines_ && hybridModes_ && downstream_.linearScene() &&
+           hybridSurface_.valid() && hybridSurfaceW_==viewWidth_ && hybridSurfaceH_==viewHeight_ &&
+           scene_.depthTarget.valid() && scene_.colorTarget.valid()) {
+            hybridEncoded_=hybridRuntime_->run(device,*hybridPipelines_,scene_.depthTarget,
+                hybridSurface_,scene_.colorTarget,hybridUniforms_,hybridBudget_,hybridModes_);
+        }
+        hybridRuntime_=nullptr;hybridPipelines_=nullptr;hybridSurface_={};
         // Do not bypass existing ScreenLighting, PostFx, HUD or UI pipeline.
         downstream_.resolve(device,out,frame);
         // Reset token so even an automatic caller begins a distinct frame.
@@ -494,6 +511,13 @@ public:
     }
 
 private:
+    hybrid::HybridViewRuntime* hybridRuntime_{};
+    const hybrid::HybridPipelines* hybridPipelines_{};
+    hybrid::FusedUniforms hybridUniforms_{};
+    gfx::TextureHandle hybridSurface_{};
+    int hybridSurfaceW_{},hybridSurfaceH_{};
+    uint32_t hybridBudget_{},hybridModes_{};
+    bool hybridEncoded_{};
     bool legacyConflict() const {
         return legacy_.count()!=0 ||
                (legacy_.staticPointLightsActive() && !composeWithStaticGrid_);
