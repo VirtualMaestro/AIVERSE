@@ -116,6 +116,7 @@ struct VCompute {
     bool bufferPushConstants = false,storageUniforms=false;
     bool rayQuery = false;            // TextureResourcesRayQuery: TLAS at binding 17
     uint32_t bufferBindings = 4;
+    uint32_t sampledBindings = 8;
     // Opt-in bindless texture table at set = 1 (ComputeDesc::textureTableCapacity).
     VkDescriptorSetLayout tableLayout = VK_NULL_HANDLE;
     uint32_t tableCapacity = 0;
@@ -708,7 +709,7 @@ private:
     VkDescriptorSet currentSet_ = VK_NULL_HANDLE;
     uint32_t activeComputeId_ = 0;
     std::array<TextureHandle,4> computeStorage_{};
-    std::array<TextureHandle,8> computeSampled_{};
+    std::array<TextureHandle,12> computeSampled_{};
     std::array<BufferHandle,32> computeBuffers_{};
     bool computeStateValid_ = false;
     std::vector<uint8_t> computeUniforms_;
