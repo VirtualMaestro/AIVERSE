@@ -599,6 +599,7 @@ struct ComputeDesc {
     const char* glsl=nullptr;
     const char* label=nullptr;
     VulkanComputeLayout vulkanLayout=VulkanComputeLayout::TextureResources;
+    uint32_t sampledTextureSlots=8; // Vulkan mixed layout: slots 8..11 map to bindings 18..21.
     uint32_t storageUniformSlots=19; // slots [0,N), binding 8 reserved for uniform block
     // Opt-in bindless texture table (TextureResources layout only). 0 = none (unchanged layout).
     // Vulkan: set = 1, binding = 0, `uniform sampler2D aiverseTextureTable[N]` (partially bound,
