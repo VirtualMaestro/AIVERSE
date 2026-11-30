@@ -5956,11 +5956,12 @@ if(AIVERSE_BUILD_TESTS)
         endif()
     endforeach()
     # PHYSIS tests assert rejections with try/catch; Emscripten disables
-    # C++ exception catching unless it is enabled per target.
+    # C++ exception catching unless it is enabled per target. Large grid
+    # tests also outgrow the default fixed wasm heap.
     if(EMSCRIPTEN)
         foreach(_aiverse_target IN LISTS _aiverse_physis_test_targets)
             target_compile_options(${_aiverse_target} PRIVATE -fexceptions)
-            target_link_options(${_aiverse_target} PRIVATE -fexceptions)
+            target_link_options(${_aiverse_target} PRIVATE -fexceptions -sALLOW_MEMORY_GROWTH=1)
         endforeach()
     endif()
     add_custom_target(aiverse_physis_tests)
