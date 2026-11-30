@@ -21,6 +21,7 @@
 #include "LumaWeaveGpuPacket.h"
 #include "RtReflections.h"
 #include "LumaWeaveHybridViewRuntime.h"
+#include "LumaWeaveHybridCompositeBridge.h"
 #include <memory>
 #include <algorithm>
 #include <cmath>
@@ -299,7 +300,13 @@ public:
         hybridRuntime_=&runtime;hybridPipelines_=&pipelines;hybridUniforms_=uniforms;
         hybridBudget_=budget;hybridModes_=modes&7u;hybridEncoded_=false;
     }
+    // Host supplies a separate full-resolution RGBA16F storage/copy target.
+    void configureHybridComposite(const hybrid::HybridCoordinator& coordinator,
+                                  hybrid::CompositeInputs inputs,gfx::TextureHandle output) {
+        hybridCoordinator_=&coordinator;hybridCompositeInputs_=inputs;hybridCompositeOutput_=output;
+    }
     bool hybridEncoded() const {return hybridEncoded_;}
+    uint32_t hybridCompositedModes() const {return hybridCompositedModes_;}
     bool wantsSurfaceGBuffer() const override {return hybridRuntime_ || downstream_.wantsSurfaceGBuffer();}
     void acceptSurfaceGBuffer(gfx::TextureHandle texture,int w,int h) override {
         hybridSurface_=texture;hybridSurfaceW_=w;hybridSurfaceH_=h;
@@ -319,6 +326,7 @@ public:
         downstream_.acceptRayTracing(withLuma);
     }
     void acceptSpecularGBuffer(gfx::TextureHandle weight,gfx::TextureHandle environment,int w,int h) override {
+        hybridWeight_=weight;hybridEnvironment_=environment;hybridSpecW_=w;hybridSpecH_=h;
         downstream_.acceptSpecularGBuffer(weight,environment,w,h);
     }
     void acceptMotionReactiveMask(MotionTextureInput input) override {
@@ -389,7 +397,7 @@ public:
     }
 
     gfx::PassDesc scenePass(const gfx::PassDesc& out,int w,int h) override {
-        hybridSurface_={};hybridEncoded_=false;
+        hybridSurface_={};hybridWeight_={};hybridEnvironment_={};hybridEncoded_=false;hybridCompositedModes_=0;
         collectRetiredTextures();
         if(!sceneToken_)sceneToken_=++autoViewSerial_;
         // Each view must explicitly populate its material side channel; a
@@ -501,6 +509,22 @@ public:
             hybridEncoded_=hybridRuntime_->run(device,*hybridPipelines_,scene_.depthTarget,
                 hybridSurface_,scene_.colorTarget,hybridUniforms_,hybridBudget_,hybridModes_);
         }
+        if(hybridEncoded_ && hybridCoordinator_ && hybridCompositeOutput_.valid() &&
+           hybridCompositeOutput_.id!=scene_.colorTarget.id) {
+            auto inputs=hybridCompositeInputs_;inputs.scene=scene_.colorTarget;
+            if(hybridSpecW_==viewWidth_ && hybridSpecH_==viewHeight_ && hybridWeight_.valid() && hybridEnvironment_.valid()) {
+                inputs.specularWeight=hybridWeight_;inputs.environment=hybridEnvironment_;
+            }
+            if(sameMaterial)inputs.material=material_;
+            // Do not replace environment twice when downstream owns RT reflections.
+            uint32_t modes=hybridModes_;
+            if(downstream_.wantsRayTracedReflections())modes&=~1u;
+            auto result=hybrid::compositeView(device,*hybridCoordinator_,*hybridRuntime_,inputs,
+                hybridCompositeOutput_,uint32_t(viewWidth_),uint32_t(viewHeight_),modes);
+            if(result.encoded && device.copyColor(hybridCompositeOutput_,scene_.colorTarget))
+                hybridCompositedModes_=result.modes;
+        }
+        hybridCoordinator_=nullptr;hybridCompositeInputs_={};hybridCompositeOutput_={};
         hybridRuntime_=nullptr;hybridPipelines_=nullptr;hybridSurface_={};
         // Do not bypass existing ScreenLighting, PostFx, HUD or UI pipeline.
         downstream_.resolve(device,out,frame);
@@ -511,6 +535,11 @@ public:
     }
 
 private:
+    const hybrid::HybridCoordinator* hybridCoordinator_{};
+    hybrid::CompositeInputs hybridCompositeInputs_{};
+    gfx::TextureHandle hybridCompositeOutput_{},hybridWeight_{},hybridEnvironment_{};
+    int hybridSpecW_{},hybridSpecH_{};
+    uint32_t hybridCompositedModes_{};
     hybrid::HybridViewRuntime* hybridRuntime_{};
     const hybrid::HybridPipelines* hybridPipelines_{};
     hybrid::FusedUniforms hybridUniforms_{};
