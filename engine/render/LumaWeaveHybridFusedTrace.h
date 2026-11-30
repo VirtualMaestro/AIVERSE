@@ -15,6 +15,35 @@ struct FusedU {
 };
 )S";
 inline constexpr char fusedBody[]=R"S(
+HYBRID_FN float hybridPlane(vec4 p,uint i,bool zeroToOne){
+ if(i==0u)return p.w+p.x;
+ if(i==1u)return p.w-p.x;
+ if(i==2u)return p.w+p.y;
+ if(i==3u)return p.w-p.y;
+ if(i==4u)return zeroToOne?p.z:p.w+p.z;
+ if(i==5u)return p.w-p.z;
+ return p.w-1e-5;
+}
+// Return clipped segment interval; negative x denotes rejection.
+HYBRID_FN vec2 hybridClip(vec4 a,vec4 b,bool zeroToOne){
+ float lo=0.0,hi=1.0;
+ for(uint i=0u;i<7u;++i){
+  float f=hybridPlane(a,i,zeroToOne),g=hybridPlane(b,i,zeroToOne);
+  if(f<0.0&&g<0.0)return vec2(-1.0);
+  if(f<0.0)lo=max(lo,f/(f-g));
+  else if(g<0.0)hi=min(hi,f/(f-g));
+  if(lo>=hi)return vec2(-1.0);
+ }
+ return vec2(lo,hi);
+}
+HYBRID_FN vec4 hybridClipPixel(vec4 h,vec2 extent,bool zeroToOne,bool flipY,bool reversedZ){
+ vec3 q=h.xyz/h.w;
+ vec2 uv=q.xy*0.5+vec2(0.5);
+ if(flipY)uv.y=1.0-uv.y;
+ float z=zeroToOne?q.z:q.z*0.5+0.5;
+ if(reversedZ)z=1.0-z;
+ return vec4(clamp(uv*extent,vec2(0.0),extent-vec2(0.001)),clamp(z,0.0,1.0),1.0);
+}
 HYBRID_FN vec3 hybridOct(vec2 e){
  vec3 n=vec3(e,1.0-abs(e.x)-abs(e.y));
  float t=max(-n.z,0.0);
@@ -41,10 +70,12 @@ inline constexpr char fusedMain[]=R"S(
   if(pos.w>0.0 && length(u.eye.xyz-pos.xyz)>1e-6 && (u.flags.x!=2u||length(u.light.xyz)>1e-6)){
    vec3 D=hybridDirection(pos.xyz,N,u.eye.xyz,u.light.xyz,surf.z,hybridRandom(p,u.frame.x),u.flags.x);
    vec3 origin=pos.xyz+N*u.params.y;
-   vec4 a=hybridProject(origin,u.vp,vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u,u.flags.w!=0u);
-   vec4 b=hybridProject(origin+D*u.params.x,u.vp,vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u,u.flags.w!=0u);
-   if(a.w>0.0&&b.w>0.0&&a.z>=0.0&&a.z<=1.0&&b.z>=0.0&&b.z<=1.0)
+   vec4 ca=u.vp*vec4(origin,1.0),cb=u.vp*vec4(origin+D*u.params.x,1.0);
+   vec2 interval=hybridClip(ca,cb,u.flags.y!=0u);
+   if(interval.x>=0.0)
    {
+    vec4 a=hybridClipPixel(mix(ca,cb,interval.x),vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u,u.flags.w!=0u);
+    vec4 b=hybridClipPixel(mix(ca,cb,interval.y),vec2(u.extent.xy),u.flags.y!=0u,u.flags.z!=0u,u.flags.w!=0u);
     vec4 hit=TRACE(a.xyz,b.xyz);
     vec2 uv=mix(a.xy,b.xy,hit.y)/vec2(u.extent.xy);
     result=vec4(hit.x,uv,hit.z);
