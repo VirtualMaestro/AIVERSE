@@ -2708,7 +2708,7 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     st = {};
     st.requested = surfaceGBufferRequested_ || (post_ && post_->wantsSurfaceGBuffer());
     // RT reflections also need the specular G-buffer (W, E) of the same pass (SurfaceGBuffer.h).
-    const bool specular = post_ && post_->wantsRayTracedReflections();
+    const bool specular = post_ && post_->wantsSpecularGBuffer();
     st.requested = st.requested || specular;
     if (!specular) for (auto& t : specularGBuffer_) if (t.valid()) { retireRenderTargets(t); t = {}; }
     if (!st.requested) {
