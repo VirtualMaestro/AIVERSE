@@ -25,7 +25,7 @@ inline CompositeResult compositeView(gfx::Device& dev,const HybridCoordinator& c
  (modes&4u)?in.selectedDirect:in.neutral};
  // Material is read unconditionally by current shader, so require a
  // full-resolution neutral texture when indirect is disabled.
- if(!dispatchComposite(dev,coordinator.compositePipeline(),inputs,output,w,h,modes,in.depth,in.surface))return {};
+ if(!dispatchComposite(dev,coordinator.compositePipeline(),inputs,output,w,h,modes,in.depth,in.surface,coordinator.extendedComposite()))return {};
  return {true,modes};
 }
 }
