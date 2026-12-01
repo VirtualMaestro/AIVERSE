@@ -49,6 +49,7 @@ class RecordingDevice final : public gfx::Device {
 public:
  uint64_t fence{1},completed{};
  bool failNext{},badLifetime{},badBindings{},computeReadable{true};
+ uint32_t failBufferAfter{UINT32_MAX};
  std::vector<std::string> dispatches;
  std::vector<uint32_t> gatherOffsets,nodeBases;
  std::vector<HybridAoGpuTopLink> topLinks;
@@ -60,6 +61,8 @@ public:
  const gfx::DeviceInfo& info()const override{return info_;}
  const std::string& lastError()const override{return error_;}
  gfx::BufferHandle createBuffer(const gfx::BufferDesc& d)override{
+  if(failBufferAfter==0){failBufferAfter=UINT32_MAX;return {};}
+  if(failBufferAfter!=UINT32_MAX)--failBufferAfter;
   if(!d.size)return {};const uint32_t id=next_++;buffers_[id]={d.size,0};return {id};
  }
  void updateBuffer(gfx::BufferHandle,const void*,size_t,size_t)override{}
@@ -273,6 +276,53 @@ template<class Check>void regionalRegression(Check&& check,gfx::Backend backend)
  check(owner.bytes()==budget&&!d.badLifetime,"regional trim respects actual GPU completion");
  d.completed=d.fence;owner.shutdownAfterGpuIdle();d.destroyBuffer(vb);d.destroyBuffer(ib);
  check(!owner.bytes()&&!d.badBindings&&!d.badLifetime,"regional arena retired safely");
+}
+
+template<class Check>void mortonScratchRegression(Check&& check,gfx::Backend backend){
+ RecordingDevice d(backend);HybridAoMortonScratch pool;
+ constexpr uint32_t n=32;
+ constexpr uint64_t full=n*64,raw=n*48;
+ const auto p=hybridAoRegionalMortonMemory(10000,n,true);
+ const auto q=hybridAoRegionalMortonMemory(10000,n,false);
+ check(p.valid&&q.valid&&p.persistent==40000&&p.scratch==full&&q.scratch==raw&&
+  !hybridAoRegionalMortonMemory(10,11,true).valid,"compact regional memory plan");
+ check(!pool.prepare(d,n,true,full-1)&&pool.status()==HybridAoPublicationStatus::BudgetExceeded&&
+  !pool.bytes(),"scratch allocation rejected before mutation when over budget");
+ auto a=pool.prepare(d,n,true,full*3);auto first=a?a->raw.handle:gfx::BufferHandle{};
+ check(a&&a->sorting&&pool.bytes()==full&&pool.slots()==1,"allocate initial sort scratch");
+ auto b=pool.prepare(d,n/2,false,full*3);
+ check(b&&b->raw.handle==first&&pool.slots()==1,"reuse ordered scratch within submission");
+ d.fence=2;auto c=pool.prepare(d,n,true,full*3);auto second=c?c->raw.handle:gfx::BufferHandle{};
+ check(c&&second!=first&&pool.slots()==2,"overlapping submission gets separate scratch");
+ d.fence=3;auto e=pool.prepare(d,n,true,full*3);
+ check(e&&e->raw.handle!=first&&e->raw.handle!=second&&pool.slots()==3,"third overlapping submission gets separate scratch");
+ d.fence=4;
+ check(!pool.prepare(d,n,true,full*4)&&pool.status()==HybridAoPublicationStatus::InFlight,
+  "bounded pool refuses fourth in-flight generation");
+ check(!pool.prepare(d,0,false,0)&&pool.status()==HybridAoPublicationStatus::BudgetExceeded,
+  "in-flight scratch cannot be trimmed by a static view");
+ d.completed=2;
+ check(!pool.prepare(d,0,false,full)&&pool.status()==HybridAoPublicationStatus::Ready&&
+  pool.slots()==1&&pool.bytes()==full,"static view trims completed scratch only");
+ d.completed=3;
+ pool.trimCompleted(0,3);check(!pool.bytes(),"all completed scratch trimmed");
+ auto r=pool.prepare(d,n,false,raw);
+ check(r&&!r->sorting&&!r->keys[0].handle.valid()&&!r->keys[1].handle.valid()&&pool.bytes()==raw,
+  "refit-only scratch allocates no keys");
+ check(!pool.prepare(d,n,true,full)&&pool.status()==HybridAoPublicationStatus::BudgetExceeded,
+  "cannot destroy current submission raw scratch to upgrade capacity");
+ d.completed=4;d.fence=5;
+ d.failBufferAfter=1;
+ check(!pool.prepare(d,n,true,full)&&pool.status()==HybridAoPublicationStatus::UploadFailed&&pool.bytes()==full,
+  "partial scratch allocation remains charged");
+ check(!pool.canShutdown(4),"partial allocation remains pinned");
+ pool.trimCompleted(0,5);
+ check(pool.bytes()==full,"caller cannot overstate completed scratch fence");
+ d.completed=5;d.fence=6;
+ pool.trimCompleted(0,5);check(!pool.bytes(),"partial allocation retires after proven completion");
+ check(bool(pool.prepare(d,n,true,full)),"scratch allocation recovers after failure");
+ d.completed=6;pool.shutdownAfterGpuIdle();
+ check(!pool.bytes()&&!d.badLifetime&&!d.badBindings,"scratch pool shutdown");
 }
 
 template<class Check>void regionalMortonRegression(Check&& check,gfx::Backend backend){
@@ -645,6 +695,8 @@ int main(){
  automaticCaptureRegression(check,aiverse::gfx::Backend::Vulkan);
  instanceRegression(check,aiverse::gfx::Backend::Metal);
  instanceRegression(check,aiverse::gfx::Backend::Vulkan);
+ mortonScratchRegression(check,aiverse::gfx::Backend::Metal);
+ mortonScratchRegression(check,aiverse::gfx::Backend::Vulkan);
  regionalMortonRegression(check,aiverse::gfx::Backend::Metal);
  regionalMortonRegression(check,aiverse::gfx::Backend::Vulkan);
  instanceRegression(check,aiverse::gfx::Backend::Metal,true);
