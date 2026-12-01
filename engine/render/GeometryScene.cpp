@@ -1319,6 +1319,31 @@ void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r){
     (void)r;
 #endif
 }
+bool GeometryScene::completeRigidAoSources(size_t expected)const{
+    if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_||
+       !warnings_.empty()||instances_.size()!=expected||expected>1024)return false;
+    for(const auto& instance:instances_){
+        const auto* model=instance.model;
+        if(!model||instance.surfaceProxy||!model->vb.valid()||!model->ib.valid()||
+           model->bspVisibility||!model->skins.empty()||!model->clips.empty()||
+           model->nodes.size()!=model->bindWorld.size()||model->nodes.empty()||
+           model->nodes.size()>64)return false;
+        size_t count=0;
+        for(const auto& node:model->nodes){
+            if(node.runtimeMutable||node.skin>=0)return false;
+            if(node.mesh<0)continue;
+            if(size_t(node.mesh)>=model->meshes.size())return false;
+            const auto& mesh=model->meshes[size_t(node.mesh)];
+            if(!mesh.lods.empty())return false;
+            for(const auto& p:mesh.primitives){
+                if(!p.indexCount||p.indexCount%3||p.morphTargets||!p.jointPalette.empty()||++count>1)
+                    return false;
+            }
+        }
+        if(count!=1)return false;
+    }
+    return true;
+}
 void GeometryScene::drawExactPlaced(Renderer3D& r,const mat4& parent){
     if(hlod_||strataStagingEnabled_||strataPortableRenderingEnabled_)
         throw std::logic_error("GeometryScene exact placement requires unsimplified sources");
