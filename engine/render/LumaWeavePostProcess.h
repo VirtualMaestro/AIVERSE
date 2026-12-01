@@ -394,7 +394,7 @@ public:
         if(!aoReady()||nativeAoPending()||!settings.valid()||request.clearDepth!=1.f||
            (dev_->info().backend==gfx::Backend::GLES3&&settings.rigidMotion.enabled)||
            !dev_->supportsCompute()||!dev_->gpuHealthy())return false;
-        const bool native=!settings.softwareOnly&&!settings.software.transmission()&&dev_->info().rayTracingHardware&&dev_->info().rayTracing&&request.valid();
+        const bool native=!aoOnly_&&!settings.softwareOnly&&!settings.software.transmission()&&dev_->info().rayTracingHardware&&dev_->info().rayTracing&&request.valid();
         const bool software=hybrid::hybridAoTraceBackend(*dev_,settings.software.instanced(),settings.software.cutout())&&
             settings.software.matchesView(sceneToken_,dev_->gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced(),settings.software.cutout(),settings.software.transmission());
         if(!native&&!software)return false;
