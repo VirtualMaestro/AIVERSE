@@ -5719,6 +5719,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME lumaweave_hybrid_ao_spatial_mips COMMAND aiverse_lumaweave_hybrid_ao_spatial_mips_test)
     set_tests_properties(lumaweave_hybrid_ao_spatial_mips PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
+    add_executable(aiverse_hybrid_ao_scene_policy_test tests/render/hybrid_ao_scene_policy.cpp)
+    target_include_directories(aiverse_hybrid_ao_scene_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_hybrid_ao_scene_policy_test PRIVATE cxx_std_20)
+    add_test(NAME hybrid_ao_scene_policy COMMAND aiverse_hybrid_ao_scene_policy_test)
+    set_tests_properties(hybrid_ao_scene_policy PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
+
     add_executable(aiverse_gles_compute_source_test tests/render/gles_compute_source.cpp)
     target_include_directories(aiverse_gles_compute_source_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_gles_compute_source_test PRIVATE cxx_std_20)
