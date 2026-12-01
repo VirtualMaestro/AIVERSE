@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoOwner.h"
+#include "LumaWeaveHybridAoComputeBackend.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -175,10 +176,10 @@ kernel void aoTemporal(const device Ao* current [[buffer(0)]],const device Recei
 )S"+hybridAoTemporalBody+"}";
 }
 inline gfx::ComputeHandle createHybridAoTemporal(gfx::Device& dev){
- if(!dev.gpuHealthy()||!dev.supportsCompute()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
+ if(!hybridAoComputeBackend(dev,5))return {};
  auto g=hybridAoTemporalGLSL(),m=hybridAoTemporalMetal();gfx::ComputeDesc d{};
  d.glsl=g.c_str();d.msl=m.c_str();d.label="Hybrid AO temporal reprojection";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return dev.createCompute(d);
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return createHybridAoPortableCompute(dev,d,31u,0u);
 }
 inline bool dispatchHybridAoTemporal(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer raw,HybridLightingBuffer receivers,
  HybridLightingBuffer prev,HybridLightingBuffer out,const HybridAoTemporalUniforms& u,uint64_t budget,
