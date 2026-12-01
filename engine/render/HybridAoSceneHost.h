@@ -39,7 +39,7 @@ public:
             uint32_t width,uint32_t height,bool coverageReady){
   admitted_=false;
   const bool replay=downstream.wantsSpecularGBuffer();
-  const bool supported=hybridAoCompositeBackend(d)&&hybridAoTraceBackend(d,true,policy_.cutout())&&
+  const bool supported=downstream.active()&&hybridAoCompositeBackend(d)&&hybridAoTraceBackend(d,true,policy_.cutout())&&
    (!replay||d.supportsExactDepthReplay());
   plan_=planSceneAo(policy_,width,height,supported,coverageReady,replay);
   status_=sceneAoAdmissionName(plan_.status);
@@ -59,7 +59,10 @@ public:
    HybridAoPbrSettings settings{};
    settings.targetBudget=plan_.targetBytes;settings.workBudget=plan_.traceWork;
    settings.strength=policy_.strength;settings.allowReflectionReplay=d.supportsExactDepthReplay();
-   settings.softwareOnly=policy_.mode==SceneAoMode::Software||policy_.transmission()||host.softwareAoOnlyEnabled;
+   // Native RT registrations can describe a different domain (e.g. hidden
+   // objects). Until native and current presentation coverage are proven
+   // equivalent, auto selects the available portable software RHI only.
+   settings.softwareOnly=true;
    // The current host has no authoritative stable geometry revision across
    // all its animated objects yet. Keep temporal disabled; never blend a
    // changed presentation scene with stale history.
