@@ -26,9 +26,9 @@ struct HybridAoSoftwareCertificate {
 // even a rejected view holds the borrowed upload until the submission completes.
 inline std::optional<HybridAoSoftwareScene> borrowHybridAoSoftwareScene(
  gfx::Device& dev,SdfBvhUpload& upload,const HybridAoSoftwareCertificate& cert,uint64_t currentView){
- const auto backend=dev.info().backend;
+
  if(!cert.valid()||cert.alphaCutoutCertified||cert.transmissionCertified||cert.sceneToken!=currentView||!dev.supportsCompute()||
-  (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan))return std::nullopt;
+  !hybridAoTraceBackend(dev))return std::nullopt;
  auto view=upload.borrowForSubmission(dev,cert.uploadVersion);
  if(!view||view->coordinateError>double(cert.distanceError)||
   view->coordinateError>double(cert.boundsPadding))return std::nullopt;
