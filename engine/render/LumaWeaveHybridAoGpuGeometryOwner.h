@@ -109,7 +109,7 @@ public:
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if((device_&&device_!=&d)||!v.sourceId||v.submissionFence!=fence||
    !fence||fence<=completed||!v.chunks.empty()||!v.instances.empty()||v.arenaInstances||v.arenaTriangles||v.arenaNodes||v.sources.empty()||v.sources.size()>4096||
-   v.quality.enabled||v.alphaAtlas||cert.alphaCutoutCertified||v.certificate.uploadVersion||!cert.valid()||cert.sceneToken!=token||
+   v.quality.enabled||v.alphaAtlas||cert.alphaCutoutCertified||cert.transmissionCertified||v.certificate.uploadVersion||!cert.valid()||cert.sceneToken!=token||
    !d.gpuHealthy()||!d.supportsCompute()||
    (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||
    (v.ordering!=HybridAoGpuOrdering::SourceOrder&&!morton(v.ordering)))return std::nullopt;
