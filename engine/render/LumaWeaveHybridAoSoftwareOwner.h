@@ -51,7 +51,7 @@ public:
   gfx::TextureHandle depth,gfx::TextureHandle surface,const HybridAoReceiverParams& receiver,
   const HybridAoViewRequest& request,uint32_t frame,Consumer&& consume){
   HybridAoFrameResult out{};
-const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
+  const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if(busy_||quarantined_||(device_&&device_!=&d)||!fence||fence<=completed||!d.gpuHealthy()||!d.supportsCompute()||
    !hybridAoTraceBackend(d,scene.instanced(),scene.cutout())||!scene.matchesView(token,fence)||
    !request.validForSoftware(scene.maxVisits,scene.instanced(),scene.cutout(),scene.transmission())||!depth.valid()||!surface.valid()||depth.id==surface.id||
