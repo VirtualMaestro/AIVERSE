@@ -14,7 +14,8 @@ struct HybridAoRegionalStats {
  uint64_t mortonBytes{},permutationBytes{},scratchBytes{};
  uint32_t scratchSlots{},peakDirtyTriangles{};
  uint32_t qualityProbed{},qualityReceived{},qualityInvalid{},qualityStale{},qualityRebuilt{},qualityDeferred{};
- uint64_t qualityBytes{},alphaBytes{};
+ uint64_t qualityBytes{},alphaBytes{},retiredAtlasBytes{};
+ uint32_t alphaAtlasUploads{};
  uint32_t activeAlphaTriangles{};
  uint32_t activeTriangles{},activeNodes{},topNodes{},activeInstances{};
  uint64_t occupiedInstances{};
@@ -70,8 +71,53 @@ class HybridAoRegionalOwner {
  HybridAoArenaRanges<> triangleRanges_,nodeRanges_,instanceRanges_;
  HybridLightingBuffer triangles_{},nodes_{},instances_{},permutation_{},alphaTriangles_{},alphaTexels_{};
  std::shared_ptr<const HybridAoAlphaAtlas> atlas_;
- uint64_t atlasRevision_{};
+ uint64_t atlasRevision_{},atlasFence_{};
  uint32_t atlasCount_{};
+ struct RetiredAtlas {HybridLightingBuffer buffer{};uint64_t fence{};};
+ std::array<RetiredAtlas,2> retiredAtlas_{};
+ uint64_t retiredAtlasBytes()const{
+  uint64_t n=0;for(const auto& r:retiredAtlas_)n+=r.buffer.bytes;return n;
+ }
+ void collectRetiredAtlas(uint64_t completed){
+  if(!device_||quarantined_)return;
+  completed=std::min(completed,device_->gpuCompletedFence());
+  for(auto& r:retiredAtlas_)if(r.buffer.handle.valid()&&r.fence<=completed){
+   device_->destroyBuffer(r.buffer.handle);r={};
+  }
+ }
+ bool atlasPrefix(const HybridAoGpuGeometrySnapshot& v)const{
+  return atlas_&&v.alphaAtlas&&atlas_->appendOnly&&v.alphaAtlas->appendOnly&&
+   v.alphaAtlas->revision>atlasRevision_&&atlas_->revision==atlasRevision_&&
+   atlas_->texels.size()==atlasCount_&&v.alphaAtlas->texels.size()>atlasCount_&&
+   std::equal(atlas_->texels.begin(),atlas_->texels.end(),v.alphaAtlas->texels.begin());
+ }
+ bool atlasAlias(gfx::BufferHandle h)const{
+  if(!h.valid())return false;
+  for(const auto& r:retiredAtlas_)if(r.buffer.handle==h)return true;
+  return false;
+ }
+ // Copy-on-write for an append-only atlas. Every old page is bit-identical;
+ // only the atlas binding changes, so cached BLAS metadata stays usable.
+ bool appendAtlas(gfx::Device& d,const std::shared_ptr<const HybridAoAlphaAtlas>& atlas,
+                  uint64_t bytes,uint64_t completed,uint64_t fence){
+  auto it=std::find_if(retiredAtlas_.begin(),retiredAtlas_.end(),
+   [](const auto& r){return !r.buffer.handle.valid();});
+  if(it==retiredAtlas_.end())return false;
+  gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.usage=gfx::Usage::Immutable;
+  b.size=atlas->texels.size()*4;b.data=atlas->texels.data();b.label="Hybrid AO appended alpha coverage";
+  const auto handle=d.createBuffer(b);
+  if(!handle.valid())return false;
+  for(auto existing:{triangles_,nodes_,instances_,permutation_,alphaTriangles_,alphaTexels_})
+   if(existing.handle.valid()&&existing.handle==handle){quarantined_=true;return false;}
+  if(atlasAlias(handle)||scratch_.aliases(handle)||qualityProbe_.aliases(handle)){quarantined_=true;return false;}
+  *it={alphaTexels_,atlasFence_};
+  alphaTexels_={handle,b.size};atlas_=atlas;atlasRevision_=atlas->revision;
+  atlasCount_=uint32_t(atlas->texels.size());atlasFence_=fence;bytes_=bytes;
+  lastFence_=std::max(lastFence_,fence);++stats_.alphaAtlasUploads;
+  if(!healthy(d,fence))return false;
+  collectRetiredAtlas(completed);
+  return true;
+ }
  HybridAoMortonScratch scratch_;
  HybridAoQualityProbe qualityProbe_;
  uint64_t sortSerial_{};
@@ -120,10 +166,11 @@ class HybridAoRegionalOwner {
    if(permutation_.handle.valid())device_->destroyBuffer(permutation_.handle);
    if(alphaTriangles_.handle.valid())device_->destroyBuffer(alphaTriangles_.handle);
    if(alphaTexels_.handle.valid())device_->destroyBuffer(alphaTexels_.handle);
+   for(auto& r:retiredAtlas_)if(r.buffer.handle.valid())device_->destroyBuffer(r.buffer.handle);
   }
   scratch_.shutdownAfterGpuIdle();qualityProbe_.shutdownAfterGpuIdle();
   triangles_=nodes_=instances_=permutation_=alphaTriangles_=alphaTexels_={};
-  atlas_.reset();atlasRevision_=0;atlasCount_=0;ordering_=HybridAoGpuOrdering::SourceOrder;bytes_=lastFence_=0;ready_=false;
+  retiredAtlas_={};atlas_.reset();atlasRevision_=atlasFence_=0;atlasCount_=0;ordering_=HybridAoGpuOrdering::SourceOrder;bytes_=lastFence_=0;ready_=false;
   for(auto& c:chunks_)c={};
   for(auto& t:tops_)t={};
   triangleRanges_.reset(0);nodeRanges_.reset(0);instanceRanges_.reset(0);
@@ -132,7 +179,7 @@ class HybridAoRegionalOwner {
  bool allocateStorage(gfx::Device& d,uint32_t tc,uint32_t nc,uint32_t ic,HybridAoGpuOrdering ordering,uint64_t fence,
                       const std::shared_ptr<const HybridAoAlphaAtlas>& atlas){
   ordering_=ordering;const bool spatial=ordering==HybridAoGpuOrdering::Morton;
-  atlas_=atlas;atlasRevision_=atlas?atlas->revision:0;atlasCount_=atlas?uint32_t(atlas->texels.size()):0;
+  atlas_=atlas;atlasRevision_=atlas?atlas->revision:0;atlasCount_=atlas?uint32_t(atlas->texels.size()):0;atlasFence_=atlas?fence:0;
   bytes_=(uint64_t(tc)+nc)*48+uint64_t(ic)*64+(spatial?uint64_t(tc)*4:0)+
    (atlas?hybridAoAlphaBytes(tc,atlasCount_):0);lastFence_=fence;
   triangleRanges_.reset(tc);nodeRanges_.reset(nc);instanceRanges_.reset(ic);
@@ -158,6 +205,7 @@ class HybridAoRegionalOwner {
    alphaTriangles_={d.createBuffer(b),b.size};if(!alphaTriangles_.handle.valid())return false;
    b.size=size_t(uint64_t(atlasCount_)*4);b.data=atlas->texels.data();b.label="Hybrid AO immutable alpha coverage";
    alphaTexels_={d.createBuffer(b),b.size};if(!alphaTexels_.handle.valid())return false;
+   ++stats_.alphaAtlasUploads;
   }
   HybridLightingBuffer all[]={triangles_,nodes_,instances_,permutation_,alphaTriangles_,alphaTexels_};
   for(unsigned i=0;i<6;++i)if(all[i].handle.valid())
@@ -307,13 +355,14 @@ public:
  HybridAoRegionalOwner()=default;
  HybridAoRegionalOwner(const HybridAoRegionalOwner&)=delete;
  HybridAoRegionalOwner& operator=(const HybridAoRegionalOwner&)=delete;
- uint64_t bytes()const{return bytes_+scratch_.bytes()+qualityProbe_.bytes();}
+ uint64_t bytes()const{return bytes_+scratch_.bytes()+qualityProbe_.bytes()+retiredAtlasBytes();}
  HybridAoPublicationStatus status()const{return status_;}
  HybridAoRegionalStats stats()const{
   auto s=stats_;s.allocatedBytes=bytes();
   s.permutationBytes=ordering_==HybridAoGpuOrdering::Morton?uint64_t(triangleRanges_.capacity())*4:0;
   s.scratchBytes=scratch_.bytes();s.scratchSlots=scratch_.slots();s.mortonBytes=s.permutationBytes+s.scratchBytes;
-  s.qualityBytes=qualityProbe_.bytes();s.alphaBytes=alphaTriangles_.bytes+alphaTexels_.bytes;
+  s.qualityBytes=qualityProbe_.bytes();s.retiredAtlasBytes=retiredAtlasBytes();
+  s.alphaBytes=alphaTriangles_.bytes+alphaTexels_.bytes+s.retiredAtlasBytes;
   s.occupiedTriangles=triangleRanges_.capacity()-triangleRanges_.available();
   s.occupiedNodes=nodeRanges_.capacity()-nodeRanges_.available();
   s.occupiedInstances=instanceRanges_.capacity()-instanceRanges_.available();
@@ -328,9 +377,10 @@ public:
  // reclaim the entire completed arena; in-flight bytes remain charged.
  void trimCompleted(uint64_t target,uint64_t completed){
   if(quarantined_)return;
-  const uint64_t persistentAndScratch=bytes_+scratch_.bytes();
+  collectRetiredAtlas(completed);
+  const uint64_t persistentAndScratch=bytes_+retiredAtlasBytes()+scratch_.bytes();
   qualityProbe_.trimCompleted(target>persistentAndScratch?target-persistentAndScratch:0,completed);
-  const uint64_t base=bytes_+qualityProbe_.bytes();
+  const uint64_t base=bytes_+retiredAtlasBytes()+qualityProbe_.bytes();
   scratch_.trimCompleted(target>base?target-base:0,completed);
   if(bytes()>target&&canShutdown(completed))resetStorage();
  }
@@ -360,13 +410,24 @@ public:
   const uint64_t need=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48+uint64_t(v.arenaInstances)*64+
    (spatial?uint64_t(v.arenaTriangles)*4:0)+(cutout?hybridAoAlphaBytes(v.arenaTriangles,atlasCount):0);
   if(need>SIZE_MAX||need>memoryBudget){status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;}
-  const bool compatible=ready_&&triangleRanges_.capacity()==v.arenaTriangles&&nodeRanges_.capacity()==v.arenaNodes&&
-   instanceRanges_.capacity()==v.arenaInstances&&ordering_==v.ordering&&
-   atlas_==v.alphaAtlas&&atlasRevision_==(cutout?v.alphaAtlas->revision:0)&&atlasCount_==atlasCount;
+  const bool sameShape=ready_&&triangleRanges_.capacity()==v.arenaTriangles&&nodeRanges_.capacity()==v.arenaNodes&&
+   instanceRanges_.capacity()==v.arenaInstances&&ordering_==v.ordering;
+  const bool sameAtlas=atlas_==v.alphaAtlas&&atlasRevision_==(cutout?v.alphaAtlas->revision:0)&&atlasCount_==atlasCount;
+  const bool growAtlas=sameShape&&!sameAtlas&&atlasPrefix(v);
+  const bool compatible=sameShape&&(sameAtlas||growAtlas);
   if(!compatible&&bytes()&&!canShutdown(completed)){
    status_=HybridAoPublicationStatus::InFlight;return std::nullopt;
   }
   try{
+   collectRetiredAtlas(completed);
+   if(growAtlas&&std::none_of(retiredAtlas_.begin(),retiredAtlas_.end(),[](const auto& r){return !r.buffer.handle.valid();})){
+    status_=HybridAoPublicationStatus::InFlight;return std::nullopt;
+   }
+   // Include the old atlas in transient peak accounting even when already
+   // completed: the replacement is allocated before old ownership changes.
+   const uint64_t atlasExtra=compatible?retiredAtlasBytes()+(growAtlas?alphaTexels_.bytes:0):0;
+   if(atlasExtra>memoryBudget-need){status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;}
+   const uint64_t persistentPeak=need+atlasExtra;
    qualityProbe_.collect(completed,[&](const HybridAoQualityFeedback& feedback){
     const auto& t=feedback.ticket;
     if(t.slot>=chunks_.size()){++stats_.qualityStale;return;}
@@ -417,7 +478,8 @@ public:
       if(b.handle.valid()&&(src.vertices.handle.id==b.handle.id||src.indices.handle.id==b.handle.id))
        return std::nullopt;
      if(scratch_.aliases(src.vertices.handle)||scratch_.aliases(src.indices.handle)||
-        qualityProbe_.aliases(src.vertices.handle)||qualityProbe_.aliases(src.indices.handle))return std::nullopt;
+        qualityProbe_.aliases(src.vertices.handle)||qualityProbe_.aliases(src.indices.handle)||
+        atlasAlias(src.vertices.handle)||atlasAlias(src.indices.handle))return std::nullopt;
      sourceTriangles+=src.indexCount/3;
     }
     if(!c.sources.empty()&&sourceTriangles!=c.triangleCount)return std::nullopt;
@@ -478,6 +540,9 @@ public:
     sig.push_back({e.chunk->id,e.chunk->geometryRevision,e.chunk->spatialKey,chunks_[e.slot].nodes.first});
    const bool reuseTop=allCached&&sameTop(v,sig,orderedInstances);
    if(!reuseTop)work+=2ull*(leafCount-1)+(instanced?32ull*leafCount:0);
+   // Automatic atlas uploads charge the full uploaded texel count. Legacy
+   // explicit immutable atlas behavior is unchanged.
+   if(cutout&&v.alphaAtlas->appendOnly&&(!compatible||growAtlas))work+=atlasCount;
    if(work>workBudget||(!reuseTop&&serial_==UINT64_MAX)){
     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
    }
@@ -485,10 +550,10 @@ public:
    // plan, then spend spare work/scratch capacity on degraded recent refits
    // in stable entry order. Never suppress a valid refit just for quality.
    const uint64_t pinnedQuality=compatible?qualityProbe_.pinnedBytes(completed):0;
-   if(pinnedQuality>memoryBudget-need){
+   if(pinnedQuality>memoryBudget-persistentPeak){
     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
    }
-   const uint64_t scratchBudget=memoryBudget-need-pinnedQuality;
+   const uint64_t scratchBudget=memoryBudget-persistentPeak-pinnedQuality;
    if(spatial&&v.quality.enabled){
     for(auto& e:entries)if(e.slot==kNone&&e.refitSlot!=kNone&&
        (chunks_[e.refitSlot].qualityPending||chunks_[e.refitSlot].quality.wantsRebuild(v.quality,chunks_[e.refitSlot].refits))){
@@ -520,18 +585,23 @@ public:
    if(spatial){
     // Retire completed feedback buffers only when necessary to admit the
     // selected mandatory/advisory scratch. Pending transfers stay charged.
-    if(qualityProbe_.bytes()>memoryBudget-bytes_||
-       !scratch_.canPrepare(d,peakDirty,needsSort,memoryBudget-bytes_-qualityProbe_.bytes()))
+    if(qualityProbe_.bytes()>memoryBudget-persistentPeak||
+       !scratch_.canPrepare(d,peakDirty,needsSort,memoryBudget-persistentPeak-qualityProbe_.bytes()))
      qualityProbe_.trimCompleted(0,completed);
-    if(qualityProbe_.bytes()>memoryBudget-bytes_){
+    if(qualityProbe_.bytes()>memoryBudget-persistentPeak){
      status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
     }
-    scratch=scratch_.prepare(d,peakDirty,needsSort,memoryBudget-bytes_-qualityProbe_.bytes());
+    scratch=scratch_.prepare(d,peakDirty,needsSort,memoryBudget-persistentPeak-qualityProbe_.bytes());
     if(scratch_.status()!=HybridAoPublicationStatus::Ready){
      status_=scratch_.status();if(status_==HybridAoPublicationStatus::Quarantined)quarantined_=true;
      return std::nullopt;
     }
     if(!healthy(d,fence))return std::nullopt;
+   }
+   if(growAtlas){
+    const bool uploaded=appendAtlas(d,v.alphaAtlas,need,completed,fence);
+    if(!healthy(d,fence))return std::nullopt;
+    if(!uploaded){status_=quarantined_?HybridAoPublicationStatus::Quarantined:HybridAoPublicationStatus::UploadFailed;return std::nullopt;}
    }
    // Pin EVERY matching chunk before any eviction/allocation, including
    // partial publication and failed AO composition.
@@ -545,6 +615,7 @@ public:
     }
    }
    lastFence_=std::max(lastFence_,fence);
+   if(cutout)atlasFence_=std::max(atlasFence_,fence);
    if(reuseTop){
     if(lastTop_!=kNone)tops_[lastTop_].fence=std::max(tops_[lastTop_].fence,fence);
     stats_.topReused=true;
@@ -632,7 +703,7 @@ public:
       probeWork+=cost;
      }
      if(count){
-      const uint64_t used=bytes_+scratch_.bytes();
+      const uint64_t used=bytes_+retiredAtlasBytes()+scratch_.bytes();
       if(used<=memoryBudget){
        const bool accepted=qualityProbe_.submit(d,nodes_,nodeRanges_.capacity(),
         std::span<const HybridAoQualityTicket>(probes.data(),count),memoryBudget-used);
