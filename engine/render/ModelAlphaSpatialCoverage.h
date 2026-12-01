@@ -53,7 +53,8 @@ struct ModelAlphaSpatialCoverage {
  std::vector<uint16_t> cells; // lower/upper alpha in low/high bytes
  bool valid()const{
   return width&&height&&width<=kModelAlphaSpatialMaxDimension&&height<=kModelAlphaSpatialMaxDimension&&
-   cells.size()==uint64_t(width)*height;
+   cells.size()==uint64_t(width)*height&&
+   std::all_of(cells.begin(),cells.end(),[](uint16_t v){return uint8_t(v)<=uint8_t(v>>8);});
  }
 };
 inline int modelAlphaFloorDiv(int a,int b){
