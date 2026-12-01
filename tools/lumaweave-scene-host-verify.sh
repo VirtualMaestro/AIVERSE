@@ -110,10 +110,14 @@ cmake -S "$root" -B "$build/native" -DCMAKE_BUILD_TYPE=Release \
   -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_BUILD_TOOLS=ON \
   -DAIVERSE_BUILD_STUDIO_HTML5="$studio" \
   -DAIVERSE_STUDIO_WEB_DIST="$run/web-dist" 2>&1 | tee "$run/configure.log"
+# Compile the actual shared hybrid owner/registry/composite CPU fixture
+# before the large client and Studio translation units.
 cmake --build "$build/native" --config Release --target aiverse_gfx_header_include_guard_test \
-  --parallel "$jobs" 2>&1 | tee "$run/header-guard-build.log"
+  aiverse_lumaweave_hybrid_ao_gpu_layout_test \
+  --parallel "$jobs" 2>&1 | tee "$run/early-regression-build.log"
 ctest --test-dir "$build/native" -C Release --no-tests=error \
-  --output-on-failure -R "^gfx_header_include_guard$" 2>&1 | tee "$run/header-guard-ctest.log"
+  --output-on-failure -R '^(gfx_header_include_guard|lumaweave_hybrid_ao_gpu_layout)$' \
+  2>&1 | tee "$run/early-regression-ctest.log"
 cmake --build "$build/native" --config Release --target "${targets[@]}" \
   --parallel "$jobs" 2>&1 | tee "$run/build.log"
 regex="$(IFS='|'; echo "${tests[*]}")"

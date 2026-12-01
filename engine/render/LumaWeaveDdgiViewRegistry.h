@@ -50,7 +50,10 @@ public:
   std::vector<DdgiBudgetRequest> requests;
   for(auto& e:entries_)for(size_t i=0;i<e.runtime->size();++i){
    const auto& v=e.runtime->volume(i)->volume();
-   uint32_t fresh=0;for(size_t j=0;j<v.size();++j)if(v.probe(j)->state==DdgiProbeState::Uninitialized)++fresh;
+   // Probe metadata is a fixed uint32_t GPU ABI field, not a C++ enum.
+   uint32_t fresh=0;
+   for(size_t j=0;j<v.size();++j)
+    if(v.probe(uint32_t(j))->state==uint32_t(DdgiProbeState::Uninitialized))++fresh;
    requests.push_back({v.desc().volume,v.desc().cascade,uint32_t(v.size()),raysPerProbe,maxProbes,fresh});
   }
   return distributeDdgiBudget(requests,rays,frame);

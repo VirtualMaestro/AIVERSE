@@ -470,7 +470,7 @@ public:
     if(activeTriangles>v.arenaTriangles||activeNodes>v.arenaNodes||sourceCount>4096){
      status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
     }
-    Entry e{&c,tree,kNone,kNone};
+    Entry e{};e.chunk=&c;e.tree=tree;
     uint64_t sourceTriangles=0,alphaCount=0,transmissionCount=0;
     for(const auto& src:c.sources){
      if(!src.valid(d,fence)||(src.alpha.enabled&&(!cutout||!src.alpha.valid(atlasCount,src.vertexStrideWords))))return std::nullopt;

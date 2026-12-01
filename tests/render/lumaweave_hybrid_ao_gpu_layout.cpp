@@ -2,6 +2,8 @@
 #include "engine/render/LumaWeaveHybridAoGpuSources.h"
 #include "engine/render/LumaWeaveHybridAoRegionalOwner.h"
 #include "engine/render/LumaWeaveHybridAoRendererCapture.h"
+#include "engine/render/LumaWeaveHybridComposite.h"
+#include "engine/render/LumaWeaveDdgiViewRegistry.h"
 #include <cstring>
 #include <iostream>
 #include <map>
@@ -1151,6 +1153,25 @@ template<class Check>void rangeRegression(Check&& check){
 int main(){
  unsigned fails=0,checks=0;
  auto check=[&](bool ok,const char* name){++checks;if(!ok){++fails;std::cerr<<"FAIL "<<name<<'\n';}};
+ // Compile the actual composite and DDGI registry in this CPU fixture,
+ // not just in the final GameClient translation unit. Quality readback
+ // below already exercises valid, stale and malformed GPU ABI samples.
+ const auto compositeMsl=compositeMetal();
+ const auto compositeGlsl=compositeGLSL(false);
+ const auto compositeGuided=compositeGLSL(true);
+ check(compositeMsl.find("kernel void compositeMain")!=std::string::npos&&
+       compositeMsl.ends_with(std::string(compositeBody)+"}"),"MSL composite includes kernel and complete body");
+ check(compositeGlsl.find("void main()")!=std::string::npos&&
+       compositeGlsl.ends_with(std::string(compositeBody)+"}"),"GLSL composite includes main and complete body");
+ check(compositeGlsl.find("sampler2D t8;")==std::string::npos&&
+       compositeGuided.find("sampler2D t8;")!=std::string::npos&&
+       compositeGuided.find("sampler2D t9;")!=std::string::npos&&
+       compositeGuided.find("?guided(t##k,t8,t9")!=std::string::npos,
+       "extended GLSL adds both guidance bindings");
+ DdgiViewRegistry emptyRegistry;
+ check(emptyRegistry.schedule(1024,0,32,8).empty(),"empty DDGI registry schedules no probes");
+ check(DdgiProbe{}.state==uint32_t(DdgiProbeState::Uninitialized)&&sizeof(DdgiProbe)==32,
+       "DDGI default state retains uint32 metadata ABI");
  check(!hybridAoGpuTreeLayout(0).valid(),"empty tree refused");
  check(!hybridAoGpuTreeLayout(UINT32_MAX).valid(),"overflow refused");
  for(uint32_t n=1;n<=8192;++n){

@@ -40,6 +40,16 @@ Fix: wrap the complete Gfx.h interface (including all includes) with an AIVERSE_
 
 Added gfx_header_include_guard, a CPU-only C++20 regression that includes Gfx.h via both original path spellings and a CMake COPYONLY duplicate file. It requires the macro guard explicitly and performs a trivial handle validity check. The runner now builds and runs this small regression before the costly client/Studio targets, and also requires it in the final CTest evidence. It does not wipe the existing native build tree. The regression and the full native build must still be executed on the Mac; source-level changes are not hardware acceptance. No skill or catalog schema change.
 
+## Native compile correction — Hybrid AO / composite / DDGI host headers
+
+The next reported isolated Mac worktree build reached 96–100% while compiling aiverse_client, including GameClient.cpp. The previous RHI duplicate-header failure did not recur in the supplied log. The client translation unit reported ten compiler errors, stemming from three independent source issues: a stale HybridAoQualitySample name in HybridAoQualityProbe::collect (actual GPU result ABI type HybridAoGpuQualitySample, 16 bytes), an extra closing parenthesis after the Metal composite shader raw string, and a uint32_t DDGI probe-state field compared directly to a scoped enum. It also reported the missing Entry::alphaRanges aggregate initializer and an always-false 64-bit size-limit warning.
+
+Fixes: use the existing GPU result type without changing readback layout; correct the MSL string concatenation (no shader algorithm change); explicitly convert DdgiProbeState to its uint32_t ABI; initialize regional Entry with its defaults and set chunk/tree; compare widened byte size for the deformation source (preserves the overflow check on 32-bit hosts). No shader certification, geometry coverage, resource ownership, default activation or DDGI metadata ABI changed.
+
+The existing lumaweave_hybrid_ao_gpu_layout CPU fixture now also compiles the composite and DDGI registry headers and checks complete MSL/GLSL source assembly, extended GLSL guidance bindings, empty-registry scheduling and default metadata ABI. Existing quality regression exercises valid, stale and malformed readbacks. The runner builds/runs this fixture together with gfx_header_include_guard before the large native application targets; both are still required in the final suite.
+
+Source changes reviewed against the reported diagnostic lines and actual declarations. The user log establishes the failed client compile, not a successful link or hardware run. No current-source compiler or GPU acceptance executed in this connector-only editing session. The isolated worktree may be detached; fetch and switch --detach FETCH_HEAD rather than pulling into the conflicted MACRO worktree. Keep the existing isolated native build directory.
+
 ## Verification and remaining gates
 
 Changes reviewed against the base GitHub source and CMake test registrations. The native and web suites, actual compiler/shader validation and real GPU execution have not been performed in the connector-only editing session. Do not mark the integration gate green without the runner evidence. A passing Studio test confirms consumption, not native/portable parity, pixel accuracy, or GameClient AO coverage. No new skill or catalog schema was introduced.

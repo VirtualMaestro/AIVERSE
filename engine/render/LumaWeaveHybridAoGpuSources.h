@@ -100,7 +100,8 @@ inline std::optional<HybridAoGpuIndexedSource> encodeHybridAoDeformSource(
  if(!j||!j->poseKey||!j->vertexCount||!j->source.valid()||
    !deform.supported(d,j->sourceStorageBindable))return std::nullopt;
  const uint64_t end=uint64_t(j->firstVertex)+j->vertexCount;
- if(end>j->bufferVertices||end>UINT32_MAX||j->bufferVertices>SIZE_MAX/sizeof(ModelVertex))return std::nullopt;
+ const uint64_t bufferBytes=uint64_t(j->bufferVertices)*sizeof(ModelVertex);
+ if(end>j->bufferVertices||end>UINT32_MAX||bufferBytes>uint64_t(SIZE_MAX))return std::nullopt;
  auto pose=deform.poseBuffer(d,j->poseKey,j->bufferVertices);
  if(!pose.valid()||pose.id==indices.id||pose.id==j->source.id)return std::nullopt;
  if(!deform.dispatch(d,jobIndex,true)||!d.gpuHealthy()||d.gpuSubmissionFence()!=fence)return std::nullopt;

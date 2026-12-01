@@ -159,7 +159,7 @@ public:
   for(auto& b:batches_)if(b.count&&b.fence<=completed&&b.mailbox&&b.mailbox->delivered){
    const auto& data=b.mailbox->bytes;
    for(uint32_t i=0;i<b.count;++i){
-    HybridAoQualitySample s{};
+    HybridAoGpuQualitySample s{};
     if(data.size()==size_t(b.count)*sizeof s)std::memcpy(&s,data.data()+size_t(i)*sizeof s,sizeof s);
     consume(HybridAoQualityFeedback{b.tickets[i],s});
    }
