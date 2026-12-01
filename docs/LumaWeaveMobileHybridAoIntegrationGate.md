@@ -16,7 +16,13 @@ Branch: feature/lumaweave-mobile-hybrid-tracing. No main merge.
 bash tools/lumaweave-scene-host-verify.sh /Volumes/KINGSTON/AIVERSE-builds/lumaweave-scene-host
 ```
 
-Use a current Node.js version with native type stripping (Node 22.13+), CMake 3.22+, Python 3, rsync and native toolchain/dependencies. Linux also requires EGL/GLES development libraries and an ES 3.1+ capable driver. macOS needs a usable Metal/Cocoa session. Override build concurrency with AIVERSE_JOBS. The runner does not clean or overwrite the source checkout. Because this branch does not track a web package lock, the runner records the resolved lockfile in its evidence directory rather than claiming reproducible web dependency resolution.
+Use a current Node.js version with native type stripping (Node 22.13+), CMake 3.22+, Python 3, Git, tar and native toolchain/dependencies. Linux also requires EGL/GLES development libraries and an ES 3.1+ capable driver. macOS needs a usable Metal/Cocoa session. Override build concurrency with AIVERSE_JOBS. The runner does not clean or overwrite the source checkout. Because this branch does not track a web package lock, the runner records the resolved lockfile in its evidence directory rather than claiming reproducible web dependency resolution.
+
+## Runner correction — Studio shared schema
+
+The reported Mac run at 0a972b6f7a827e6022a908c1dd6f1a84928e112a installed 70 npm packages, then failed during TypeScript checking: ProjectPanel.tsx could not resolve ../../../../editor/core/type-blocks.json (TS2307), with secondary TS18046 errors. Native configuration/build and CTest were not reached. The schema exists in the exact commit; the runner incorrectly flattened the Studio web directory into evidence/web.
+
+The runner now archives the recorded Git HEAD's apps/studio-web and apps/editor/core into evidence/web-src with their original repository-relative layout. It checks the shared schema at the actual import-relative path before installing dependencies. CMake receives the new evidence/web-src/apps/studio-web/dist path. No application types, shared schema, TypeScript strictness or test requirements changed. Build artifacts and resolved lockfile remain on the external volume. The original failed evidence directory is preserved. Rerun on the same feature branch to verify the fix; no successful TypeScript or native/GPU execution is claimed yet.
 
 ## Verification and remaining gates
 

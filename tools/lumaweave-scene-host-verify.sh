@@ -25,18 +25,29 @@ if [[ -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]]; then
   echo "Tracked checkout is dirty; commit/stash changes before acceptance" >&2
   exit 2
 fi
-git -C "$root" rev-parse HEAD | tee "$run/head.txt"
+head="$(git -C "$root" rev-parse HEAD)"
+printf '%s\n' "$head" | tee "$run/head.txt"
 git -C "$root" status --short > "$run/git-status.txt"
 uname -a > "$run/host.txt"
 node --version >> "$run/host.txt"
 npm --version >> "$run/host.txt"
 cmake --version >> "$run/host.txt"
-# The branch does not track package-lock.json. Save the actually resolved
-# dependency lock with the evidence; don't modify the source checkout.
-mkdir -p "$run/web"
-rsync -a --exclude node_modules --exclude dist "$root/apps/studio-web/" "$run/web/"
+# Keep the repository-relative layout: ProjectPanel imports the canonical
+# apps/editor/core/type-blocks.json outside the Studio web package.
+# Stage tracked sources from the exact recorded commit, not local caches.
+# The resolved package lock and all generated web assets stay in evidence.
+webstage="$run/web-src"
+webroot="$webstage/apps/studio-web"
+mkdir -p "$webstage"
+git -C "$root" archive "$head" apps/studio-web apps/editor/core |
+  tar -xf - -C "$webstage"
+# Fail early if staging ever breaks the cross-package schema import.
+if [[ ! -s "$webroot/src/panels/generated/../../../../editor/core/type-blocks.json" ]]; then
+  echo "Missing shared editor schema in staged Studio source" >&2
+  exit 2
+fi
 (
-  cd "$run/web"
+  cd "$webroot"
   if [[ -f package-lock.json ]]; then
     npm ci --no-audit --no-fund
   else
@@ -74,7 +85,7 @@ fi
 cmake -S "$root" -B "$build/native" -DCMAKE_BUILD_TYPE=Release \
   -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_CLIENT=ON \
   -DAIVERSE_BUILD_STUDIO_HTML5="$studio" \
-  -DAIVERSE_STUDIO_WEB_DIST="$run/web/dist" 2>&1 | tee "$run/configure.log"
+  -DAIVERSE_STUDIO_WEB_DIST="$webroot/dist" 2>&1 | tee "$run/configure.log"
 cmake --build "$build/native" --config Release --target "${targets[@]}" \
   --parallel "$jobs" 2>&1 | tee "$run/build.log"
 regex="$(IFS='|'; echo "${tests[*]}")"
