@@ -24,15 +24,19 @@ inline constexpr char hybridAoAlphaTraceHit[]=R"S(
     if(meta>=counts.y)return;
     AlphaTriangle am=alphaTriangles[meta];
     uint page=am.page.x,aw=am.page.y,ah=am.page.z,af=am.page.w;
-    if(aw==0u||ah==0u||aw>4096u||ah>4096u||(af&~7u)!=0u||
+    if(aw==0u||ah==0u||aw>4096u||ah>4096u||(af&~15u)!=0u||
        page>=traversal.z||aw*ah>traversal.z-page)return;
+    bool fractional=(af&8u)!=0u;
+#ifndef AO_TRANSMISSION
+    if(fractional)return;
+#endif
     vec2 uv0=am.uv01.xy,uv1=am.uv01.zw,uv2=am.uv2Alpha01.xy;
     if(!(abs(uv0.x)<=1e6&&abs(uv0.y)<=1e6&&abs(uv1.x)<=1e6&&abs(uv1.y)<=1e6&&
          abs(uv2.x)<=1e6&&abs(uv2.y)<=1e6))return;
     float a0=am.uv2Alpha01.z,a1=am.uv2Alpha01.w,a2=am.alpha2CutoffError.x;
     float cut=am.alpha2CutoffError.y,uvError=am.alpha2CutoffError.z,alphaError=am.alpha2CutoffError.w;
     if(!(a0>=0.0&&a0<=1.0&&a1>=0.0&&a1<=1.0&&a2>=0.0&&a2<=1.0&&
-         cut>=0.0&&cut<=1.0&&uvError>=0.0&&uvError<=0.25&&alphaError>=0.0&&alphaError<=1.0))return;
+         cut>=0.0&&cut<=1.0&&(!fractional||cut==0.0)&&uvError>=0.0&&uvError<=0.25&&alphaError>=0.0&&alphaError<=1.0))return;
     // A one-texel interval is invariant under every supported address
     // and filter mode. No UV seam can change this coverage.
     vec2 interval;
@@ -80,6 +84,21 @@ inline constexpr char hybridAoAlphaTraceHit[]=R"S(
     float low=max(0.0,interval.x*clamp(va-vaGuard,0.0,1.0)-alphaError);
     float high=min(1.0,interval.y*clamp(va+vaGuard,0.0,1.0)+alphaError);
     if(!(low>=0.0&&low<=high&&high<=1.0))return;
+#ifdef AO_TRANSMISSION
+    if(fractional){
+     // Each certified sheet intersection contributes once. Straight-ray
+     // scalar throughput is order-independent; no refraction or volume.
+     if(++layers>32u)return;
+     // Distance weighted AO attenuation remains consistent with the opaque
+     // smoothstep falloff. The nearest binary blocker is applied separately.
+     vec2 falloff=vec2(clamp((t-err)/end,0.0,1.0),clamp((t+err)/end,0.0,1.0));
+     falloff=falloff*falloff*(vec2(3.0)-2.0*falloff);
+     vec2 stepVisibility=vec2(1.0-high*(1.0-falloff.x),1.0-low*(1.0-falloff.y));
+     visibilityInterval=clamp(visibilityInterval*stepVisibility+vec2(-1e-5,1e-5),vec2(0.0),vec2(1.0));
+     throughputInterval=clamp(throughputInterval*vec2(1.0-high,1.0-low)+vec2(-1e-5,1e-5),vec2(0.0),vec2(1.0));
+     continue;
+    }
+#endif
     if(high<cut)continue; // certified transparent: continue to geometry behind
     if(low<cut){uncertain=true;continue;}
     // Surviving cutout is a two-sided opaque blocker at the same ray t.
