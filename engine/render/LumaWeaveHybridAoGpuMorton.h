@@ -86,7 +86,30 @@ inline constexpr char hybridAoGpuMortonScatterBody[]=R"S(
  if(j<counts.x)t=rawTriangles[offsets.x+j];
  triangles[offsets.z+i]=t;
 )S";
-enum class HybridAoGpuMortonPass : uint32_t { Keys,Merge,Scatter };
+// Regional builds retain only the original ordinal (uint32) after sorting.
+// Flat builds keep their original key-pair path and ABI.
+inline constexpr char hybridAoGpuMortonCompactBody[]=R"S(
+ if(i>=counts.x)return;
+ permutation[offsets.y+i]=inputKeys[offsets.x+i].y;
+)S";
+inline constexpr char hybridAoGpuMortonOrdinalScatterBody[]=R"S(
+ if(i>=counts.x)return;
+ uint j=permutation[offsets.y+i];
+ Triangle t;t.a=vec4(0.0);t.b=vec4(0.0);t.c=vec4(0.0);
+ if(j<counts.x)t=rawTriangles[offsets.x+j];
+ triangles[offsets.z+i]=t;
+)S";
+enum class HybridAoGpuMortonPass : uint32_t { Keys,Merge,Scatter,Compact,OrdinalScatter };
+inline constexpr const char* hybridAoGpuMortonBody(HybridAoGpuMortonPass p){
+ switch(p){
+ case HybridAoGpuMortonPass::Keys:return hybridAoGpuMortonKeyBody;
+ case HybridAoGpuMortonPass::Merge:return hybridAoGpuMortonMergeBody;
+ case HybridAoGpuMortonPass::Scatter:return hybridAoGpuMortonScatterBody;
+ case HybridAoGpuMortonPass::Compact:return hybridAoGpuMortonCompactBody;
+ case HybridAoGpuMortonPass::OrdinalScatter:return hybridAoGpuMortonOrdinalScatterBody;
+ }
+ return "";
+}
 inline std::string hybridAoGpuMortonGlsl(HybridAoGpuMortonPass pass){
  std::string s=R"S(#version 450
 layout(local_size_x=64) in;
@@ -102,14 +125,22 @@ layout(std430,binding=2) writeonly buffer Keys{uvec2 outputKeys[];};
 layout(std430,binding=0) readonly buffer InKeys{uvec2 inputKeys[];};
 layout(std430,binding=1) writeonly buffer OutKeys{uvec2 outputKeys[];};
 )S";
+ else if(pass==HybridAoGpuMortonPass::Compact)s+=R"S(
+layout(std430,binding=0) readonly buffer Keys{uvec2 inputKeys[];};
+layout(std430,binding=1) writeonly buffer Permutation{uint permutation[];};
+)S";
+ else if(pass==HybridAoGpuMortonPass::OrdinalScatter)s+=R"S(
+layout(std430,binding=0) readonly buffer Raw{Triangle rawTriangles[];};
+layout(std430,binding=1) readonly buffer Permutation{uint permutation[];};
+layout(std430,binding=2) writeonly buffer Output{Triangle triangles[];};
+)S";
  else s+=R"S(
 layout(std430,binding=0) readonly buffer Raw{Triangle rawTriangles[];};
 layout(std430,binding=1) readonly buffer Keys{uvec2 inputKeys[];};
 layout(std430,binding=2) writeonly buffer Output{Triangle triangles[];};
 )S";
  s+=hybridAoGpuMortonMath;s+="\nvoid main(){uint i=gl_GlobalInvocationID.x;\n";
- s+=pass==HybridAoGpuMortonPass::Keys?hybridAoGpuMortonKeyBody:
-    pass==HybridAoGpuMortonPass::Merge?hybridAoGpuMortonMergeBody:hybridAoGpuMortonScatterBody;
+ s+=hybridAoGpuMortonBody(pass);
  return s+"}";
 }
 inline std::string hybridAoGpuMortonMsl(HybridAoGpuMortonPass pass){
@@ -135,21 +166,33 @@ kernel void aoMortonMerge(const device uint2* inputKeys [[buffer(0)]],
  device uint2* outputKeys [[buffer(1)]],constant Params& p [[buffer(8)]],
  uint i [[thread_position_in_grid]]){uint4 counts=p.counts,offsets=p.offsets;
 )S";
+ else if(pass==HybridAoGpuMortonPass::Compact)s+=R"S(
+kernel void aoMortonCompact(const device uint2* inputKeys [[buffer(0)]],
+ device uint* permutation [[buffer(1)]],constant Params& p [[buffer(8)]],
+ uint i [[thread_position_in_grid]]){uint4 counts=p.counts,offsets=p.offsets;
+)S";
+ else if(pass==HybridAoGpuMortonPass::OrdinalScatter)s+=R"S(
+kernel void aoMortonOrdinalScatter(const device Triangle* rawTriangles [[buffer(0)]],
+ const device uint* permutation [[buffer(1)]],device Triangle* triangles [[buffer(2)]],
+ constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
+ uint4 counts=p.counts,offsets=p.offsets;
+)S";
  else s+=R"S(
 kernel void aoMortonScatter(const device Triangle* rawTriangles [[buffer(0)]],
  const device uint2* inputKeys [[buffer(1)]],device Triangle* triangles [[buffer(2)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts,offsets=p.offsets;
 )S";
- s+=pass==HybridAoGpuMortonPass::Keys?hybridAoGpuMortonKeyBody:
-    pass==HybridAoGpuMortonPass::Merge?hybridAoGpuMortonMergeBody:hybridAoGpuMortonScatterBody;
+ s+=hybridAoGpuMortonBody(pass);
  return s+"}";
 }
 inline gfx::ComputeHandle createHybridAoGpuMorton(gfx::Device& d,HybridAoGpuMortonPass pass){
  const auto g=hybridAoGpuMortonGlsl(pass),m=hybridAoGpuMortonMsl(pass);
  gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();
  desc.label=pass==HybridAoGpuMortonPass::Keys?"AO Morton keys":
-  pass==HybridAoGpuMortonPass::Merge?"AO Morton merge":"AO Morton scatter";
+  pass==HybridAoGpuMortonPass::Merge?"AO Morton merge":
+  pass==HybridAoGpuMortonPass::Compact?"AO Morton compact permutation":
+  pass==HybridAoGpuMortonPass::OrdinalScatter?"AO Morton ordinal scatter":"AO Morton scatter";
  desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
  desc.localSizeX=64;desc.localSizeY=1;return d.createCompute(desc);
 }
@@ -157,12 +200,13 @@ inline bool encodeHybridAoGpuMorton(gfx::Device& d,gfx::ComputeHandle pipeline,
  HybridAoGpuMortonPass pass,HybridLightingBuffer a,HybridLightingBuffer b,
  HybridLightingBuffer c,uint32_t count,uint32_t width=0,
  uint32_t aBase=0,uint32_t bBase=0,uint32_t cBase=0){
- if(!count||count>4000000||!pipeline.valid()||!d.gpuHealthy()||!d.supportsCompute())return false;
+ if(uint32_t(pass)>uint32_t(HybridAoGpuMortonPass::OrdinalScatter)||!count||count>4000000||!pipeline.valid()||!d.gpuHealthy()||!d.supportsCompute())return false;
  if(pass==HybridAoGpuMortonPass::Merge&&(!width||width>=count||(width&(width-1))))return false;
  const uint64_t n=count;
  uint64_t elements[3]{n,1,n},strides[3]{48,48,8};unsigned bindings=3;
  if(pass==HybridAoGpuMortonPass::Merge){elements[1]=n;strides[0]=strides[1]=8;bindings=2;}
- if(pass==HybridAoGpuMortonPass::Scatter){elements[1]=n;strides[1]=8;strides[2]=48;}
+ if(pass==HybridAoGpuMortonPass::Scatter||pass==HybridAoGpuMortonPass::OrdinalScatter){elements[1]=n;strides[1]=pass==HybridAoGpuMortonPass::Scatter?8:4;strides[2]=48;}
+ if(pass==HybridAoGpuMortonPass::Compact){elements[1]=n;strides[0]=8;strides[1]=4;bindings=2;}
  const uint32_t bases[]={aBase,bBase,cBase};
  const HybridLightingBuffer buffers[]{a,b,c};
  for(unsigned i=0;i<bindings;++i){
