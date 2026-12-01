@@ -124,8 +124,8 @@ void Renderer3D::invalidateAutomaticAoModels(){
     if(automaticAoCapture_)automaticAoCapture_->invalidateModels();
 }
 void Renderer3D::releaseAutomaticAoCapture(){
-    if(automaticAoCapture_&&dev_)automaticAoCapture_->shutdown(*dev_);
     if(automaticAoCapture_&&automaticAoCapture_->enabled())opaqueAoGpuGeometryProvider_={};
+    if(automaticAoCapture_&&dev_)automaticAoCapture_->shutdown(*dev_);
     automaticAoCapture_.reset();resetAutomaticOpaqueAoGeometry();
 }
 void Renderer3D::captureAutomaticAoModel(const ModelDraw& d,bool deformableStream) noexcept{
@@ -251,7 +251,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
     else for (const auto& mesh : m.meshes)
         for (const auto& p : mesh.primitives) count = std::max<uint64_t>(count, uint64_t(p.firstVertex) + p.vertexCount);
     const uint32_t vertexCount = uint32_t(std::min<uint64_t>(count, 0xFFFFFFFFull));
-    if (!vertexCount){reject();return;}
+    if (!vertexCount||(capture&&count>UINT32_MAX)){reject();return;}
     // TLAS = exactly what the raster would draw with an unbounded frustum (rt/fixes-m3, phantom geometry in the
     // museum mirrors). Same material list rule as the raster (Renderer3DModels.cpp): an override replaces the
     // model's list only when it covers it; a draw faded to zero opacity shows nothing.
@@ -259,7 +259,8 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
     if (mats.empty()){reject();return;}
     if (d.tint.w <= kRtInvisibleAlpha) return;
     const std::vector<mat4>& nodeWorld = d.nodeWorld && d.nodeWorld->size() == m.nodes.size() ? *d.nodeWorld : m.bindWorld;
-    if (nodeWorld.size() != m.nodes.size()){reject();return;}
+    if (nodeWorld.size() != m.nodes.size()||(capture&&d.nodeWorld&&d.nodeWorld->size()!=m.nodes.size())||
+        (capture&&d.pose&&d.pose->size()!=m.nodes.size())){reject();return;}
     const bool transparentDraw = d.tint.w < 0.99f || (d.flags & kDrawTransparent);
     // Deforming draws get pose jobs (RtDeform) when compute ray tracing is available.
     const bool canPose = deform && deform->supported(*dev_,capture!=nullptr);
@@ -387,14 +388,17 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
     };
     for (size_t n = 0; n < m.nodes.size(); ++n) {
         const Node& node = m.nodes[n];
-        if (node.mesh < 0 || size_t(node.mesh) >= m.meshes.size()) continue;
+        if (node.mesh < 0) continue;
+        if(size_t(node.mesh)>=m.meshes.size()){if(capture){reject();return;}continue;}
         if (d.nodeMask && n < d.nodeMask->size() && !(*d.nodeMask)[n]) continue;
         const MeshDef& mesh = m.meshes[size_t(node.mesh)];
         const mat4 world = d.world * nodeWorld[n];
         for (size_t pi = 0; pi < mesh.primitives.size(); ++pi) {
             const Primitive& p = mesh.primitives[pi];
             if (p.indexCount < 3){if(capture&&p.indexCount){reject();return;}continue;}
-            if(capture&&(p.indexCount%3||uint64_t(p.firstIndex)+m.gpuFirstIndex>UINT32_MAX)){reject();return;}
+            if(capture&&(p.indexCount%3||uint64_t(p.firstIndex)+m.gpuFirstIndex>UINT32_MAX||
+               (m.geometryPoolPage&&(!m.gpuPoolIndexBytes||uint64_t(p.firstIndex)*4+uint64_t(p.indexCount)*4>m.gpuPoolIndexBytes))||
+               (p.vertexCount&&uint64_t(p.firstVertex)+p.vertexCount>vertexCount))){reject();return;}
             int mi = p.material;
             if (d.variant >= 0 && size_t(d.variant) < p.variantMaterial.size() && p.variantMaterial[size_t(d.variant)] >= 0)
                 mi = p.variantMaterial[size_t(d.variant)];
@@ -406,6 +410,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             mi = std::clamp(mi, 0, int(mats.size()) - 1);
             const Material& mat = mats[size_t(mi)];
             if(capture){
+                if(mat.alpha==AlphaMode::Mask||!std::isfinite(mat.baseColor.w)){reject();return;}
                 if((alphaBlended(mat.alpha)||mat.transparent)&&capture->config().excludeNonOpaque){capture->excluded();continue;}
                 if(mat.alpha!=AlphaMode::Opaque||mat.transparent||mat.coverageFringe||mat.shaderGraph||
                    mat.thinTransmission!=0||mat.subsurface.thinTransmission!=0||
@@ -423,6 +428,8 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             s.origin = transient ? RtSourceOrigin::Registered : RtSourceOrigin::DrawModel;
             s.materialIndex = mi;
             const bool skinned = node.skin >= 0 && size_t(node.skin) < m.skins.size() && !p.jointPalette.empty();
+            if(capture&&((!p.jointPalette.empty()&&!skinned)||
+               (skinned&&d.baked&&(!canBake||node.skin!=m.baked.skin)))){reject();return;}
             s.deformable = deformableStream || skinned || p.morphTargets > 0;
             auto& g = s.geometry;
             g.vertexBuffer = m.vb;
