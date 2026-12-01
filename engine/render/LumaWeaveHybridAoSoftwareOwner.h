@@ -1,6 +1,26 @@
 #pragma once
 #include "LumaWeaveHybridAoSoftwareTrace.h"
 namespace aiverse::render::hybrid {
+// Optional exact GPU trace scope, excluding receiver generation, weighted
+// resolve and HDR composition. Never substitute CPU/whole-frame timing.
+struct HybridAoTraceMeasurement {uint64_t tag{},fence{};};
+class HybridAoTraceScope {
+ gfx::Device& d_;HybridAoTraceMeasurement* out_{};uint64_t tag_{};
+public:
+ HybridAoTraceScope(gfx::Device& d,HybridAoTraceMeasurement* out):d_(d),out_(out){
+  if(out_){try{tag_=d_.gpuScopeTimingRouter().begin(d_);}catch(...){}
+   if(tag_)*out_={tag_,d_.gpuSubmissionFence()};}
+ }
+ HybridAoTraceScope(const HybridAoTraceScope&)=delete;
+ HybridAoTraceScope& operator=(const HybridAoTraceScope&)=delete;
+ ~HybridAoTraceScope(){finish(false);}
+ void finish(bool keep)noexcept{
+  if(!tag_)return;
+  try{d_.endGpuScope();}catch(...){keep=false;}
+  if(!keep){d_.gpuScopeTimingRouter().cancel(tag_);if(out_)*out_={};}
+  tag_=0;
+ }
+};
 // Owns AO scratch only. Geometry uses the same immutable BVH snapshot as
 // SDF generation/attribution. No TLAS, bindless textures or RT capability.
 class HybridAoSoftwareOwner {
@@ -49,7 +69,9 @@ public:
  template<class Consumer,class Observer=std::nullptr_t,class Tracer=std::nullptr_t>
  HybridAoFrameResult run(gfx::Device& d,const HybridAoSoftwareScene& scene,uint64_t token,
   gfx::TextureHandle depth,gfx::TextureHandle surface,const HybridAoReceiverParams& receiver,
-  const HybridAoViewRequest& request,uint32_t frame,Consumer&& consume,Observer observe={},Tracer traceOverride={}){
+  const HybridAoViewRequest& request,uint32_t frame,Consumer&& consume,Observer observe={},Tracer traceOverride={},
+  HybridAoTraceMeasurement* measurement=nullptr){
+  if(measurement)*measurement={};
   HybridAoFrameResult out{};
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if(busy_||quarantined_||(device_&&device_!=&d)||!fence||fence<=completed||!d.gpuHealthy()||!d.supportsCompute()||
@@ -75,6 +97,7 @@ public:
    out.encoded=dispatchHybridAoReceivers(d,extract_,depth,surface,chosen->receivers,receiver,n)&&
     dispatchHybridAoRays(d,generate_,chosen->receivers,chosen->rays,chosen->ranges,n,request.samples,frame,rays);
    if(out.encoded){
+    HybridAoTraceScope scope(d,measurement);
     bool traced=false;
     // Alternative tracing may write evidence only, never HDR. On any
     // healthy refusal, ordinary software overwrites the WHOLE output.
@@ -85,6 +108,7 @@ public:
      traced=dispatchHybridAoSoftwareTrace(d,tracePipeline(scene.instanced(),scene.cutout(),scene.transmission()),
        scene,chosen->rays,chosen->evidence,rays,std::max(scene.distanceError,request.distanceError),
        request.tolerance,uint64_t(rays)*scene.visitWork()*scene.maxVisits);
+    scope.finish(traced&&d.gpuHealthy()&&d.gpuSubmissionFence()==fence);
     out.encoded=traced&&d.gpuHealthy()&&d.gpuSubmissionFence()==fence&&
       dispatchHybridAoWeighted(d,resolve_,chosen->evidence,chosen->rays,chosen->ranges,chosen->output,counts,rays);
    }
@@ -103,6 +127,9 @@ public:
   }catch(...){out.consumed=false;}
   busy_=false;out.fenced=d.gpuHealthy()&&d.gpuSubmissionFence()==fence;
   if(!out.fenced){chosen->quarantined=quarantined_=true;}
+  if(measurement&&measurement->tag&&(!out.consumed||!out.fenced)){
+   d.gpuScopeTimingRouter().cancel(measurement->tag);*measurement={};
+  }
   return out;
  }
  bool canShutdown(uint64_t completed)const{

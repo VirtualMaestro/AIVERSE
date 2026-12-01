@@ -274,3 +274,47 @@ failure still aborts. GameClient and Studio status distinguish current
 submission from the older completed decision sample. No timing/speedup
 claim from counts alone. Changed shared trace permutation, native assist
 owner, post/host/client reports, skill and this handoff. No tests run.
+
+## Scoped GPU timing and adaptive assisted selection
+
+Follow-up from `88a7898e`. `nativeAssistAdaptive=true` defaults within the
+explicit experimental `nativeAssist` opt-in (which remains false by default).
+Set the adaptive switch false to force the earlier experimental attempt.
+Validation mode still has priority. The new per-device scope router uses a
+reserved tag namespace and bounded tickets, and preserves legacy viewport/
+graph tags in a separate bounded mailbox. Editor uses the routed legacy
+collector; dedicated raw timing tests may continue to own their Device.
+No change to the whole-frame timing router or backend timestamp algorithms.
+Scopes are nonnested; refusal is unavailable, never a CPU-derived GPU time.
+
+The software owner optionally measures the actual trace interval, including
+native query/prefix/fallback/reduction when assisted, but excluding receiver
+extraction, ray generation, weighted resolve and HDR composition. Only
+successful consumed/fenced frames can contribute. A failed assisted attempt
+followed by software is not a software baseline. Cold native AS builds are
+warmup only: adaptive mode uses ordinary software that view, and excludes
+its timing. The selector only compares a reused native generation, same
+exact static source/revision, projection, receiver and full viewport extent,
+ray/sample and numerical settings. Projection mismatch at resolve suppresses
+adaptive assist. Changing the key cancels pending samples and resets history.
+Dynamic scenes/unavailable timestamps stay software. Timing tickets are
+bounded, matched by tag and fence; no GPU waits. Estimates use completed
+positive finite timestamp results, up to 32 sample count and an EWMA window
+of eight. Three fresh samples per mode are required; software warmup then
+assisted probes every four views, every 32 once measured but not preferred.
+Preferred assist requires at least 15% measured trace advantage; drops back
+at less than 5% advantage. Periodic software probes (16 views) and 128-view
+sample freshness avoid stale lock-in. A refused timestamp on an adaptive
+probe skips native trace. Existing scene/source/fence and numerical gates
+remain mandatory; neither counts nor timing authorize native-only misses.
+
+GameClient and Studio status distinguish selection, warm generation and
+completed scoped software/assist estimates. These are trace GPU timeline
+intervals, not whole-frame speedup, measured driver memory or exclusive GPU
+busy time. Static-camera requirement (including identical projection) can
+prevent adaptation on jittered or moving views; forced mode remains available
+for experiments. Adaptive selection does not account for amortized initial
+AS build or all frame costs. No full checkout/compile or shader/device tests
+run; Metal/Vulkan timing routing, nested-scope refusal, cold/warm transitions,
+key changes, missing/late timing, counters and performance require acceptance.
+No main merge.

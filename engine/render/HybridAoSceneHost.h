@@ -123,6 +123,7 @@ public:
      !policy_.cutout()&&!policy_.customSourcesCertified&&!policy_.temporal;
    if(capture.prepareNativeOpaquePlan){
     settings.nativeAssist=policy_.nativeAssist&&!policy_.nativeValidation;
+    settings.nativeAssistAdaptive=settings.nativeAssist&&policy_.nativeAssistAdaptive;
     settings.nativeValidationGeometryBytes=sceneAoMiB(policy_.nativeValidationGeometryMiB);
     settings.nativeValidationScratchBytes=sceneAoMiB(policy_.nativeValidationScratchMiB);
     settings.nativeValidationBuildWork=uint64_t(policy_.nativeValidationBuildMegaWork)*1000000;
@@ -175,7 +176,12 @@ public:
    if(policy_.nativeAssist&&!policy_.nativeValidation){
     const auto assist=post.hybridAoNativeAssistReport();
     status_+=" · native-assisted: ";
-    status_+=assist.encoded?"prefix/fallback encoded":assist.sceneReady?"software fallback":assist.requested?"scene unavailable":"unsupported policy/device";
+    status_+=assist.encoded?"prefix/fallback encoded":assist.sceneReady?"software fallback":
+       assist.requested&&assist.adaptive&&assist.comparable&&!assist.selected?"adaptive software":
+       assist.requested?"scene unavailable":"unsupported policy/device";
+    const auto& t=assist.timing;
+    if(t.softwareSamples)status_+=" · SW trace "+std::to_string(t.softwareMs)+" ms ("+std::to_string(t.softwareSamples)+")";
+    if(t.assistSamples)status_+=" · assisted trace "+std::to_string(t.assistMs)+" ms ("+std::to_string(t.assistSamples)+")";
     const auto& c=assist.completed;
     if(c.valid)status_+=" · counts view "+std::to_string(c.view)+" fence "+std::to_string(c.fence)+
        " prefix="+std::to_string(c.accepted)+" fallback="+std::to_string(uint64_t(c.noPrefixFallback)+c.prefixFallback)+

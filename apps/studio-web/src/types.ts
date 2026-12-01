@@ -155,7 +155,7 @@ export interface StudioSnapshot {
 export interface HybridAoSceneSettings {
   mode: 'off'|'auto'|'software'; alpha: 'opaque'|'cutout'|'transmission';
   certified: boolean; customSourcesCertified: boolean;
-  nativeValidation: boolean; nativeAssist: boolean; nativeValidationGeometryMiB: number; nativeValidationScratchMiB: number;
+  nativeValidation: boolean; nativeAssist: boolean; nativeAssistAdaptive: boolean; nativeValidationGeometryMiB: number; nativeValidationScratchMiB: number;
   nativeValidationBuildMegaWork: number; nativeValidationMegaWork: number;
   temporal: boolean; reactiveTemporal: boolean; deformedTemporal: boolean; historyMiB: number; historyMegaWork: number; historyFrames: number; historyWeight: number;
   secondaryViews: boolean; secondaryMaxViews: number;

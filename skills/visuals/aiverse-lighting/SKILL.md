@@ -229,3 +229,13 @@ and prefix scratch is reused for the decision histogram; 32-byte async
 readback is fence/source/revision checked. These counts do not measure
 speedup. Ordinary software and alpha/transmission shader bindings are
 unchanged.
+
+When the experimental nativeAssist is opted in, nativeAssistAdaptive=true
+now chooses between assisted and ordinary software tracing from completed
+scoped GPU timestamps on an identical static scene/projection/workload.
+Software is the default until enough comparable samples exist. Cold AS
+construction is excluded and used only to warm the cache. Nested/refused
+scopes, changed keys and stale samples cannot enable assist. Setting the
+adaptive switch false forces the earlier experiment, subject to all bounds
+and fallback gates. Trace timings are not whole-frame speedup; never infer
+native-only correctness from counters or timing.

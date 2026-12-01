@@ -50,12 +50,13 @@ struct HybridAoPbrSettings {
  // Independent opt-in native experiment budgets. Hardware evidence is
  // never accepted directly; prefix mode still requires software proof.
  uint64_t nativeValidationGeometryBytes{},nativeValidationScratchBytes{},nativeValidationBuildWork{},nativeValidationWork{};
- bool nativeAssist{};
+ bool nativeAssist{},nativeAssistAdaptive{};
  bool nativeExperimentRequested()const{return nativeValidationGeometryBytes&&nativeValidationScratchBytes&&nativeValidationBuildWork&&nativeValidationWork;}
  bool nativeValidationRequested()const{return nativeExperimentRequested()&&!nativeAssist;}
  bool nativeAssistRequested()const{return nativeExperimentRequested()&&nativeAssist;}
  bool valid() const {return !automaticStaticTemporal&&(!softwareOnly||software.valid())&&baseValid();}
  bool baseValid() const {
+  if(nativeAssistAdaptive&&!nativeAssistRequested())return false;
   if((nativeAssist||nativeValidationGeometryBytes||nativeValidationScratchBytes||nativeValidationBuildWork||nativeValidationWork)&&
      (!nativeExperimentRequested()||!softwareOnly||temporal.enabled||receiverRegion.enabled||rigidMotion.enabled||motion.certified))return false;
   if(!reactiveHistory.valid()||(automaticReactiveTemporal&&!automaticStaticTemporal)||

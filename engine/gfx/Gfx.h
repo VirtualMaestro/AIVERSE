@@ -1078,6 +1078,15 @@ public:
     virtual bool beginGpuScope(uint64_t tag) { (void)tag; return false; }
     virtual void endGpuScope() {}
     virtual std::vector<GpuTiming> takeGpuScopeTimings() { return {}; }
+    // Shared-device clients must route scope results instead of draining
+    // raw backend results. The legacy editor still receives its raw tags.
+    GpuScopeTimingRouter& gpuScopeTimingRouter(){return gpuScopeTimingRouter_;}
+    std::vector<GpuTiming> takeLegacyGpuScopeTimings(){
+        gpuScopeTimingRouter_.poll(*this);
+        std::vector<GpuTiming> out;
+        for(const auto& s:gpuScopeTimingRouter_.takeLegacy())out.push_back({s.tag,s.milliseconds,s.valid});
+        return out;
+    }
     // Diagnostic, opt-in: GPU hardware counter timestamp deltas across
     // renderModels shadow/opaque spans. Deltas are raw GPU counter ticks,
     // NOT milliseconds without a validated device clock calibration.
@@ -1439,6 +1448,7 @@ protected:
     int fbW_ = 0, fbH_ = 0;
 private:
     GpuTimingRouter gpuTimingRouter_{};
+    GpuScopeTimingRouter gpuScopeTimingRouter_{};
     std::shared_ptr<GpuAllocationBudget> allocationBudget_;
     GpuAllocationBudget transferBudget_{};
 };

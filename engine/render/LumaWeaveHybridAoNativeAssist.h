@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoNativeOpaqueValidation.h"
+#include "LumaWeaveHybridAoNativeAssistAdaptive.h"
 #include <array>
 #include <memory>
 #include <cstring>
@@ -91,6 +92,8 @@ struct HybridAoNativeAssistCompleted {
 };
 struct HybridAoNativeAssistReport {
  bool requested{},sceneReady{},encoded{},countsSubmitted{}; // submission, not measured speedup
+ bool adaptive{},comparable{},selected{},warmGeometry{},attempted{};
+ HybridAoNativeAssistTimingReport timing{};
  uint64_t sourceId{},revision{},view{},fence{};
  uint32_t rays{};
  HybridAoNativeAssistCompleted completed{};

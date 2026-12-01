@@ -115,8 +115,15 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
                 <option value="on">Hardware hints + conservative BVH fallback</option>
               </StudioSelect>
             </StudioField>
+            {ao.nativeAssist && !ao.nativeValidation && <StudioField label="Native-assisted selection" htmlFor="hybrid-ao-nativeAssistAdaptive">
+              <StudioSelect id="hybrid-ao-nativeAssistAdaptive" value={ao.nativeAssistAdaptive ? 'auto' : 'forced'} disabled={busy}
+                onChange={event => updateAo({ nativeAssistAdaptive: event.target.value === 'auto' })}>
+                <option value="auto">Measured auto (software until faster)</option>
+                <option value="forced">Force experimental assistance</option>
+              </StudioSelect>
+            </StudioField>}
             {(ao.nativeValidation || ao.nativeAssist) && <>
-              <StudioAlert>Primary complete rigid opaque scene, hardware Metal/Vulkan, no temporal or regional AO. Validation takes priority and only compares raw evidence. Assisted mode accepts only independently proved nearest hits; every other ray uses full software tracing. Separate budgets may skip either mode. This is not a native-only performance guarantee.</StudioAlert>
+              <StudioAlert>Primary complete rigid opaque scene, hardware Metal/Vulkan, no temporal or regional AO. Validation takes priority and only compares raw evidence. Assisted mode accepts only independently proved nearest hits; every other ray uses full software tracing. Separate budgets may skip either mode. Measured auto compares completed GPU trace scopes for an unchanged certified scene, camera and viewport; unavailable/nested scopes retain software. Cold AS builds are excluded from trace measurements. This is not a native-only or whole-frame performance guarantee.</StudioAlert>
               {([['nativeValidationGeometryMiB','Native geometry (MiB)',1,1024],['nativeValidationScratchMiB','Native experiment scratch (MiB)',1,512],
                  ['nativeValidationBuildMegaWork','Native build (million units)',1,4096],['nativeValidationMegaWork','Native extra work (million units)',1,4096]] as const).map(([key,label,min,max]) =>
                 <StudioField key={key} label={label} htmlFor={'hybrid-ao-'+key}>

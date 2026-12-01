@@ -725,6 +725,12 @@ void GameClient::finishHybridAo(){
                 const auto assist=post.hybridAoNativeAssistReport();
                 report.nativeAssistSceneReady=assist.sceneReady;report.nativeAssistEncoded=assist.encoded;
                 report.nativeAssistView=assist.view;report.nativeAssistFence=assist.fence;report.nativeAssistRays=assist.rays;
+                report.nativeAssistAdaptive=assist.adaptive;report.nativeAssistComparable=assist.comparable;
+                report.nativeAssistSelected=assist.selected;report.nativeAssistWarmGeometry=assist.warmGeometry;
+                report.nativeAssistPreferred=assist.timing.preferred;
+                report.nativeAssistSoftwareTraceMs=assist.timing.softwareMs;report.nativeAssistHardwareTraceMs=assist.timing.assistMs;
+                report.nativeAssistSoftwareTimingSamples=assist.timing.softwareSamples;
+                report.nativeAssistHardwareTimingSamples=assist.timing.assistSamples;
                 report.nativeAssistCountsSubmitted=assist.countsSubmitted;
                 const auto& ac=assist.completed;
                 report.nativeAssistCountsCompleted=ac.valid;report.nativeAssistCountsView=ac.view;
