@@ -108,7 +108,7 @@ public:
   const auto backend=d.info().backend;
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if((device_&&device_!=&d)||!v.sourceId||v.submissionFence!=fence||
-   !fence||fence<=completed||!v.chunks.empty()||v.arenaTriangles||v.arenaNodes||v.sources.empty()||v.sources.size()>4096||
+   !fence||fence<=completed||!v.chunks.empty()||!v.instances.empty()||v.arenaInstances||v.arenaTriangles||v.arenaNodes||v.sources.empty()||v.sources.size()>4096||
    v.certificate.uploadVersion||!cert.valid()||cert.sceneToken!=token||
    !d.gpuHealthy()||!d.supportsCompute()||
    (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||
