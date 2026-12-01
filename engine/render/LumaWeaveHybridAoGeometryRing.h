@@ -52,6 +52,10 @@ public:
  HybridAoGeometryRing& operator=(const HybridAoGeometryRing&)=delete;
  uint64_t bytes()const{uint64_t total=0;for(auto& s:slots_)total+=s.bytes;return total;}
  HybridAoPublicationStatus status()const{return status_;}
+ void trimCompleted(uint64_t target,uint64_t completed){
+  if(device_)completed=std::min(completed,device_->gpuCompletedFence());
+  for(auto& s:slots_)if(bytes()>target&&s.bytes)release(s,completed);
+ }
  std::optional<HybridAoSoftwareScene> publish(gfx::Device& d,const HybridAoGeometrySnapshot& v,
                                              uint64_t token,uint64_t budget){
   status_=HybridAoPublicationStatus::InvalidSnapshot;
