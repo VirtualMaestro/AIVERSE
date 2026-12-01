@@ -16,7 +16,7 @@ struct HybridAoRegionalStats {
  uint32_t qualityProbed{},qualityReceived{},qualityInvalid{},qualityStale{},qualityRebuilt{},qualityDeferred{};
  uint64_t qualityBytes{},alphaBytes{},retiredAtlasBytes{};
  uint32_t alphaAtlasUploads{};
- uint32_t activeAlphaTriangles{};
+ uint32_t activeAlphaTriangles{},activeTransmissionTriangles{};
  uint32_t activeTriangles{},activeNodes{},topNodes{},activeInstances{};
  uint64_t occupiedInstances{};
  bool topReused{};
@@ -42,7 +42,7 @@ class HybridAoRegionalOwner {
   uint64_t sortEpoch{};
   HybridAoGpuQualityState quality{};
   bool qualityPending{};
-  uint32_t alphaCount{};
+  uint32_t alphaCount{},transmissionCount{};
   std::vector<AlphaRangeSignature> alphaRanges;
   float origin[3]{};
   bool ready{};
@@ -63,7 +63,7 @@ class HybridAoRegionalOwner {
   HybridAoGpuTreeLayout tree{};
   size_t slot{kNone},refitSlot{kNone};
   bool qualityRebuild{},qualityDeferred{},builtThisView{};
-  uint32_t alphaCount{};
+  uint32_t alphaCount{},transmissionCount{};
   std::vector<AlphaRangeSignature> alphaRanges;
  };
  std::array<ChunkSlot,kChunks> chunks_{};
@@ -128,6 +128,7 @@ class HybridAoRegionalOwner {
  uint32_t lastRoot_{};
  size_t lastTop_{kNone};
  float lastOrigin_[3]{},lastNumerics_[4]{};
+ bool lastTransmission_{};float lastTransmissionTolerance_{};
  std::vector<Signature> lastSignature_;
  std::vector<HybridAoGpuInstance> lastInstances_;
  bool ready_{},quarantined_{};
@@ -339,7 +340,7 @@ class HybridAoRegionalOwner {
     if(e.qualityRebuild)++stats_.qualityRebuilt;
    }
   }
-  s.alphaCount=e.alphaCount;s.alphaRanges=e.alphaRanges;
+  s.alphaCount=e.alphaCount;s.transmissionCount=e.transmissionCount;s.alphaRanges=e.alphaRanges;
   s.ready=true;return true;
  }
  bool sameTop(const HybridAoGpuGeometrySnapshot& v,const std::vector<Signature>& sig,
@@ -348,6 +349,7 @@ class HybridAoRegionalOwner {
   return lastWorld_==v.sourceId&&lastRevision_==c.geometryRevision&&sameOrigin(lastOrigin_,v.origin)&&
    lastNumerics_[0]==c.boundsPadding&&lastNumerics_[1]==c.distanceError&&
    lastNumerics_[2]==c.barycentricGuard&&lastNumerics_[3]==c.parallelGuard&&
+   lastTransmission_==c.transmissionCertified&&(!c.transmissionCertified||lastTransmissionTolerance_==c.transmissionTolerance)&&
    lastSignature_==sig&&lastInstances_==inst&&lastRoot_<nodeRanges_.capacity()&&
    ((inst.empty()&&sig.size()==1)||(lastTop_!=kNone&&tops_[lastTop_].used()));
  }
@@ -390,7 +392,7 @@ public:
   if(quarantined_){status_=HybridAoPublicationStatus::Quarantined;return std::nullopt;}
   auto cert=v.certificate;cert.uploadVersion=1;
   const bool instanced=!v.instances.empty(),spatial=v.ordering==HybridAoGpuOrdering::Morton;
-  const bool cutout=bool(v.alphaAtlas);
+  const bool cutout=bool(v.alphaAtlas),transmission=cert.transmissionCertified;
   if(cutout!=cert.alphaCutoutCertified||(cutout&&!v.alphaAtlas->valid()))return std::nullopt;
   const uint32_t atlasCount=cutout?uint32_t(v.alphaAtlas->texels.size()):0;
   const float localOrigin[3]{};const auto& blasOrigin=instanced?localOrigin:v.origin;
@@ -455,7 +457,7 @@ public:
    std::vector<uint32_t> roots;roots.reserve(leafCount);
    std::vector<HybridAoGpuInstance> orderedInstances;
    std::vector<HybridAoGpuInstanceBuildRow> instanceRows;
-   uint64_t activeTriangles=0,activeNodes=topNodes,sourceCount=0,work=0,activeAlpha=0;
+   uint64_t activeTriangles=0,activeNodes=topNodes,sourceCount=0,work=0,activeAlpha=0,activeTransmission=0;
    bool allCached=compatible,needsSort=false;
    uint32_t peakDirty=0;
    // Validate all current region entries before pinning or encoding any work.
@@ -469,11 +471,12 @@ public:
      status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
     }
     Entry e{&c,tree,kNone,kNone};
-    uint64_t sourceTriangles=0,alphaCount=0;
+    uint64_t sourceTriangles=0,alphaCount=0,transmissionCount=0;
     for(const auto& src:c.sources){
      if(!src.valid(d,fence)||(src.alpha.enabled&&(!cutout||!src.alpha.valid(atlasCount,src.vertexStrideWords))))return std::nullopt;
      if(cutout)e.alphaRanges.push_back({src.indexCount/3,src.alpha});
      if(src.alpha.enabled)alphaCount+=src.indexCount/3;
+     if(src.alpha.fractional()){if(!transmission)return std::nullopt;transmissionCount+=src.indexCount/3;}
      for(auto b:{triangles_,nodes_,instances_,permutation_,alphaTriangles_,alphaTexels_})
       if(b.handle.valid()&&(src.vertices.handle.id==b.handle.id||src.indices.handle.id==b.handle.id))
        return std::nullopt;
@@ -483,7 +486,7 @@ public:
      sourceTriangles+=src.indexCount/3;
     }
     if(!c.sources.empty()&&sourceTriangles!=c.triangleCount)return std::nullopt;
-    e.alphaCount=uint32_t(alphaCount);
+    e.alphaCount=uint32_t(alphaCount);e.transmissionCount=uint32_t(transmissionCount);
     if(compatible)for(size_t i=0;i<chunks_.size();++i){
      const auto& s=chunks_[i];
      if(!s.ready||s.world!=v.sourceId||s.id!=c.id)continue;
@@ -492,7 +495,10 @@ public:
      if(s.revision==c.geometryRevision){
       if(!shape||s.topology!=c.topologyRevision||
          (cutout&&!c.sources.empty()&&s.alphaRanges!=e.alphaRanges))return std::nullopt;
-      if(sameOrigin(s.origin,blasOrigin)){e.slot=i;if(c.sources.empty())e.alphaCount=s.alphaCount;}
+      if(sameOrigin(s.origin,blasOrigin)){
+       if(s.transmissionCount&&!transmission)return std::nullopt;
+       e.slot=i;if(c.sources.empty()){e.alphaCount=s.alphaCount;e.transmissionCount=s.transmissionCount;}
+      }
       continue;
      }
      if(spatial&&shape&&c.topologyRevision&&s.topology==c.topologyRevision&&
@@ -507,7 +513,7 @@ public:
      if(spatial){peakDirty=std::max(peakDirty,c.triangleCount);needsSort|=e.refitSlot==kNone;}
      work+=(spatial?(e.refitSlot!=kNone?plan.refitWork:plan.buildWork+c.triangleCount):tree.work)+c.sources.size()+8ull*e.alphaCount;
     }else e.refitSlot=kNone;
-    activeAlpha+=e.alphaCount;entries.push_back(std::move(e));
+    activeAlpha+=e.alphaCount;activeTransmission+=e.transmissionCount;entries.push_back(std::move(e));
    }
    std::sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){return a.chunk->id<b.chunk->id;});
    for(size_t i=1;i<entries.size();++i)if(entries[i-1].chunk->id==entries[i].chunk->id)return std::nullopt;
@@ -569,7 +575,7 @@ public:
     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
    }
    stats_.peakDirtyTriangles=peakDirty;
-   stats_.activeTriangles=uint32_t(activeTriangles);stats_.activeAlphaTriangles=uint32_t(activeAlpha);stats_.activeNodes=uint32_t(activeNodes);
+   stats_.activeTriangles=uint32_t(activeTriangles);stats_.activeAlphaTriangles=uint32_t(activeAlpha);stats_.activeTransmissionTriangles=uint32_t(activeTransmission);stats_.activeNodes=uint32_t(activeNodes);
    stats_.topNodes=topNodes;stats_.activeInstances=instanced?leafCount:0;stats_.logicalWork=work;
    device_=&d;
    if(!reuseTop&&!ensurePipelines(d,leafCount>1,instanced,spatial,cutout)){
@@ -683,6 +689,7 @@ public:
     std::copy_n(v.origin,3,lastOrigin_);
     lastNumerics_[0]=cert.boundsPadding;lastNumerics_[1]=cert.distanceError;
     lastNumerics_[2]=cert.barycentricGuard;lastNumerics_[3]=cert.parallelGuard;
+    lastTransmission_=transmission;lastTransmissionTolerance_=cert.transmissionTolerance;
     lastSignature_=std::move(sig);lastInstances_=std::move(orderedInstances);++serial_;
     if(spatial&&v.quality.enabled){
      // Probe only dirty BLAS; unchanged/TLAS-only scenes remain compute-free
@@ -722,7 +729,8 @@ public:
    // Counts are arena extents, not active counts. Only allocated, pinned
    // roots are reachable from the published topology.
    s.nodeCount=nodeRanges_.capacity();s.triangleCount=triangleRanges_.capacity();s.rootIndex=lastRoot_;
-   s.maxVisits=cert.maxVisits;s.sceneToken=token;s.revision=serial_;s.submissionFence=fence;s.historySource=cutout?(instanced?7u:6u):(instanced?5u:4u);
+   s.maxVisits=cert.maxVisits;s.sceneToken=token;s.revision=serial_;s.submissionFence=fence;s.historySource=transmission?(instanced?9u:8u):cutout?(instanced?7u:6u):(instanced?5u:4u);
+   s.transmissionCertified=transmission;s.transmissionTolerance=cert.transmissionTolerance;
    if(cutout){s.alphaTriangles=alphaTriangles_;s.alphaTexels=alphaTexels_;s.alphaTexelCount=atlasCount_;s.alphaCutoutCertified=true;}
    if(instanced){s.instances=instances_;s.instanceCount=instanceRanges_.capacity();}
    std::copy_n(v.origin,3,s.origin);
