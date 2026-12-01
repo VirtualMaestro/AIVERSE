@@ -23,7 +23,7 @@ inline std::optional<HybridAoAlphaSource> makeHybridAoModelAlphaSource(
     m.subsurface.mode==SubsurfaceMode::Thin||m.subsurface.mode==SubsurfaceMode::Volume)return std::nullopt;
  HybridAoAlphaSource a{};a.enabled=true;a.certified=page.certified;
  a.offset=page.offset;a.width=page.width;a.height=page.height;
- if(page.flags&~7u)return std::nullopt;
+ if(page.flags&~kHybridAoAlphaPageFlags)return std::nullopt;
  a.flags=page.flags|(fractional?kHybridAoAlphaFractional:0u);
  a.uvWord=6;a.vertexAlphaWord=m.vertexColors&&!m.vertexOcclusion?12u:UINT32_MAX;
  const float c=std::cos(m.uvRotation),s=std::sin(m.uvRotation);
