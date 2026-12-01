@@ -257,7 +257,7 @@ public:
     // In particular an old material G-buffer from another viewport is unsafe.
     void beginView(uint64_t sceneToken) {
         if(!sceneToken)throw std::invalid_argument("LumaWeave requires nonzero view serial");
-        if(deferredAo_.token&&deferredAo_.token!=sceneToken)cancelHybridNativeAo();
+        if(sceneToken_&&sceneToken_!=sceneToken&&nativeAoPending())cancelHybridNativeAo();
         sceneToken_=sceneToken;
         material_={};receiverDepth_={};
         surface_={};surfaceReceiverDepth_={};
