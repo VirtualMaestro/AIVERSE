@@ -15,6 +15,9 @@ inline constexpr uint32_t kHybridAoAlphaMaxTexels=16u*1024u*1024u;
 inline constexpr uint32_t kHybridAoAlphaNearest=1u,kHybridAoAlphaRepeatU=2u,kHybridAoAlphaRepeatV=4u;
 // Bit 3 marks an explicitly certified thin, fractional opacity event.
 inline constexpr uint32_t kHybridAoAlphaFractional=8u;
+// Nearest-indexed cells bound all source filters/mips over their closed UV region.
+inline constexpr uint32_t kHybridAoAlphaSpatialCells=16u;
+inline constexpr uint32_t kHybridAoAlphaPageFlags=7u|kHybridAoAlphaSpatialCells;
 inline constexpr uint32_t kHybridAoTransmissionMaxLayers=32;
 inline constexpr uint64_t kHybridAoTransmissionVisitWork=768;
 struct HybridAoAlphaAtlas {
@@ -65,7 +68,9 @@ struct HybridAoAlphaSource {
   if(!enabled)return true;
   if(!certified||!width||!height||width>4096||height>4096||
      uint64_t(offset)+uint64_t(width)*height>texels||strideWords<2||uvWord>strideWords-2||
-     (vertexAlphaWord!=UINT32_MAX&&vertexAlphaWord>=strideWords)||(flags&~15u)||(fractional()&&cutoff!=0)||
+     (vertexAlphaWord!=UINT32_MAX&&vertexAlphaWord>=strideWords)||(flags&~(kHybridAoAlphaPageFlags|kHybridAoAlphaFractional))||
+     ((flags&kHybridAoAlphaSpatialCells)&&(!(flags&kHybridAoAlphaNearest)||width>64||height>64))||
+     (fractional()&&cutoff!=0)||
      !(factor>=0&&factor<=1&&cutoff>=0&&cutoff<=1&&uvError>=0&&uvError<=0.25f&&
        alphaError>=0&&alphaError<=1))return false;
   for(float v:uvTransform)if(!std::isfinite(v)||std::abs(v)>1e6f)return false;
