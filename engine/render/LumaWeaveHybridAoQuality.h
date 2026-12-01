@@ -104,7 +104,7 @@ inline gfx::ComputeHandle createHybridAoGpuQuality(gfx::Device& d){
  const auto g=hybridAoGpuQualityGlsl(),m=hybridAoGpuQualityMsl();
  gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Hybrid AO BVH quality";
  desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=32;desc.localSizeY=1;return d.createCompute(desc);
+ desc.localSizeX=32;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,3u);
 }
 struct HybridAoQualityTicket {
  HybridAoGpuQualityRange range{};
