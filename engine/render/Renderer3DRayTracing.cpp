@@ -142,7 +142,8 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
         // Require an explicit host assertion that corresponding sources exist.
         const auto& cfg=capture.config();
         const bool late=!custom_.empty()||!tris_.empty()||!lines_.empty();
-        if((!customOpaque_.empty()||(late&&!cfg.excludePostOpaqueOverlays)||
+        if((!customOpaque_.empty()||(!cfg.includeRegisteredSources&&!rtProviders_.empty())||
+            (late&&!cfg.excludePostOpaqueOverlays)||
             (cfg.certificate.transmissionCertified&&!custom_.empty()))&&
            !cfg.customSourcesCertified){capture.reject();return false;}
         // Providers may add sources even with native RT disabled. When a native
