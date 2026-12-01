@@ -63,7 +63,7 @@ public:
   const auto backend=d.info().backend;
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if((device_&&device_!=&d)||!v.packet||!v.sourceId||v.certificate.uploadVersion||
-   !cert.valid()||cert.alphaCutoutCertified||cert.sceneToken!=token||!d.gpuHealthy()||!d.supportsCompute()||
+   !cert.valid()||cert.alphaCutoutCertified||cert.transmissionCertified||cert.sceneToken!=token||!d.gpuHealthy()||!d.supportsCompute()||
    !fence||fence<=completed||(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan))return std::nullopt;
   const auto& p=*v.packet;
   if(!p.originKnown||!p.origin.finite()||!std::isfinite(p.coordinateError)||p.coordinateError<0||
