@@ -1159,7 +1159,7 @@ int main(){
  const auto compositeMsl=compositeMetal();
  const auto compositeGlsl=compositeGLSL(false);
  const auto compositeGuided=compositeGLSL(true);
- check(compositeMsl.find("kernel void compositeMain")!=std::string::npos&&
+ check(compositeMsl.find("kernel void cs_main(")!=std::string::npos&&
        compositeMsl.ends_with(std::string(compositeBody)+"}"),"MSL composite includes kernel and complete body");
  check(compositeGlsl.find("void main()")!=std::string::npos&&
        compositeGlsl.ends_with(std::string(compositeBody)+"}"),"GLSL composite includes main and complete body");
@@ -1172,6 +1172,24 @@ int main(){
  check(emptyRegistry.schedule(1024,0,32,8).empty(),"empty DDGI registry schedules no probes");
  check(DdgiProbe{}.state==uint32_t(DdgiProbeState::Uninitialized)&&sizeof(DdgiProbe)==32,
        "DDGI default state retains uint32 metadata ABI");
+ // Every independently generated Metal shader must expose the exact
+ // entry point looked up by gfx::MetalDevice::createCompute. No fake
+ // pipeline success from a recording backend can hide a missing entry.
+ auto metalEntry=[&](const std::string& source){
+  const auto kernel=source.find("kernel void ");
+  check(kernel!=std::string::npos&&source.compare(kernel,20,"kernel void cs_main(")==0&&
+        source.find("kernel void ",kernel+1)==std::string::npos,"one Metal cs_main entry");
+ };
+ for(const auto& source:{hybridAoCompositeMetal(),hybridAoReceiverMetal(),hybridAoRaysMetal(),
+     hybridAoWeightedMetal(),hybridAoGpuGatherMsl(),hybridAoGpuBuildMsl(),hybridAoGpuTopMsl(),
+     hybridAoGpuInstanceMsl(),hybridAoGpuAlphaGatherMsl(),hybridAoGpuQualityMsl(),
+     hybridAoRigidMotionMetal(),hybridAoTemporalMetal(),hybridAoMetal(),hybridEvidenceConvertMetal(),compositeMetal()})
+  metalEntry(source);
+ for(auto pass:{HybridAoGpuMortonPass::Keys,HybridAoGpuMortonPass::Merge,HybridAoGpuMortonPass::Scatter,
+                HybridAoGpuMortonPass::Compact,HybridAoGpuMortonPass::OrdinalScatter})
+  metalEntry(hybridAoGpuMortonMsl(pass));
+ for(bool instanced:{false,true})for(unsigned mode=0;mode<3;++mode)
+  metalEntry(hybridAoSoftwareTraceMetal(instanced,mode!=0,mode==2));
  check(!hybridAoGpuTreeLayout(0).valid(),"empty tree refused");
  check(!hybridAoGpuTreeLayout(UINT32_MAX).valid(),"overflow refused");
  for(uint32_t n=1;n<=8192;++n){

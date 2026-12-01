@@ -21,7 +21,45 @@ int aiverseMain(int argc,char** argv) { @autoreleasepool {
         CAMetalLayer* layer=[CAMetalLayer layer];layer.framebufferOnly=NO;
         window.contentView.wantsLayer=YES;window.contentView.layer=layer;
         [window orderFront:nil];
-        studio::StudioScene scene(gfx::createMetalDevice((__bridge void*)layer));
+        auto device=gfx::createMetalDevice((__bridge void*)layer);
+        if(!device||device->info().backend!=gfx::Backend::Metal)
+            throw std::runtime_error("real Metal device required");
+        {
+            // Compile the actual AO pipeline family through the production
+            // Metal RHI before rendering. Report every failing label and
+            // driver diagnostic; never count a missing pipeline as a skip.
+            using namespace render::hybrid;
+            unsigned passed=0,failed=0;
+            auto checkPipeline=[&](const std::string& name,gfx::ComputeHandle handle){
+                if(!handle.valid()){
+                    ++failed;std::cerr<<"[hybrid-ao-metal-pipeline] FAIL "<<name<<": "<<device->lastError()<<"\n";
+                }else{
+                    ++passed;device->destroyCompute(handle);
+                    std::cout<<"[hybrid-ao-metal-pipeline] PASS "<<name<<"\n";
+                }
+            };
+            checkPipeline("guided HDR composite",createHybridAoComposite(*device));
+            checkPipeline("receivers",createHybridAoReceivers(*device));
+            checkPipeline("rays",createHybridAoRays(*device));
+            checkPipeline("weighted resolve",createHybridAoWeighted(*device));
+            checkPipeline("triangle gather",createHybridAoGpuBuild(*device,true));
+            checkPipeline("BVH level",createHybridAoGpuBuild(*device,false));
+            checkPipeline("regional TLAS",createHybridAoGpuTop(*device));
+            checkPipeline("instance leaves",createHybridAoGpuInstanceLeaves(*device));
+            checkPipeline("alpha gather",createHybridAoGpuAlphaGather(*device));
+            checkPipeline("quality probe",createHybridAoGpuQuality(*device));
+            for(auto pass:{HybridAoGpuMortonPass::Keys,HybridAoGpuMortonPass::Merge,HybridAoGpuMortonPass::Scatter,
+                           HybridAoGpuMortonPass::Compact,HybridAoGpuMortonPass::OrdinalScatter})
+                checkPipeline("Morton "+std::to_string(uint32_t(pass)),createHybridAoGpuMorton(*device,pass));
+            for(bool instanced:{false,true})for(unsigned mode=0;mode<3;++mode)
+                checkPipeline(std::string(instanced?"instanced ":"flat ")+"trace "+std::to_string(mode),
+                              createHybridAoSoftwareTrace(*device,instanced,mode!=0,mode==2));
+            checkPipeline("temporal",createHybridAoTemporal(*device));
+            checkPipeline("rigid motion",createHybridAoRigidMotion(*device));
+            std::cout<<"[hybrid-ao-metal-pipeline] "<<passed<<"/"<<(passed+failed)<<" compiled\n";
+            if(failed)throw std::runtime_error("Hybrid AO Metal pipeline preflight failed");
+        }
+        studio::StudioScene scene(std::move(device));
         editor::MapDoc doc;doc.reset(8,8);
         // This GPU fixture explicitly authors a legacy terrain receiver.
         doc.data.extra.set("terrainPresentation",Json::string("legacy"));

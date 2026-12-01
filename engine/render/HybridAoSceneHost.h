@@ -47,7 +47,9 @@ public:
   if(!plan_.ready()||!sourceId_||sequence_==UINT64_MAX)return false;
   try{
    if(!host.mobileAoAvailable()&&!host.enableMobileSoftwareAoOnly(d,downstream,renderer.lights)){
-    status_="AO wrapper unavailable";return false;
+    status_="AO wrapper unavailable";
+    if(!host.softwareAoSetupError.empty())status_+=": "+host.softwareAoSetupError;
+    return false;
    }
    auto& post=*host.pipeline;
    const uint64_t token=++sequence_;

@@ -94,7 +94,7 @@ targets=(aiverse_gfx_header_include_guard_test aiverse_client
 tests=(gfx_header_include_guard hybrid_ao_scene_policy lumaweave_hybrid_ao_geometry_cooker
   lumaweave_hybrid_ao_gpu_layout lumaweave_hybrid_ao_alpha_registry
   lumaweave_hybrid_ao_transmission_math lumaweave_hybrid_ao_spatial_mips
-  gles_compute_source lighting_lumaweave_exact skill_catalog skill_audit)
+  gles_compute_source lighting_lumaweave_exact skill_catalog skill_routing skill_audit)
 studio=OFF
 if [[ "$platform" == Darwin ]]; then
   studio=ON
@@ -146,6 +146,7 @@ if bad:
 print(f"Required CTest cases passed: {len(expected)}/{len(expected)}")
 PY
 if [[ "$platform" == Darwin ]]; then
+  grep -Fq '[hybrid-ao-metal-pipeline] 23/23 compiled' "$run/ctest.log"
   grep -Fq '[hybrid-ao-studio] admission, consumption, revocation and off PASS' "$run/ctest.log"
 fi
 echo "Scene-host integration checks PASS: $run"

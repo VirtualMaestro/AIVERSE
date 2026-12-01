@@ -111,10 +111,21 @@ public:
 
     // AO-only wrapper: no Luma direct-light producer, no ownership of
     // legacy lights. The downstream HDR/tone-map pipeline stays intact.
-    bool initializeSoftwareAoOnly(gfx::Device& dev) {
-        if(!hybrid::hybridAoCompositeBackend(dev)||!shutdown())return false;
+    bool initializeSoftwareAoOnly(gfx::Device& dev,std::string* diagnostic=nullptr) {
+        if(diagnostic)diagnostic->clear();
+        if(!hybrid::hybridAoCompositeBackend(dev)){
+            if(diagnostic)*diagnostic="HDR compute backend unavailable";
+            return false;
+        }
+        if(!shutdown()){
+            if(diagnostic)*diagnostic="previous AO resources not retired";
+            return false;
+        }
         const auto pipeline=hybrid::createHybridAoComposite(dev);
-        if(!pipeline.valid())return false;
+        if(!pipeline.valid()){
+            if(diagnostic)*diagnostic="guided diffuse composite pipeline: "+dev.lastError();
+            return false;
+        }
         dev_=&dev;nativeAoCompositePipeline_=pipeline;aoOnly_=true;return true;
     }
 

@@ -33,7 +33,7 @@ struct LumaHost {
     // ones (particles, effects; keys >= 2^32, see fx/FxLumaBridge.h).
     std::vector<render::LumaLight> staticLights,dynamicLights;
     bool dynamicDirty=false;
-    std::string fallback;
+    std::string fallback,softwareAoSetupError;
     uint64_t composedFrames=0,geometryRevision=1;
     bool composeWithStaticGrid=false,hasRegion=false;
     render::float3 regionMin{},regionMax{};
@@ -181,9 +181,12 @@ struct LumaHost {
     // PostProcess wrapper; keep routing lights through the existing legacy
     // LightSystem (enabled remains false). No automatic host activation.
     bool enableMobileSoftwareAoOnly(gfx::Device& d,PostProcess& downstream,LightSystem& legacy) {
-        if(pipeline||enabled||softwareAoOnlyEnabled)return false;
+        softwareAoSetupError.clear();
+        if(pipeline||enabled||softwareAoOnlyEnabled){
+            softwareAoSetupError="existing lighting owner is not AO-ready";return false;
+        }
         auto next=std::make_unique<LumaWeavePostProcess>(downstream,legacy);
-        if(!next->initializeSoftwareAoOnly(d))return false;
+        if(!next->initializeSoftwareAoOnly(d,&softwareAoSetupError))return false;
         pipeline=std::move(next);softwareAoOnlyEnabled=true;return true;
     }
     bool mobileAoAvailable()const{return (enabled||softwareAoOnlyEnabled)&&pipeline&&pipeline->aoReady();}
