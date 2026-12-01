@@ -20,6 +20,7 @@
 #ifndef APIENTRY
 #define APIENTRY
 #endif
+#include "GlesComputeRuntime.h"
 
 #if defined(AIVERSE_GL_LOADER)
 #define AIVERSE_GL_DEFINE(ret, name, args) PFN_##name name = nullptr;
@@ -147,7 +148,7 @@ struct GLTexture {
     TextureDimension dimension = TextureDimension::Texture2D;
     GLenum target = GL_TEXTURE_2D;
     int w = 0, h = 0, depth = 1, layers = 1, levels = 1, samples = 1;
-    bool mips = false, compressed = false, renderTarget = false;
+    bool mips = false, compressed = false, renderTarget = false, compare = false;
     bool renderbuffer = false; // GL ES3 portability: multisample storage cannot be sampled
 };
 struct GLTextureView { uint32_t parentId = 0; };
@@ -225,6 +226,9 @@ public:
         astc_ = has("texture_compression_astc");
         hdr_ = flavor == Backend::GL33 || has("EXT_color_buffer_float") || has("EXT_color_buffer_half_float");
         resolveBaseVertexDraws(flavor, has);
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        compute_.initialize(flavor);
+#endif
         anisotropy_ = has("texture_filter_anisotropic");
         parallelCompile_ = has("parallel_shader_compile");
         if (anisotropy_) {
@@ -245,10 +249,17 @@ public:
     // Nonblocking GLsync timeline. Fence placed after the current frame's
     // GPU commands, polled with timeout=0 on the GL/context owner thread.
     uint64_t gpuSubmissionFence() const override {
-        return frameActive_ ? nextGpuToken_ : 0;
+        return frameActive_ && !gpuTimelineFailed_ ? nextGpuToken_ : 0;
     }
     uint64_t gpuCompletedFence() const override {
         return completedGpuToken_;
+    }
+    bool gpuHealthy() const override {
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        return !gpuTimelineFailed_&&compute_.healthy();
+#else
+        return !gpuTimelineFailed_;
+#endif
     }
     bool waitForSubmittedGpuWork() override {
 #if defined(__EMSCRIPTEN__)
@@ -257,7 +268,8 @@ public:
         return false;
 #else
         // ONLY at the owner's pre-render pressure point; never every frame.
-        glFinish();
+        drainPendingGlErrors();glFinish();
+        if(glGetError()!=GL_NO_ERROR)return false;
         // All previously submitted commands are GPU-complete now.
         for (const auto& entry : gpuFences_) {
             completedGpuToken_ = std::max(completedGpuToken_,entry.first);
@@ -268,9 +280,11 @@ public:
 #endif
     }
     void pollCompletedGpuFences() {
+        if(gpuTimelineFailed_)return;
         while (!gpuFences_.empty()) {
             auto& front = gpuFences_.front();
             const GLenum status = glClientWaitSync(front.second, 0, 0);
+            if(status==GL_WAIT_FAILED){gpuTimelineFailed_=true;break;}
             if (status != GL_ALREADY_SIGNALED &&
                 status != GL_CONDITION_SATISFIED)
                 break;
@@ -298,6 +312,9 @@ public:
         }
     }
     ~GLDevice() override {
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        for(auto& read:computeReads_){if(read.sync)glDeleteSync(read.sync);if(read.staging)glDeleteBuffers(1,&read.staging);}
+#endif
         for (auto& read : textureReads_) {
             if (read.fence) glDeleteSync(read.fence);
             if (read.pbo) glDeleteBuffers(1, &read.pbo);
@@ -394,14 +411,18 @@ public:
 
     // ---------- buffers ----------
     BufferHandle createBuffer(const BufferDesc& d) override {
+        if(!d.size||d.size>size_t(std::numeric_limits<GLsizeiptr>::max()))return {};
+        drainPendingGlErrors();
         GLBuffer b;
         b.target = d.type == BufferType::Index ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER;
         b.size = d.size; b.usage = d.usage;
         glGenBuffers(1, &b.id);
+        if(!b.id)return {};
         glBindBuffer(b.target, b.id);
         if (b.target == GL_ELEMENT_ARRAY_BUFFER) { gl_.elementKnown = true; gl_.elementBuffer = b.id; }
         glBufferData(b.target, GLsizeiptr(d.size), d.data, d.usage == Usage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
         attribsDirty_ = true;
+        if(glGetError()!=GL_NO_ERROR){glDeleteBuffers(1,&b.id);gl_.elementKnown=false;error_="GL buffer allocation failed";return {};}
         return {buffers_.add(b)};
     }
     void updateBuffer(BufferHandle h, const void* data, size_t size, size_t offset) override {
@@ -422,14 +443,130 @@ public:
         const auto* b = buffers_.get(h.id);
         if (!b) return false;
         out = {b->size,1};
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        out.computeStorageBindable=compute_.bindable(b->size);
+#endif
         return true;
     }
     void destroyBuffer(BufferHandle h) override {
         if (auto* b = buffers_.get(h.id)) {
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+            compute_.forgetBuffer(b->id);
+#endif
             glDeleteBuffers(1, &b->id); buffers_.remove(h.id);
             gl_.elementKnown = false; attribsDirty_ = true; // GL may reuse the name
         }
     }
+
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+    bool supportsCompute()const override{return compute_.supports()&&gpuHealthy();}
+    bool supportsGlesComputeResources(uint32_t b,uint32_t t)const override{return gpuHealthy()&&compute_.resources(b,t);}
+    bool supportsStorageUniformCompute(uint32_t slots)const override{
+        // Native contiguous StorageUniforms contract, binding 8 reserved.
+        return slots==9&&supportsGlesComputeResources(slots-1,0);
+    }
+    ComputeHandle createCompute(const ComputeDesc& d)override{
+        if(!supportsCompute()||inPass_)return {};
+        return compute_.create(d,error_);
+    }
+    void destroyCompute(ComputeHandle h)override{compute_.destroy(h);}
+    bool beginCompute(ComputeHandle h)override{
+        return frameActive_&&!inPass_&&gpuHealthy()&&compute_.begin(h);
+    }
+    void setComputeBuffer(int slot,BufferHandle h)override{
+        const auto* b=buffers_.get(h.id);compute_.buffer(slot,b?b->id:0,b?b->size:0);
+    }
+    void setComputeTexture(int slot,TextureHandle h)override{
+        const auto* t=textures_.get(h.id);
+        compute_.texture(slot,t&&!t->renderbuffer&&!t->compare&&t->target==GL_TEXTURE_2D?t->id:0);
+    }
+    void setComputeUniforms(const void* p,size_t bytes)override{compute_.uniforms(p,bytes);}
+    bool dispatchChecked(uint32_t x,uint32_t y=1)override{
+        if(!frameActive_||inPass_||!gpuHealthy())return false;
+        return compute_.run(x,y,error_);
+    }
+    void dispatch(uint32_t x,uint32_t y=1)override{(void)dispatchChecked(x,y);}
+    bool computeDispatchSucceeded()const override{return compute_.succeeded();}
+    void endCompute()override{
+        if(!compute_.active())return;
+        compute_.end();currentProgram_=0;pipelineId_=0;invalidateGlState();
+    }
+    bool updateStorageBufferChecked(BufferHandle h,const void* p,size_t bytes,size_t offset=0)override{
+        const auto* b=buffers_.get(h.id);
+        if(!frameActive_||inPass_||compute_.active()||!gpuHealthy()||!b||!p||!bytes||
+           !compute_.bindable(b->size)||offset>b->size||bytes>b->size-offset)return false;
+        drainPendingGlErrors();
+        glBindBuffer(GL_COPY_WRITE_BUFFER,b->id);
+        glBufferSubData(GL_COPY_WRITE_BUFFER,GLintptr(offset),GLsizeiptr(bytes),p);
+        glBindBuffer(GL_COPY_WRITE_BUFFER,0);
+        return glGetError()==GL_NO_ERROR;
+    }
+    bool supportsStorageBufferCopy()const override{return supportsCompute();}
+    bool copyStorageBufferChecked(BufferHandle from,BufferHandle to,size_t bytes,size_t src=0,size_t dst=0)override{
+        const auto* a=buffers_.get(from.id);const auto* b=buffers_.get(to.id);
+        if(!frameActive_||inPass_||compute_.active()||!supportsCompute()||!a||!b||a->id==b->id||
+           !bytes||!compute_.bindable(a->size)||!compute_.bindable(b->size)||
+           src>a->size||bytes>a->size-src||dst>b->size||bytes>b->size-dst)return false;
+        drainPendingGlErrors();compute_.memoryBarrier();
+        glBindBuffer(GL_COPY_READ_BUFFER,a->id);glBindBuffer(GL_COPY_WRITE_BUFFER,b->id);
+        glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,GLintptr(src),GLintptr(dst),GLsizeiptr(bytes));
+        glBindBuffer(GL_COPY_READ_BUFFER,0);glBindBuffer(GL_COPY_WRITE_BUFFER,0);compute_.memoryBarrier();
+        return glGetError()==GL_NO_ERROR;
+    }
+    // Diagnostic only, outside active frames. Mapping may block; normal
+    // quality feedback uses the bounded asynchronous path below.
+    bool readBuffer(BufferHandle h,void* out,size_t bytes)override{
+        const auto* b=buffers_.get(h.id);
+        if(frameActive_||inPass_||compute_.active()||!supportsCompute()||!b||!out||!bytes||bytes>b->size)return false;
+        drainPendingGlErrors();compute_.memoryBarrier();
+        glBindBuffer(GL_COPY_READ_BUFFER,b->id);
+        const auto* data=glMapBufferRange(GL_COPY_READ_BUFFER,0,GLsizeiptr(bytes),GL_MAP_READ_BIT);
+        bool ok=false;if(data){std::memcpy(out,data,bytes);ok=glUnmapBuffer(GL_COPY_READ_BUFFER)==GL_TRUE;}
+        glBindBuffer(GL_COPY_READ_BUFFER,0);return ok&&glGetError()==GL_NO_ERROR;
+    }
+    bool readBufferAsync(BufferHandle h,size_t bytes,BufferReadFn callback)override{
+        const auto* b=buffers_.get(h.id);
+        if(!frameActive_||inPass_||compute_.active()||!supportsCompute()||!b||!callback||
+           !bytes||bytes>b->size||bytes>65536||computeReads_.size()>=3)return false;
+        auto& budget=transientGpuBudget();if(!budget.reserve(bytes))return false;
+        drainPendingGlErrors();
+        GLuint staging=0;glGenBuffers(1,&staging);
+        if(!staging){budget.retire(bytes,0);return false;}
+        glBindBuffer(GL_COPY_WRITE_BUFFER,staging);glBufferData(GL_COPY_WRITE_BUFFER,GLsizeiptr(bytes),nullptr,GL_STREAM_READ);
+        glBindBuffer(GL_COPY_READ_BUFFER,b->id);compute_.memoryBarrier();
+        glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,0,0,GLsizeiptr(bytes));
+        glBindBuffer(GL_COPY_READ_BUFFER,0);glBindBuffer(GL_COPY_WRITE_BUFFER,0);
+        const bool ok=glGetError()==GL_NO_ERROR;
+        GLsync sync=ok?glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0):nullptr;
+        if(!sync){glDeleteBuffers(1,&staging);budget.retire(bytes,gpuSubmissionFence());return false;}
+        try{computeReads_.push_back({staging,sync,bytes,std::move(callback)});}
+        catch(...){glDeleteSync(sync);glDeleteBuffers(1,&staging);budget.retire(bytes,gpuSubmissionFence());return false;}
+        glFlush();return true;
+    }
+    void deliverComputeReads(){
+        for(size_t i=0;i<computeReads_.size();){
+            auto& r=computeReads_[i];const GLenum status=glClientWaitSync(r.sync,0,0);
+            if(status==GL_TIMEOUT_EXPIRED){++i;continue;}
+            if(status!=GL_ALREADY_SIGNALED&&status!=GL_CONDITION_SATISFIED){
+                // Failed fence is not completion. Keep staging quarantined.
+                compute_.fail();++i;continue;
+            }
+            std::vector<uint8_t> data;
+            try{data.resize(r.bytes);}catch(...){}
+            if(!data.empty()){
+                drainPendingGlErrors();glBindBuffer(GL_COPY_READ_BUFFER,r.staging);
+                const auto* p=glMapBufferRange(GL_COPY_READ_BUFFER,0,GLsizeiptr(r.bytes),GL_MAP_READ_BIT);
+                if(p){std::memcpy(data.data(),p,r.bytes);if(glUnmapBuffer(GL_COPY_READ_BUFFER)!=GL_TRUE)data.clear();}
+                else data.clear();
+                glBindBuffer(GL_COPY_READ_BUFFER,0);if(glGetError()!=GL_NO_ERROR)data.clear();
+            }
+            auto callback=std::move(r.callback);
+            glDeleteSync(r.sync);glDeleteBuffers(1,&r.staging);transientGpuBudget().retire(r.bytes,0);
+            computeReads_.erase(computeReads_.begin()+i);
+            if(callback)callback(std::move(data));
+        }
+    }
+#endif
 
     // ---------- textures ----------
     // Native ES3 / GL3.3 dimension support. Keep the existing Texture2D path below
@@ -516,7 +653,7 @@ public:
         t.fmt = d.format; t.dimension = d.dimension; t.target = target;
         t.w = d.width; t.h = d.height; t.depth = d.depth; t.layers = d.arrayLayers;
         t.levels = levels; t.mips = autoMips; t.compressed = compressed != 0;
-        t.renderTarget = d.renderTarget || d.format == PixelFormat::Depth;
+        t.renderTarget = d.renderTarget || d.format == PixelFormat::Depth;t.compare=d.compare;
         glGenTextures(1, &t.id);
         if (!t.id) { error_ = "GL: texture allocation failed"; return {}; }
         glBindTexture(target, t.id);
@@ -662,7 +799,7 @@ public:
                 glPixelStorei(SkipImages,images);
             }
         } scopedUnpack;
-        GLTexture t; t.fmt = d.format; t.w = d.width; t.h = d.height;
+        GLTexture t; t.fmt = d.format; t.w = d.width; t.h = d.height;t.compare=d.compare;
         t.renderTarget = d.renderTarget || d.format == PixelFormat::Depth;
         t.mips = d.mipmaps && d.format != PixelFormat::Depth &&
                  d.format != PixelFormat::RGBA16F &&
@@ -1005,6 +1142,9 @@ public:
         });
         for (uint32_t id : children) views_.remove(id);
         if (auto* t = textures_.get(h.id)) {
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+            compute_.forgetTexture(t->id);
+#endif
             if (t->renderbuffer) glDeleteRenderbuffers(1, &t->id);
             else glDeleteTextures(1, &t->id);
             textures_.remove(h.id);
@@ -1344,6 +1484,9 @@ public:
     }
     void beginFrame(int w, int h) override {
         pollCompletedGpuFences();
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        deliverComputeReads();
+#endif
         frameActive_ = true;
         fbW_ = w; fbH_ = h;
         deliverTextureReads();
@@ -1376,6 +1519,9 @@ public:
         if (queryActive_) {glEndQuery(GL_TIME_ELAPSED);queryActive_=false;glFlush();}
 #endif
         if (uboPool_) poolEndFrame();
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        if(compute_.active()){endCompute();compute_.fail();}
+#endif
         if (frameActive_) {
             GLsync sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
             if (sync) {
@@ -1385,6 +1531,7 @@ public:
                 // No proof of GPU completion. Never advance completed token.
                 // Any retired target with this token remains quarantined
                 // until a true idle drain by its owner.
+                gpuTimelineFailed_=true;
             }
             ++nextGpuToken_;
             frameActive_ = false;
@@ -2346,7 +2493,12 @@ private:
     std::deque<std::pair<uint64_t,GLsync>> gpuFences_;
     uint64_t nextGpuToken_ = 1;
     uint64_t completedGpuToken_ = 0;
-    bool frameActive_ = false;
+    bool frameActive_ = false,gpuTimelineFailed_=false;
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+    GlesComputeRuntime compute_;
+    struct ComputeRead {GLuint staging{};GLsync sync{};size_t bytes{};BufferReadFn callback;};
+    std::vector<ComputeRead> computeReads_;
+#endif
     bool hdr_ = false;
     bool hdrPass_ = false;
     DeviceInfo info_;
