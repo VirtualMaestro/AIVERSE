@@ -194,3 +194,12 @@ builds, three fenced immutable generations, exact static-scene reuse and
 shared allocation-ledger accounting. Its candidate still carries per-triangle
 GPU validity words, not a complete native trace certificate. It is not wired
 into automatic AO backend selection yet; keep the software scene host active.
+
+Native staging now reduces all triangle validity words on GPU, rejecting
+nonfinite/degenerate triangles; the global word is pinned with the native
+scene. A dedicated Metal/Vulkan ray query reads it before traversal. The
+optional concordance helper independently traces the same rays against a
+matching regional software publication and preserves unknown/conflict;
+accepted evidence copies the conservative reference. This is diagnostic
+validation, not a native-only speedup. Do not select hardware for production
+AO solely because the candidate or query was encoded.

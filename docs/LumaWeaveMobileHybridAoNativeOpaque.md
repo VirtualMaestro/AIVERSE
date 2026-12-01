@@ -107,3 +107,46 @@ under separate budgets with the existing software fallback. No build/test
 run, physical GPU acceptance, or main merge. Changed files: RHI descriptions,
 Metal/Vulkan initial-build budget paths, native plan/owner, this handoff and
 lighting skill.
+
+## GPU global validity and native query concordance
+
+Follow-up from `c4792256`. The stage pack now refuses zero/nonfinite triangle
+area in addition to malformed gather input. A hierarchical portable compute
+reduction folds every validity word using exact conjunction, up to 128 words
+per invocation, with distinct ping-pong scratch and a single global word.
+Every output is overwritten; no atomics, CPU readback or partial-list
+acceptance. The owner allocates, charges and retains the reduction buffers
+with the staged BLAS/TLAS generation. Work accounts for all reduction reads
+and writes; memory includes both scratch capacities and the final word.
+The 4M triangle cap needs at most four dispatch levels. Reuse retains the
+same GPU-authored global validity; it does not infer a CPU success flag.
+
+New `LumaWeaveHybridAoNativeOpaqueValidation.h` provides dedicated hardware
+ray-query shaders for Metal/Vulkan, with no bindless material dependency.
+The query reads the global word before traversal and emits only unknown
+for globally invalid geometry. Current view, fence, acceleration metadata,
+dense instance ID range and primitive upper bound are checked. Candidate
+hits/misses are not certified AO evidence on their own. The regional
+software publication carries optional source namespace and source geometry
+revision, independent of the arena serial. The validation helper requires
+both publications to match that source, revision, current view and fence,
+uses the same ray buffer, traces the full conservative software reference,
+and compares native candidates against it. Known hits must pass strict
+segment and barycentric guards and distance discrepancy tolerance. Known
+misses need independent reference misses. Unknown reference never becomes
+known; comparable disagreement emits conflict; invalid/uncertain candidates
+emit unknown. Accepted evidence copies the reference exactly, including its
+nearest distance. The independently usable software evidence stays in a
+separate buffer. All buffers are non-aliasing, logical extents checked, and
+work includes reference traversal, native query and comparison. Caller owns
+scratch through the submission even on partial encoding/refusal.
+
+This is deliberately a validation route, not a native-only performance
+optimization. No hardware API guarantee of conservative numerical misses
+near edges, grazing triangles, or segment boundaries has been established.
+The native query can be compared without changing the existing HDR path;
+production backend selection remains software-only. Next: integrate a
+bounded optional validation owner and expose agreement/conflict/unknown
+counts, then real Metal/Vulkan acceptance; native-only automatic selection
+requires a separately validated conservative numerical contract. No engine
+build, shader compile, device test or main merge in this stage.

@@ -730,6 +730,7 @@ public:
    // roots are reachable from the published topology.
    s.nodeCount=nodeRanges_.capacity();s.triangleCount=triangleRanges_.capacity();s.rootIndex=lastRoot_;
    s.maxVisits=cert.maxVisits;s.sceneToken=token;s.revision=serial_;s.submissionFence=fence;s.historySource=transmission?(instanced?9u:8u):cutout?(instanced?7u:6u):(instanced?5u:4u);
+   s.sourceId=v.sourceId;s.sourceGeometryRevision=cert.geometryRevision;
    s.transmissionCertified=transmission;s.transmissionTolerance=cert.transmissionTolerance;
    if(cutout){s.alphaTriangles=alphaTriangles_;s.alphaTexels=alphaTexels_;s.alphaTexelCount=atlasCount_;s.alphaCutoutCertified=true;}
    if(instanced){s.instances=instances_;s.instanceCount=instanceRanges_.capacity();}

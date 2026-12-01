@@ -33,6 +33,9 @@ struct HybridAoSoftwareScene {
  bool alphaCutoutCertified{},transmissionCertified{};
  float transmissionTolerance{0.02f};
  HybridAoReactiveGpuNodes reactiveNodes{}; // optional same-fence leaf proof; raw AO independent
+ // Optional regional publication provenance, independent of arena serial.
+ // Required by native-vs-software validation; legacy callers leave zero.
+ uint64_t sourceId{},sourceGeometryRevision{};
  bool instanced()const{return historySource==5||historySource==7||historySource==9;}
  bool cutout()const{return historySource>=6&&historySource<=9;}
  bool transmission()const{return historySource==8||historySource==9;}

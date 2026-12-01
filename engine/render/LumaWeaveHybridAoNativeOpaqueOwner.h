@@ -9,16 +9,18 @@ enum class HybridAoNativeOpaqueStatus:uint8_t {
  Idle,InvalidSnapshot,BudgetExceeded,Busy,AllocationFailed,StageFailed,BuildFailed,Encoded,Reused,Quarantined
 };
 // A native candidate, NOT a material/coverage/valid-miss certificate.
-// Consumers must check the global triangle validity on GPU and independently
-// satisfy the native numerical evidence contract before changing HDR.
+// GPU global validity is encoded, not CPU read back. Consumers must read
+// the word and independently satisfy the native numerical evidence contract.
 struct HybridAoNativeOpaquePublication {
  gfx::AccelerationStructureHandle tlas{};
- HybridLightingBuffer validity{};
+ HybridLightingBuffer validity{},globalValidity{};
  uint64_t sourceId{},sceneToken{},submissionFence{},geometryRevision{};
  uint32_t triangles{},instances{};
  bool matches(uint64_t world,uint64_t token,uint64_t fence)const{
   return world&&token&&fence&&sourceId==world&&sceneToken==token&&submissionFence==fence&&
-   geometryRevision&&triangles&&instances&&tlas.valid()&&validity.handle.valid()&&triangles<=validity.bytes/4;
+   geometryRevision&&triangles&&triangles<=4000000&&instances&&instances<=1024&&tlas.valid()&&
+   validity.handle.valid()&&triangles<=validity.bytes/4&&globalValidity.handle.valid()&&globalValidity.bytes>=4&&
+   globalValidity.handle.id!=validity.handle.id;
  }
 };
 struct HybridAoNativeOpaqueOwnerStats {
@@ -33,6 +35,7 @@ struct HybridAoNativeOpaqueOwnerStats {
 class HybridAoNativeOpaqueOwner {
  struct Slot {
   HybridAoNativeOpaqueStage stage{};
+  HybridAoNativeValidityBuffers reduction{};
   std::vector<gfx::AccelerationStructureHandle> blas;
   gfx::AccelerationStructureHandle tlas{};
   HybridAoNativeOpaquePlan signature{}; // descriptor identity only; never dereference old source handles
@@ -42,7 +45,7 @@ class HybridAoNativeOpaqueOwner {
  gfx::Device* dev_{};
  std::shared_ptr<gfx::GpuAllocationBudget> ledger_;
  std::array<Slot,3> slots_{};
- gfx::ComputeHandle gather_{},pack_{};
+ gfx::ComputeHandle gather_{},pack_{},reduce_{};
  HybridAoNativeOpaqueOwnerStats stats_{};
  bool busy_{},quarantined_{};
  static bool sameSource(const HybridAoGpuIndexedSource& a,const HybridAoGpuIndexedSource& b){
@@ -72,8 +75,9 @@ class HybridAoNativeOpaqueOwner {
  void destroyHandles(Slot& s){
   if(s.tlas.valid())dev_->destroyAccel(s.tlas);
   for(auto b:s.blas)if(b.valid())dev_->destroyAccel(b);
-  for(auto b:{s.stage.positions,s.stage.indices,s.stage.validity})if(b.handle.valid())dev_->destroyBuffer(b.handle);
-  s.tlas={};s.blas.clear();s.stage={};s.signature={};s.ready=false;
+  for(auto b:{s.stage.positions,s.stage.indices,s.stage.validity,s.reduction.a,s.reduction.b,s.reduction.global})
+   if(b.handle.valid())dev_->destroyBuffer(b.handle);
+  s.tlas={};s.blas.clear();s.stage={};s.reduction={};s.signature={};s.ready=false;
  }
  // Backend destruction may itself be deferred through the current frame.
  // Retain the ledger charge and slot until that fence is complete.
@@ -104,8 +108,8 @@ class HybridAoNativeOpaqueOwner {
  }
  HybridAoNativeOpaquePublication borrow(Slot& s,const HybridAoNativeOpaquePlan& p){
   s.fence=p.submissionFence;
-  return {s.tlas,s.stage.validity,p.sourceId,p.sceneToken,p.submissionFence,
-          p.staticSceneRevision?p.staticSceneRevision:p.sceneToken,p.triangles,uint32_t(p.instances.size())};
+  return {s.tlas,s.stage.validity,s.reduction.global,p.sourceId,p.sceneToken,p.submissionFence,
+          p.geometryRevision,p.triangles,uint32_t(p.instances.size())};
  }
 public:
  HybridAoNativeOpaqueOwner()=default;
@@ -171,12 +175,18 @@ public:
    s->signature=*plan;
    if(!gather_.valid())gather_=createHybridAoGpuBuild(d,true);
    if(!pack_.valid())pack_=createHybridAoNativeOpaquePack(d);
-   if(!gather_.valid()||!pack_.valid()||
+   if(!reduce_.valid())reduce_=createHybridAoNativeValidityReduce(d);
+   const auto layout=hybridAoNativeValidityLayout(plan->triangles);
+   if(!layout.valid()||!gather_.valid()||!pack_.valid()||!reduce_.valid()||
       !createStorage(s->stage.positions,uint64_t(plan->triangles)*48)||
       !createStorage(s->stage.indices,uint64_t(plan->triangles)*12)||
-      !createStorage(s->stage.validity,uint64_t(plan->triangles)*4))
+      !createStorage(s->stage.validity,uint64_t(plan->triangles)*4)||
+      (layout.aWords&&!createStorage(s->reduction.a,uint64_t(layout.aWords)*4))||
+      (layout.bWords&&!createStorage(s->reduction.b,uint64_t(layout.bWords)*4))||
+      !createStorage(s->reduction.global,4))
     return finish(HybridAoNativeOpaqueStatus::AllocationFailed);
-   if(!encodeHybridAoNativeOpaqueStage(d,gather_,pack_,*plan,s->stage)||!healthy(fence))
+   if(!encodeHybridAoNativeOpaqueStage(d,gather_,pack_,*plan,s->stage)||!healthy(fence)||
+      !encodeHybridAoNativeValidityReduce(d,reduce_,s->stage.validity,s->reduction,plan->triangles,layout.work)||!healthy(fence))
     return finish(HybridAoNativeOpaqueStatus::StageFailed);
    uint64_t remaining=available-plan->stagingBytes,charged=0;
    for(const auto& c:plan->chunks){
@@ -235,8 +245,9 @@ public:
    for(auto& s:slots_){destroyHandles(s);if(ledger_&&s.bytes)ledger_->retire(size_t(s.bytes),0);s={};}
    if(gather_.valid())dev_->destroyCompute(gather_);
    if(pack_.valid())dev_->destroyCompute(pack_);
+   if(reduce_.valid())dev_->destroyCompute(reduce_);
   }
-  gather_=pack_={};ledger_.reset();dev_=nullptr;busy_=quarantined_=false;stats_={};
+  gather_=pack_=reduce_={};ledger_.reset();dev_=nullptr;busy_=quarantined_=false;stats_={};
  }
 };
 }

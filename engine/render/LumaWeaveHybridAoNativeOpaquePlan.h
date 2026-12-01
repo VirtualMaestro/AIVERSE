@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoGpuBuild.h"
+#include "LumaWeaveHybridAoNativeOpaqueValidity.h"
 #include <map>
 #include <set>
 
@@ -18,7 +19,7 @@ struct HybridAoNativeOpaqueInstance {
  gfx::AccelInstance instance{}; // BLAS handle supplied by the future owner
 };
 struct HybridAoNativeOpaquePlan {
- uint64_t sourceId{},sceneToken{},submissionFence{},stagingBytes{},stagingWork{},staticSceneRevision{};
+ uint64_t sourceId{},sceneToken{},submissionFence{},stagingBytes{},stagingWork{},staticSceneRevision{},geometryRevision{};
  uint32_t triangles{};
  std::vector<HybridAoNativeOpaqueChunk> chunks;
  std::vector<HybridAoNativeOpaqueInstance> instances;
@@ -42,6 +43,7 @@ inline std::optional<HybridAoNativeOpaquePlan> makeHybridAoNativeOpaquePlan(
  HybridAoNativeOpaquePlan p{};
  p.sourceId=v.sourceId;p.sceneToken=token;p.submissionFence=fence;
  p.staticSceneRevision=v.staticSceneRevision==cert.geometryRevision?v.staticSceneRevision:0;
+ p.geometryRevision=cert.geometryRevision;
  p.chunks.reserve(v.chunks.size());p.instances.reserve(v.instances.size());
  std::map<uint64_t,uint32_t> chunks;
  constexpr std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -59,7 +61,9 @@ inline std::optional<HybridAoNativeOpaquePlan> makeHybridAoNativeOpaquePlan(
  std::vector<bool> referenced(p.chunks.size(),false);
  for(const auto& i:v.instances){
   auto c=chunks.find(i.geometryId);
-  if(!i.id||i.id>gfx::kAccelMaxUserId||!seenInstances.insert(i.id).second||c==chunks.end())return std::nullopt;
+  // Automatic capture uses dense instance IDs 1..N. Keep that contract
+  // so hardware hit metadata can be range checked without a material table.
+  if(i.id!=p.instances.size()+1||i.id>gfx::kAccelMaxUserId||!seenInstances.insert(i.id).second||c==chunks.end())return std::nullopt;
   const auto row=hybridAoPrepareInstance(i.world,v.origin);
   if(!row)return std::nullopt;
   HybridAoNativeOpaqueInstance out{};out.chunk=c->second;
@@ -72,8 +76,10 @@ inline std::optional<HybridAoNativeOpaquePlan> makeHybridAoNativeOpaquePlan(
  if(std::find(referenced.begin(),referenced.end(),false)!=referenced.end())return std::nullopt;
  // Local triangle soup: 3 float4 positions, 3 uint32 indices and one
  // validity word per triangle. AS storage/scratch are NOT included here.
- p.stagingBytes=uint64_t(p.triangles)*64;
- p.stagingWork=uint64_t(p.triangles)*2+p.instances.size();
+ const auto validity=hybridAoNativeValidityLayout(p.triangles);
+ if(!validity.valid())return std::nullopt;
+ p.stagingBytes=uint64_t(p.triangles)*64+validity.bytes();
+ p.stagingWork=uint64_t(p.triangles)*2+p.instances.size()+validity.work;
  if(p.stagingBytes>stagingBudget||p.stagingWork>workBudget)return std::nullopt;
  return p;
 }
@@ -91,7 +97,9 @@ inline constexpr char hybridAoNativeOpaquePackBody[]=R"S(
  if(i>=counts.y||counts.x>=counts.z||i>=counts.z-counts.x)return;
  uint j=counts.x+i;
  Triangle t=triangles[j];
- validity[j]=(t.a.w==1.0&&t.b.w==1.0&&t.c.w==1.0)?1u:0u;
+ // Reject degenerate geometry as well as malformed gather input.
+ float area=length(cross(t.b.xyz-t.a.xyz,t.c.xyz-t.a.xyz));
+ validity[j]=(t.a.w==1.0&&t.b.w==1.0&&t.c.w==1.0&&area>0.0&&area<3.402823e38)?1u:0u;
  indices[j*3u]=i*3u;indices[j*3u+1u]=i*3u+1u;indices[j*3u+2u]=i*3u+2u;
 )S";
 inline std::string hybridAoNativeOpaquePackGLSL(){
