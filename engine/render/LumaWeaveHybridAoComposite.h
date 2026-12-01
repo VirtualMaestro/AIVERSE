@@ -162,12 +162,20 @@ kernel void aoComposite(texture2d<float,access::write> dst [[texture(0)]],
  auto inverseViewProjection=u.inverseViewProjection;uint4 extent=u.extent,flags=u.flags;float4 settings=u.settings,depthSettings=u.depthSettings;
 )S"+hybridAoCompositeBody+"}";
 }
+// GLES uses the original same-pass diffuse sideband, native imageStore and
+// an exact same-format HDR blit. Do not equate compute support with MRT/HDR.
+inline bool hybridAoCompositeBackend(const gfx::Device& dev){
+ if(!hybridAoComputeBackend(dev,4,5))return false;
+ if(dev.info().backend!=gfx::Backend::GLES3)return true;
+ return dev.supports(gfx::PixelFormat::RGBA16F)&&dev.supportsRenderTargetPasses()&&
+  dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D);
+}
 inline gfx::ComputeHandle createHybridAoComposite(gfx::Device& dev){
- if(!dev.supportsCompute()||!dev.gpuHealthy()||
-   (dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
+ if(!hybridAoCompositeBackend(dev))return {};
  auto g=hybridAoCompositeGLSL(),m=hybridAoCompositeMetal();gfx::ComputeDesc d{};
  d.glsl=g.c_str();d.msl=m.c_str();d.label="Hybrid guided AO diffuse replacement";
  d.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;d.sampledTextureSlots=8;d.localSizeX=64;d.localSizeY=1;
+ d.glesPortable=true;d.glesBufferMask=1;d.glesSampledMask=31;d.glesRgba16fOutput=true;
  return dev.createCompute(d);
 }
 inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeline,
@@ -193,6 +201,10 @@ inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeli
   gfx::TextureInfo info{};
   if(!dev.textureInfo(input.referenceSurface,info)||info.format!=gfx::PixelFormat::RGBA16F||info.width!=int(input.width)||info.height!=int(input.height)||input.referenceSurface.id==input.output.id)return false;
  }
+ gfx::BufferInfo info{};
+ const uint64_t required=n*(u.flags[3]?sizeof(HybridAoHistoryPixel):sizeof(HybridAoWeightedResult));
+ if(!dev.bufferInfo(ao.handle,info)||info.logicalBytes<required||
+    (dev.info().backend==gfx::Backend::GLES3&&!info.computeStorageBindable))return false;
  if(!dev.beginCompute(pipeline))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
  if(!dev.bindComputeStorageTexture(0,input.output))return false;
