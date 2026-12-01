@@ -25,7 +25,7 @@
 #include "LumaWeaveHybridNativeBatch.h"
 #include "LumaWeaveHybridAoOwner.h"
 #include "LumaWeaveHybridAoComposite.h"
-#include "LumaWeaveHybridAoSoftwarePublication.h"
+#include "LumaWeaveHybridAoGeometryRing.h"
 #include <functional>
 #include <utility>
 #include <cstring>
@@ -121,10 +121,11 @@ public:
         if(!nativeAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
            !nativeAoTemporalOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
            !nativeAoRigidMotionOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
-           !softwareAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
+           !softwareAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
+           !aoGeometryRing_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
         if(!producer_.shutdown())return false;
         nativeAoOwner_.shutdown(dev_?lumaWeaveCompletedFence(*dev_):0);
-        nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();
+        nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();nativeAoFrame_=0;
         if(dev_&&nativeAoCompositePipeline_.valid())dev_->destroyCompute(nativeAoCompositePipeline_);
         nativeAoCompositePipeline_={};
@@ -176,7 +177,7 @@ public:
         if(producer_.busy() || !producer_.drainRetiredAfterGpuIdle())return false;
         if(dev_)retiredTextures_.drainAfterGpuIdle(
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
-        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();
+        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();
         graphicsUse_.afterGpuIdle();
         return true;
@@ -256,6 +257,7 @@ public:
     // In particular an old material G-buffer from another viewport is unsafe.
     void beginView(uint64_t sceneToken) {
         if(!sceneToken)throw std::invalid_argument("LumaWeave requires nonzero view serial");
+        if(deferredAo_.token&&deferredAo_.token!=sceneToken)cancelHybridNativeAo();
         sceneToken_=sceneToken;
         material_={};receiverDepth_={};
         surface_={};surfaceReceiverDepth_={};
@@ -394,6 +396,47 @@ public:
         settings.software=*scene;
         return configureHybridNativeAoPbr(request,settings);
     }
+    // Deferred per-view request. Renderer supplies a certified current packet
+    // after syncPersistentModels, before RT selection or any AO MRT admission.
+    // Separate geometry budget covers all ring generations, not AO scratch.
+    bool configureHybridRendererAoPbr(const hybrid::HybridAoViewRequest& request,
+                                      const hybrid::HybridAoPbrSettings& settings,
+                                      uint64_t geometryBudget) {
+        if(!ready()||nativeAoPending()||!sceneToken_||!settings.baseValid()||
+           settings.software.valid()||!request.baseValid()||!request.completeCoverage||
+           request.clearDepth!=1.f||!geometryBudget||!dev_->supportsCompute()||!dev_->gpuHealthy())return false;
+        const auto backend=dev_->info().backend;
+        if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+        deferredAo_={request,settings,sceneToken_,geometryBudget};
+        publicationStatus_=hybrid::HybridAoPublicationStatus::Idle;
+        nativeAoStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;
+        return true;
+    }
+    void prepareOpaqueAoGeometry(Renderer3D& renderer) override {
+        if(!deferredAo_.token)return;
+        auto pending=deferredAo_;deferredAo_={};
+        auto settings=pending.settings;
+        settings.software={};
+        publicationStatus_=hybrid::HybridAoPublicationStatus::InvalidSnapshot;
+        if(ready()&&sceneToken_==pending.token){
+            hybrid::HybridAoGeometrySnapshot snapshot{};
+            try{
+                if(renderer.queryOpaqueAoGeometry(sceneToken_,snapshot)&&
+                   pending.request.validForSoftware(snapshot.certificate.maxVisits)){
+                    auto scene=aoGeometryRing_.publish(*dev_,snapshot,sceneToken_,pending.budget);
+                    publicationStatus_=aoGeometryRing_.status();
+                    if(scene)settings.software=*scene;
+                }
+            }catch(...){publicationStatus_=hybrid::HybridAoPublicationStatus::InvalidSnapshot;}
+            // If software is unavailable, the ordinary hardware path may
+            // still be admitted, but never a stale software snapshot.
+            if(configureHybridNativeAoPbr(pending.request,settings))return;
+        }
+        if(settings.temporal.enabled)
+            nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
+    }
+    hybrid::HybridAoPublicationStatus hybridAoPublicationStatus()const{return publicationStatus_;}
+    uint64_t hybridAoGeometryBytes()const{return aoGeometryRing_.bytes();}
     uint64_t opaqueIndirectDiffuseTargetBudget() const override {
         // Charge the four reconstruction taps before allocating MRT textures.
         if(!nativeAoPbr_.valid()||!downstream_.linearScene())return 0;
@@ -448,7 +491,7 @@ public:
                     nativeAoTemporalStats_=nativeAoTemporalOwner_.run(device,ao,receivers,request,settings.temporal,
                         receiver,vp.m,revision,[&](hybrid::HybridLightingBuffer filtered){
                             return composeNativeAo(device,filtered,receiver,input,lw,lh,color,depth,surface,true);
-                        },motion,software?1u:0u);
+                        },motion,software?settings.software.historySource:0u);
                     if(nativeAoTemporalStats_.consumed)return true;
                     // If the consumer was attempted and failed, do not apply
                     // a second HDR correction to a potentially modified scene.
@@ -464,6 +507,9 @@ public:
             nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
     }
     void cancelHybridNativeAo(){
+        if(deferredAo_.token&&deferredAo_.settings.temporal.enabled)
+            nativeAoTemporalOwner_.invalidate(deferredAo_.settings.temporal.world,deferredAo_.settings.temporal.camera);
+        deferredAo_={};publicationStatus_=hybrid::HybridAoPublicationStatus::Idle;
         if(nativeAoPbr_.temporal.enabled)nativeAoTemporalOwner_.invalidate(nativeAoPbr_.temporal.world,nativeAoPbr_.temporal.camera);
         nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};nativeAoTemporalStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;nativeAoMotionIdentity_={};nativeAoMotionRows_={};nativeAoReplayReference_={};}
     bool wantsSpecularGBuffer() const override {
@@ -612,7 +658,7 @@ public:
         // or output survives an unavailable scene or a rejected dispatch.
         // PBR capture is only legal during the opaque pass. If it was not
         // admitted (MRT conflict, allocation/device failure), skip this view.
-        if(nativeAoPbr_.valid())cancelHybridNativeAo();
+        if(deferredAo_.token||nativeAoPbr_.valid())cancelHybridNativeAo();
         if(nativeAoPending()) {
             nativeAoStats_={};
             auto consumer=std::move(nativeAoConsumer_);
@@ -729,7 +775,7 @@ public:
     }
 
 private:
-    bool nativeAoPending() const {return bool(nativeAoConsumer_)||nativeAoComposite_.exactLobe||nativeAoPbr_.valid();}
+    bool nativeAoPending() const {return deferredAo_.token||bool(nativeAoConsumer_)||nativeAoComposite_.exactLobe||nativeAoPbr_.valid();}
     static hybrid::HybridAoReceiverParams makeNativeAoReceiver(gfx::Device& d,const mat4& vp,
         const hybrid::HybridAoViewRequest& request,uint32_t w,uint32_t h) {
         hybrid::HybridAoReceiverParams receiver{};
@@ -766,6 +812,10 @@ private:
     hybrid::HybridAoPbrSettings nativeAoPbr_{};
     hybrid::HybridAoOwner nativeAoOwner_;
     hybrid::HybridAoSoftwareOwner softwareAoOwner_;
+    struct DeferredAo {hybrid::HybridAoViewRequest request{};hybrid::HybridAoPbrSettings settings{};uint64_t token{},budget{};};
+    DeferredAo deferredAo_{};
+    hybrid::HybridAoGeometryRing aoGeometryRing_;
+    hybrid::HybridAoPublicationStatus publicationStatus_{hybrid::HybridAoPublicationStatus::Idle};
     hybrid::HybridTraceBackend aoBackend_{hybrid::HybridTraceBackend::Disabled};
     hybrid::HybridAoTemporalOwner nativeAoTemporalOwner_;
     hybrid::HybridAoRigidMotionOwner nativeAoRigidMotionOwner_;
