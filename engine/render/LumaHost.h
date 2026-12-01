@@ -284,6 +284,9 @@ struct LumaHost {
                                         const hybrid::HybridAoAutomaticCaptureSettings& capture,
                                         uint64_t geometryBudget,uint64_t buildWorkBudget) {
         if(!mobileAoAvailable()||capture.certificate.sceneToken!=pipeline->currentViewToken()||
+           capture.receiverRegion!=settings.receiverRegion||
+           (capture.receiverRegion.enabled&&capture.receiverRegion.halo<hybrid::hybridAoRegionMinHalo(
+             request.radius,request.bias,request.epsilon,capture.certificate.distanceError,capture.certificate.boundsPadding))||
            !request.validForSoftware(capture.certificate.maxVisits,true,bool(capture.alphaAtlas)||capture.resourceAlpha.enabled,
                                      capture.certificate.transmissionCertified)||
            !renderer.beginAutomaticOpaqueAoGeometry(capture))return false;

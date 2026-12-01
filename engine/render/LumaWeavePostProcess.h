@@ -399,7 +399,7 @@ public:
     // RGBA16F storage/copy output. No certificate means no HDR modification.
     bool configureHybridNativeAoComposite(const hybrid::HybridAoViewRequest& request,
                                            const hybrid::HybridAoCompositeInput& input) {
-        if(!ready()||nativeAoPending()||!request.valid()||!input.valid()||
+        if(!ready()||nativeAoPending()||!request.valid()||!input.valid()||input.receiverRegion.enabled||
            input.sceneToken!=sceneToken_||request.width>input.width||request.height>input.height||
            !dev_->info().rayTracing||!dev_->supportsCompute()||!dev_->gpuHealthy())return false;
         nativeAoRequest_=request;nativeAoComposite_=input;nativeAoStats_={};
@@ -412,6 +412,9 @@ public:
         if(!aoReady()||nativeAoPending()||!settings.valid()||request.clearDepth!=1.f||
            (dev_->info().backend==gfx::Backend::GLES3&&settings.rigidMotion.enabled)||
            !dev_->supportsCompute()||!dev_->gpuHealthy())return false;
+        if(settings.receiverRegion.enabled&&settings.receiverRegion.halo<
+           hybrid::hybridAoRegionMinHalo(request.radius,request.bias,request.epsilon,
+                                        settings.software.distanceError,settings.software.boundsPadding))return false;
         const bool native=!aoOnly_&&!settings.softwareOnly&&!settings.software.transmission()&&dev_->info().rayTracingHardware&&dev_->info().rayTracing&&request.valid();
         const bool software=hybrid::hybridAoTraceBackend(*dev_,settings.software.instanced(),settings.software.cutout())&&
             settings.software.matchesView(sceneToken_,dev_->gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced(),settings.software.cutout(),settings.software.transmission());
@@ -466,7 +469,8 @@ public:
                 const uint64_t completed=dev_->gpuCompletedFence();
                 if(pending.buildWork){
                     hybrid::HybridAoGpuGeometrySnapshot snapshot{};
-                    const bool snapshotReady=renderer.queryOpaqueAoGpuGeometry(sceneToken_,snapshot);
+                    const bool snapshotReady=renderer.queryOpaqueAoGpuGeometry(sceneToken_,snapshot)&&
+                        snapshot.receiverRegion==settings.receiverRegion;
                     if(settings.automaticStaticTemporal){
                         // Only the actual current-view source proof may
                         // replace the provisional revision. Otherwise keep
@@ -507,7 +511,7 @@ public:
                             if(scene)settings.software=*scene;
                         }
                     }
-                }else if(!renderer.hasOpaqueAoGpuGeometryProvider()){
+                }else if(!settings.receiverRegion.enabled&&!renderer.hasOpaqueAoGpuGeometryProvider()){
                     hybrid::HybridAoGeometrySnapshot snapshot{};
                     if(renderer.queryOpaqueAoGeometry(sceneToken_,snapshot)&&
                        pending.request.validForSoftware(snapshot.certificate.maxVisits)){
@@ -578,7 +582,7 @@ public:
         auto input=settings.input(lobe,output,sceneToken_,uint32_t(w),uint32_t(h));
         input.referenceSurface=nativeAoReplayReference_;
         if(!input.valid())return;
-        const auto receiver=makeNativeAoReceiver(d,vp,request,uint32_t(w),uint32_t(h));
+        const auto receiver=makeNativeAoReceiver(d,vp,request,uint32_t(w),uint32_t(h),settings.receiverRegion);
         nativeAoTemporalStats_={};
         hybrid::HybridBackendRequest backendRequest{};backendRequest.allowNative=!settings.softwareOnly&&request.valid();backendRequest.allowScreen=false;
         hybrid::HybridBackendResources resources{};
@@ -885,7 +889,7 @@ public:
 private:
     bool nativeAoPending() const {return deferredAo_.token||bool(nativeAoConsumer_)||nativeAoComposite_.exactLobe||nativeAoPbr_.valid();}
     static hybrid::HybridAoReceiverParams makeNativeAoReceiver(gfx::Device& d,const mat4& vp,
-        const hybrid::HybridAoViewRequest& request,uint32_t w,uint32_t h) {
+        const hybrid::HybridAoViewRequest& request,uint32_t w,uint32_t h,const hybrid::HybridAoReceiverRegion& region={}) {
         hybrid::HybridAoReceiverParams receiver{};
         const auto inv=vp.inverse();
         std::memcpy(receiver.inverseViewProjection,inv.m,sizeof receiver.inverseViewProjection);
@@ -893,6 +897,8 @@ private:
         receiver.dimensions[2]=w;receiver.dimensions[3]=h;
         receiver.settings[0]=request.radius;receiver.settings[1]=request.bias;
         receiver.settings[2]=request.epsilon;receiver.settings[3]=request.clearDepth;
+        receiver.flags[2]=region.enabled?1u:0u;
+        std::copy(region.bounds.begin(),region.bounds.end(),receiver.receiverBounds);
         receiver.flags[0]=d.info().renderTargetFlipY?1u:0u;
         receiver.flags[1]=d.info().clipDepthZeroToOne?1u:0u;
         return receiver;
@@ -909,6 +915,8 @@ private:
         u.settings[0]=input.strength;u.settings[1]=input.worldPlaneTolerance;
         u.settings[2]=input.worldDistanceTolerance;u.settings[3]=input.normalThreshold;
         u.flags[0]=receiver.flags[0];u.flags[1]=receiver.flags[1];u.flags[2]=input.darkenOnly?1u:0u;u.flags[3]=temporal?1u:0u;u.depthSettings[0]=receiver.settings[3];u.depthSettings[1]=input.referenceSurface.valid()?1.f:0.f;
+        u.depthSettings[2]=input.receiverRegion.enabled?1.f:0.f;
+        std::copy(input.receiverRegion.bounds.begin(),input.receiverRegion.bounds.end(),u.receiverBounds);
         // Fence the pipeline even if dispatch or copy fails after encoding.
         graphicsUse_.markUsed(lumaWeaveSubmittedFence(d));
         if(!hybrid::dispatchHybridAoComposite(d,nativeAoCompositePipeline_,color,

@@ -27,6 +27,7 @@
 #include "NereidFlowBinding.h"
 #include "PrismaMotionTextureInput.h"
 #include "LumaWeaveAoMotionRaster.h"
+#include "HybridAoReceiverRegion.h"
 #include "PrismaGpuRetirement.h"
 #include "Model.h"
 #include "ModelVirtualTextureSampling.h"
@@ -665,6 +666,7 @@ public:
     // Host certifies world coverage and the supported opaque AO policy.
     bool beginAutomaticOpaqueAoGeometry(const hybrid::HybridAoAutomaticCaptureSettings& settings);
     hybrid::HybridAoAutomaticCaptureStats automaticOpaqueAoStats()const;
+    hybrid::HybridAoReceiverRegion automaticOpaqueAoReceiverRegion()const noexcept;
     void cancelAutomaticOpaqueAoGeometry() noexcept;
     // Camera layer mask for model draws of the current view (LENS
     // CameraComponent::visibilityMask). beginScene resets it to all layers;

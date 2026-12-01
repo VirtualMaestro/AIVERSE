@@ -111,6 +111,9 @@ bool Renderer3D::beginAutomaticOpaqueAoGeometry(const hybrid::HybridAoAutomaticC
 hybrid::HybridAoAutomaticCaptureStats Renderer3D::automaticOpaqueAoStats()const{
     return automaticAoCapture_?automaticAoCapture_->stats():hybrid::HybridAoAutomaticCaptureStats{};
 }
+hybrid::HybridAoReceiverRegion Renderer3D::automaticOpaqueAoReceiverRegion()const noexcept {
+    return automaticAoCapture_&&automaticAoCapture_->enabled()?automaticAoCapture_->config().receiverRegion:hybrid::HybridAoReceiverRegion{};
+}
 void Renderer3D::resetAutomaticOpaqueAoGeometry() noexcept {
     if(automaticAoCapture_)automaticAoCapture_->resetScene();
     automaticAoCaptureAllowed_=false;

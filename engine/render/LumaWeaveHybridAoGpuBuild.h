@@ -1,6 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridAoSoftwarePublication.h"
 #include "LumaWeaveHybridAoAlphaAbi.h"
+#include "HybridAoReceiverRegion.h"
 #include <array>
 #include <span>
 #include <cstring>
@@ -93,6 +94,7 @@ struct HybridAoGpuGeometrySnapshot {
  // Nonzero only for the automatic renderer's exact rigid opaque source
  // proof. Not a certificate for raw geometry or independent native RT.
  uint64_t staticSceneRevision{};
+ HybridAoReceiverRegion receiverRegion{};
 };
 // A complete balanced binary heap, 1..8 triangles per leaf. No spatial
 // sorting in this baseline; feed spatially ordered source ranges for quality.

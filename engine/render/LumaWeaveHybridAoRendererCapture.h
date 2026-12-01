@@ -33,6 +33,7 @@ struct HybridAoAutomaticCaptureSettings {
  std::function<std::optional<HybridAoAlphaPage>(const Model&,const Material&)> alphaPageResolver;
  HybridAoResourceAlphaPolicy resourceAlpha{}; // mutually exclusive with manual atlas/resolver
  bool trackStableSceneRevision{}; // exact immutable opaque source proof
+ HybridAoReceiverRegion receiverRegion{};
 };
 // Preserve the first refusal until begin/reset, without storing borrowed
 // model pointers or allocating on the draw path.
@@ -123,7 +124,7 @@ class HybridAoRendererCapture {
  void recordStaticRevision(HybridAoGpuGeometrySnapshot& next,uint64_t token){
   // Never reuse raw/custom/alpha/deformed sources, excluded depth geometry
   // or unknown material normals. Comparison is exact, not a hash.
-  if(!config_.trackStableSceneRevision||config_.customSourcesCertified||
+  if(!config_.trackStableSceneRevision||config_.receiverRegion.enabled||config_.customSourcesCertified||
      config_.includeRegisteredSources||config_.certificate.alphaCutoutCertified||
      stats_.excluded||items_.empty()){
    forgetStatic();return;
@@ -225,7 +226,8 @@ public:
   const uint64_t fence=d.gpuSubmissionFence();
   if(active_||(device_&&device_!=&d)||epoch_==UINT64_MAX||!fence||fence<=d.gpuCompletedFence())return false;
   auto cert=cfg.certificate;cert.uploadVersion=1;
-  if(!cfg.sourceId||cfg.certificate.uploadVersion||!cert.valid()||
+  if(!cfg.sourceId||cfg.certificate.uploadVersion||!cert.valid()||!cfg.receiverRegion.valid()||
+    (cfg.receiverRegion.enabled&&(cfg.customSourcesCertified||cfg.includeRegisteredSources||cert.alphaCutoutCertified))||
    !cfg.resourceAlpha.valid()||(cfg.resourceAlpha.enabled&&cfg.alphaAtlas)||
    (bool(cfg.alphaAtlas)||cfg.resourceAlpha.enabled)!=cert.alphaCutoutCertified||
    bool(cfg.alphaPageResolver)!=bool(cfg.alphaAtlas)||
@@ -332,6 +334,7 @@ public:
   if(items_.empty()){reject(HybridAoCaptureRejection::Empty);return false;}
   HybridAoGpuGeometrySnapshot next{};
   next.sourceId=config_.sourceId;next.submissionFence=fence;next.certificate=config_.certificate;
+  next.receiverRegion=config_.receiverRegion;
   std::copy_n(config_.origin,3,next.origin);
   next.arenaTriangles=config_.arenaTriangles;next.arenaNodes=config_.arenaNodes;
   next.arenaInstances=config_.arenaInstances;next.ordering=config_.ordering;next.maxRefits=config_.maxRefits;next.quality=config_.quality;next.alphaAtlas=config_.alphaAtlas;

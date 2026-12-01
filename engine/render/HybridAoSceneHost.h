@@ -42,11 +42,12 @@ public:
   status_=requested()?"waiting for view":"off";
  }
  bool begin(LumaHost& host,gfx::Device& d,Renderer3D& renderer,PostProcess& downstream,
-            uint32_t width,uint32_t height,bool coverageReady){
+            uint32_t width,uint32_t height,bool coverageReady,const HybridAoReceiverRegion& region={}){
   admitted_=false;
   const bool replay=downstream.wantsSpecularGBuffer();
   const bool supported=downstream.active()&&hybridAoCompositeBackend(d)&&hybridAoTraceBackend(d,true,policy_.cutout())&&
    (!replay||d.supportsExactDepthReplay());
+  coverageReady=coverageReady&&region.valid()&&(!region.enabled||(policy_.regionalWorld&&!policy_.cutout()&&!policy_.customSourcesCertified));
   plan_=planSceneAo(policy_,width,height,supported,coverageReady,replay);
   status_=sceneAoAdmissionName(plan_.status);
   if(!sourceId_||sequence_==UINT64_MAX)return false;
@@ -75,12 +76,12 @@ public:
    // Native RT registrations can describe a different domain (e.g. hidden
    // objects). Until native and current presentation coverage are proven
    // equivalent, auto selects the available portable software RHI only.
-   settings.softwareOnly=true;
+   settings.softwareOnly=true;settings.receiverRegion=region;
    // Static camera reprojection uses current receiver guides and the exact
    // captured source proof, never the assumption that a game world is static.
    // Map/doc reconfiguration changes sourceId. Large camera jumps or a
    // projection-mode change conservatively reset history as well.
-   if(plan_.historyBytes&&plan_.historyWork){
+   if(!region.enabled&&plan_.historyBytes&&plan_.historyWork){
     const auto& camera=renderer.camera();
     const auto eye=camera.eye();
     const std::array<float,6> position{eye.x,eye.y,eye.z,camera.target.x,camera.target.y,camera.target.z};
@@ -114,7 +115,8 @@ public:
    capture.poseVertexBudget=plan_.poseBytes/sizeof(ModelVertex);
    capture.customSourcesCertified=policy_.customSourcesCertified;
    capture.includeRegisteredSources=false;capture.excludePostOpaqueOverlays=true;
-   capture.trackStableSceneRevision=true;
+   capture.trackStableSceneRevision=!region.enabled;
+   capture.receiverRegion=region;
    capture.excludeNonOpaque=true;
    auto& cert=capture.certificate;
    cert.sceneToken=token;cert.geometryRevision=token;cert.maxVisits=policy_.maxVisits;
@@ -150,6 +152,7 @@ public:
    status_+=backend_==gfx::Backend::Metal?" / Metal":backend_==gfx::Backend::Vulkan?" / Vulkan":
             backend_==gfx::Backend::GLES3?" / GLES":"";
    status_+=" "+std::to_string(plan_.width)+"x"+std::to_string(plan_.height);
+   if(renderer.automaticOpaqueAoReceiverRegion().enabled)status_+=" · regional";
    if(policy_.temporal){
     const auto t=post.hybridNativeAoTemporalStats();
     if(t.consumed)status_+=t.historyUsed?" · history available":" · history seeded";
