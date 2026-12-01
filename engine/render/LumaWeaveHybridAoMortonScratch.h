@@ -76,6 +76,25 @@ public:
   for(auto& s:slots_)if(s.fence>completed)return false;
   return true;
  }
+ // Non-mutating admission check, used to decide whether an advisory
+ // quality rebuild fits without sacrificing the mandatory refit path.
+ bool canPrepare(gfx::Device& d,uint32_t n,bool sorting,uint64_t budget)const{
+  const auto fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
+  if(quarantined_||(device_&&device_!=&d)||!fence||fence<=completed||
+     !d.gpuHealthy()||!d.supportsCompute()||n>4000000)return false;
+  const uint64_t live=pinned(completed);
+  if(!n)return live<=budget;
+  const uint64_t need=uint64_t(n)*(sorting?64:48);
+  if(need>budget||need>SIZE_MAX)return false;
+  for(const auto& s:slots_){
+   if(!s.ready||s.capacity<n||(sorting&&!s.sorting)||(s.fence>completed&&s.fence!=fence))continue;
+   const uint64_t other=pinned(completed,&s);
+   if(other<=budget&&s.bytes<=budget-other)return true;
+  }
+  if(live>budget||need>budget-live)return false;
+  for(const auto& s:slots_)if(!s.bytes||s.fence<=completed)return true;
+  return false;
+ }
  // Called before BLAS mutation. A null result with Ready means no dirty
  // geometry and thus no scratch needed. Other null results refuse admission.
  Slot* prepare(gfx::Device& d,uint32_t n,bool sorting,uint64_t budget){
