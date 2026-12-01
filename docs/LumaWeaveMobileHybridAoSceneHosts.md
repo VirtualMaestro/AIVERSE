@@ -1,7 +1,7 @@
 # LumaWeave — native scene host integration
 
 Base: de514d693279edbfd219fc9571e134c3a91dd1ec.
-Implementation/test registration: c701ae1ce2577f50948fc812a7cf9513c5bc41fd.
+Implementation/test registration and nested patch regression: 595c68eb246aaa65c1120c2d09755a478c602662.
 Feature branch only; no main merge.
 
 ## Scope
@@ -10,7 +10,7 @@ This stage wires the existing regional software AO pipeline into the primary nat
 
 ## Authoring API
 
-The existing renderLighting version 1 document gains a normalized nested hybridAo block. Missing settings default to off and uncertified. GameClient reads map.renderLighting.hybridAo, falling back to game.json renderLighting.hybridAo only when the map has no such block. Studio edits the map block using the existing validated Lighting bridge, save/undo/redo and document persistence. An invalid optional game setting logs a diagnostic and disables the feature.
+The existing renderLighting version 1 document gains a normalized nested hybridAo block. Missing settings default to off and uncertified. GameClient reads map.renderLighting.hybridAo, falling back to game.json renderLighting.hybridAo only when the map has no such block. Studio edits the map block using the existing validated Lighting bridge, save/undo/redo and document persistence. Both the Studio bridge and scene_render_lighting_set call patchRenderLightingSettings: partial nested edits preserve existing fields, explicit null resets to off, and validation is atomic before document mutation. An invalid optional game setting logs a diagnostic and disables the feature.
 
 Example minimal explicit configuration for an independently certified finite presentation scene:
 
@@ -60,7 +60,7 @@ Example minimal explicit configuration for an independently certified finite pre
 - engine/render/HybridAoScenePolicy.h, HybridAoSceneHost.h, RenderLightingSettings.h, RenderLightingRuntime.h
 - engine/render/LumaWeaveHybridAoRendererCapture.h, Renderer3DRayTracing.cpp, LumaWeavePostProcess.h
 - apps/client/GameClient.cpp, GameClient.h; engine/view/game/GameView.cpp, GameViewDraw.cpp
-- apps/studio-native/StudioScene.cpp, tests/StudioRenderLightingTests.cpp; Studio document/bridge validation
+- apps/studio-native/StudioScene.cpp, StudioSession.cpp, tests/StudioRenderLightingTests.cpp; apps/editor/core/SceneEntityOps.h
 - apps/studio-web/src/types.ts, panels/RenderLightingControls.tsx
 - tests/render/hybrid_ao_scene_policy.cpp, CMakeLists.txt
 
@@ -74,7 +74,7 @@ Exact verified Git blobs:
 - LumaWeaveHybridAoAlphaAbi.h: 27ff9832414d518cdfebf3caf744e53dd8f01492
 - hybrid_ao_scene_policy.cpp: 9a695faead4b8ce5f332d792e1fc1524d0ed3b83
 
-The test exercises the actual shared policy, not the full renderer or JSON bridge. Extended the existing Studio persistence/undo/redo fixture for normalized nested settings and invalid edits. Registered the policy test in CTest. No complete checkout/engine C++ build, Studio native tests, TypeScript/Vite build, real GameClient or Studio render, or physical GPU acceptance was performed in this session.
+The test exercises the actual shared policy, not the full renderer or JSON bridge. Extended the existing Studio persistence/undo/redo fixture for normalized nested settings, invalid edits, partial patch preservation and explicit reset/undo. Registered the policy test in CTest. No complete checkout/engine C++ build, Studio native tests, TypeScript/Vite build, real GameClient or Studio render, or physical GPU acceptance was performed in this session.
 
 ```bash
 cmake --build "$BUILD_DIR" --target aiverse_hybrid_ao_scene_policy_test aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
