@@ -30,7 +30,7 @@ struct HybridAoAutomaticCaptureSettings {
 struct HybridAoAutomaticCaptureStats {
  uint32_t primitives{},uniqueGeometry{},deformed{},excluded{},alphaPrimitives{},transmissionPrimitives{};
  uint64_t poseBytes{},poseVertices{};
- uint32_t alphaAtlasTexels{},alphaAtlasPages{};
+ uint32_t alphaAtlasTexels{},alphaAtlasPages{},alphaSpatialPages{};
  bool rejected{},published{};
 };
 inline bool hybridAoStorageBindable(gfx::Device& d,gfx::BufferHandle h){
@@ -269,7 +269,7 @@ public:
   if(config_.resourceAlpha.enabled){
    next.alphaAtlas=autoAlpha_.seal();
    if(!next.alphaAtlas||!next.alphaAtlas->valid()){reject();return false;}
-   stats_.alphaAtlasPages=autoAlpha_.pageCount();
+   stats_.alphaAtlasPages=autoAlpha_.pageCount();stats_.alphaSpatialPages=autoAlpha_.spatialPageCount();
   }
   stats_.alphaAtlasTexels=next.alphaAtlas?uint32_t(next.alphaAtlas->texels.size()):0;
   stats_.uniqueGeometry=uint32_t(next.chunks.size());stats_.published=true;
