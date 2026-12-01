@@ -829,7 +829,7 @@ std::string ModelTextureCache::gpuKey(const Image& image) const {
 }
 
 bool ModelTextureCache::borrowResident(Image& image) const {
-    if(runtimeGraphImage(image)||image.textureKey.empty())return false;
+    if(runtimeGraphImage(image)||image.textureKey.empty()||image.virtualFallbackMaxDimension>0||image.virtualAlphaMask.valid())return false;
     const auto key=gpuKey(image);
     const auto it=gpu_.find(key);
     if(it==gpu_.end() || !it->second.tex.valid())return false;
@@ -843,8 +843,8 @@ bool ModelTextureCache::borrowResident(Image& image) const {
 }
 
 void ModelTextureCache::upload(gfx::Device& dev, Image& image) {
-    if(runtimeGraphImage(image))
-        throw std::invalid_argument("runtime graph image cannot enter shared file texture cache");
+    if(runtimeGraphImage(image)||image.virtualFallbackMaxDimension>0||image.virtualAlphaMask.valid())
+        throw std::invalid_argument("runtime graph or virtual fallback image cannot enter shared file texture cache");
     const auto key=gpuKey(image);
     auto it = gpu_.find(key);
     if (it == gpu_.end()) {
@@ -889,7 +889,8 @@ ModelTextureCache::prepareGpuPromotion(
     // Both existing scratch Model images and future material-override slots
     // participate in ONE preallocated set of GPU-cache owner nodes.
     const auto include=[&](const Image& image,Model* target,size_t index) {
-        if(runtimeGraphImage(image)||image.textureCache.get()!=this || image.borrowedTexture ||
+        if(runtimeGraphImage(image)||image.virtualFallbackMaxDimension>0||image.virtualAlphaMask.valid()||
+           image.textureCache.get()!=this || image.borrowedTexture ||
            !image.tex.valid() || image.textureKey.empty())
             return;
         const auto key=gpuKey(image);
