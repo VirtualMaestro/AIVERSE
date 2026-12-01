@@ -34,7 +34,7 @@ struct HybridAoSoftwareScene {
    !nodeCount||!triangleCount||rootIndex>=nodeCount||nodeCount>nodes.bytes/sizeof(SdfGpuNode)||triangleCount>triangles.bytes/sizeof(SdfGpuTriangle)||
    !maxVisits||maxVisits>65536)return false;
   if(instanced()){
-   if(!instanceCount||!instances.handle.valid()||instanceCount>instances.bytes/sizeof(HybridAoGpuInstanceRecord)||
+   if(!submissionFence||!instanceCount||!instances.handle.valid()||instanceCount>instances.bytes/sizeof(HybridAoGpuInstanceRecord)||
       instances.handle.id==nodes.handle.id||instances.handle.id==triangles.handle.id)return false;
   }else if(instanceCount||instances.handle.valid())return false;
   for(float v:origin)if(!std::isfinite(v)||std::abs(v)>1e6f)return false;
@@ -196,7 +196,7 @@ inline bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,
   {s.origin[0],s.origin[1],s.origin[2],s.boundsPadding},{error,tolerance,s.barycentricGuard,s.parallelGuard},{s.rootIndex,s.instanceCount,0,0}};
  if(!dev.beginCompute(p))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
- for(unsigned i=0;i<4;++i)dev.setComputeBuffer(i,b[i].handle);
+ for(unsigned i=0;i<bindings;++i)dev.setComputeBuffer(i,b[i].handle);
  dev.setComputeUniforms(&u,sizeof u);return dev.dispatchChecked(count);
 }
 }
