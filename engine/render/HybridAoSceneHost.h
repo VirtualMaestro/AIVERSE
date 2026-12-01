@@ -32,7 +32,7 @@ public:
  bool requested()const{return policy_.mode!=SceneAoMode::Off;}
  bool admitted()const{return admitted_;}
  void configure(const SceneAoPolicy& policy){
-  policy_=policy;sourceId_=newDomain();sequence_=0;admitted_=false;plan_={};
+  policy_=policy;sourceId_=requested()?newDomain():0;admitted_=false;plan_={};
   status_=requested()?"waiting for view":"off";
  }
  bool begin(LumaHost& host,gfx::Device& d,Renderer3D& renderer,PostProcess& downstream,
