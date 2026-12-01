@@ -589,10 +589,11 @@ gfx::PixelFormat gpuFormat(const CompressedImage& c) {
 // Record alpha only after the actual upload succeeded. The retained object
 // is immutable and shared with borrowers of precisely this texture handle.
 void retainUploadedAlpha(Image& img,gfx::TextureHandle texture,std::span<const uint8_t> pixels,
-                         bool hasMips,uint8_t extraLo=255,uint8_t extraHi=0) noexcept {
+                         bool hasMips,uint8_t extraLo=255,uint8_t extraHi=0,
+                         std::span<const ModelAlphaMipView> exactMips={}) noexcept {
     img.invalidateRayAlphaCoverage();
     if(!texture.valid()||runtimeGraphImage(img))return;
-    img.rayAlphaCoverage=retainModelAlphaCoverage(img.width,img.height,pixels,img.nearest,img.repeat,hasMips,extraLo,extraHi);
+    img.rayAlphaCoverage=retainModelAlphaCoverage(img.width,img.height,pixels,img.nearest,img.repeat,hasMips,extraLo,extraHi,exactMips);
     if(img.rayAlphaCoverage)img.rayAlphaTexture=texture;
 }
 void uploadImage(gfx::Device& dev, Image& img) {
@@ -737,8 +738,14 @@ void uploadImage(gfx::Device& dev, Image& img) {
             if(img.tex.valid()){
                 img.gpuCompressed=false;
                 uint8_t lo=255,hi=0;
-                for(size_t i=1;i<decoded.size();++i)extendModelAlphaEnvelope(decoded[i],lo,hi);
-                retainUploadedAlpha(img,img.tex,decoded[0],decoded.size()>1,lo,hi);
+                std::array<ModelAlphaMipView,12> mipViews{};
+                const size_t count=decoded.size()-1;
+                for(size_t i=1;i<decoded.size();++i){
+                    extendModelAlphaEnvelope(decoded[i],lo,hi);
+                    if(i<=mipViews.size())mipViews[i-1]={uint32_t(levelWidth(c,int(i))),uint32_t(levelHeight(c,int(i))),decoded[i]};
+                }
+                const auto views=count<=mipViews.size()?std::span<const ModelAlphaMipView>(mipViews.data(),count):std::span<const ModelAlphaMipView>{};
+                retainUploadedAlpha(img,img.tex,decoded[0],decoded.size()>1,lo,hi,views);
                 return;
             }
         }
@@ -768,8 +775,14 @@ void uploadImage(gfx::Device& dev, Image& img) {
             if(complete){
                 img.tex=texture;img.alphaCoverageMipmaps=true;
                 uint8_t lo=255,hi=0;
-                for(const auto& level:levels)extendModelAlphaEnvelope(level.rgba,lo,hi);
-                retainUploadedAlpha(img,img.tex,pixels,!levels.empty(),lo,hi);
+                std::array<ModelAlphaMipView,12> mipViews{};
+                for(size_t i=0;i<levels.size();++i){
+                    const auto& level=levels[i];
+                    extendModelAlphaEnvelope(level.rgba,lo,hi);
+                    if(i<mipViews.size())mipViews[i]={uint32_t(level.width),uint32_t(level.height),level.rgba};
+                }
+                const auto views=levels.size()<=mipViews.size()?std::span<const ModelAlphaMipView>(mipViews.data(),levels.size()):std::span<const ModelAlphaMipView>{};
+                retainUploadedAlpha(img,img.tex,pixels,!levels.empty(),lo,hi,views);
                 return;
             }
             if(texture.valid())dev.destroyTexture(texture);
