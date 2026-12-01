@@ -41,6 +41,16 @@ int main(int argc,char** argv) {
         Json req=Json::parse(R"({"id":1,"method":"studio.renderLighting","params":{}})");
         check(reopened.dispatch(req)["result"]==after,"reopen");
         check(Json::parseFile((dir/"maps"/"map.json").string())["renderLighting"]==after,"disk serialization");
+        // Editing one nested field must not reset the other policy values
+        // or silently re-enable a disabled certificate.
+        auto partial=call("studio.renderLightingSet",Json::parse(R"({"patch":{"hybridAo":{"radius":3}}})"));
+        check(!partial.has("error"),"partial Hybrid AO patch accepted");
+        auto expected=after;auto ao=expected["hybridAo"];ao.set("radius",Json::number(int64_t(3)));expected.set("hybridAo",ao);
+        check(get()==expected,"partial Hybrid AO patch preserves authored settings");
+        check(!call("studio.undo").has("error")&&get()==after,"partial Hybrid AO undo");
+        auto reset=call("studio.renderLightingSet",Json::parse(R"({"patch":{"hybridAo":null}})"));
+        check(!reset.has("error")&&get()["hybridAo"].getStr("mode")=="off"&&!get()["hybridAo"].getBool("certified"),"explicit reset disables Hybrid AO");
+        check(!call("studio.undo").has("error")&&get()==after,"Hybrid AO reset undo");
         // One canonical light payload, stable entity identity across index shifts.
         check(!call("studio.lightAdd").has("error"),"add first light");
         const auto added=call("studio.lightAdd");check(!added.has("error"),"add second light");
