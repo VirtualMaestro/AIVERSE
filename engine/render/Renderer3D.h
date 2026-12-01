@@ -51,7 +51,8 @@
 namespace aiverse::render {
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 class Renderer3D;
-namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot; }
+namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot;
+    struct HybridAoAutomaticCaptureSettings; struct HybridAoAutomaticCaptureStats; class HybridAoRendererCapture; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
 namespace strata {
     struct ModelAsset;
@@ -660,6 +661,11 @@ public:
         return token&&opaqueAoGpuGeometryProvider_&&opaqueAoGpuGeometryProvider_(token,out);
     }
     bool hasOpaqueAoGpuGeometryProvider()const{return bool(opaqueAoGpuGeometryProvider_);}
+    // Opt-in automatic pre-culling capture, after beginScene and before draws.
+    // Host certifies world coverage and the supported opaque AO policy.
+    bool beginAutomaticOpaqueAoGeometry(const hybrid::HybridAoAutomaticCaptureSettings& settings);
+    hybrid::HybridAoAutomaticCaptureStats automaticOpaqueAoStats()const;
+    void cancelAutomaticOpaqueAoGeometry() noexcept;
     // Camera layer mask for model draws of the current view (LENS
     // CameraComponent::visibilityMask). beginScene resets it to all layers;
     // set it after beginScene. Meshes, sprites and terrain ignore it.
@@ -2470,6 +2476,13 @@ private:
     std::vector<DisplayDraw> displayDraws_;
     OpaqueAoGeometryProvider opaqueAoGeometryProvider_{};
     OpaqueAoGpuGeometryProvider opaqueAoGpuGeometryProvider_{};
+    std::shared_ptr<hybrid::HybridAoRendererCapture> automaticAoCapture_;
+    bool automaticAoCaptureAllowed_{},automaticAoProviders_{};
+    bool automaticAoCaptureActive()const;
+    bool publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out);
+    void resetAutomaticOpaqueAoGeometry() noexcept;
+    void invalidateAutomaticAoModels();
+    void releaseAutomaticAoCapture();
     // Opt-in ray tracing scene (RtScene.cpp); null = off, zero cost.
     std::shared_ptr<RtScene> rtScene_;
     RtDebugView rtDebugView_{};
@@ -2497,8 +2510,8 @@ private:
     bool updateRayTracingPose(RtSourceItem& item);
     void beginRayTracingFrame();        // beginScene: RT sources + pose jobs of this scene
     void releaseRayTracingDeform();     // shutdown / scene off: pose buffers and the deform kernel
-    void collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient = false);
-    void collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint);
+    void collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient = false, bool automatic = false);
+    void collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint, bool automatic = false);
     void applyRayTracingEnvironment();   // AIVERSE_RT_SCENE / AIVERSE_RT_DEBUG (any app, at init)
     void drawRayTracingDebug(gfx::Device& dev, int width, int height);
     gfx::ShaderHandle objectMotionShader_;
