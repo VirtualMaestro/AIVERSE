@@ -21,6 +21,9 @@ struct SceneAoPolicy {
  float radius{2},bias{.01f},epsilon{.001f};
  float boundsPadding{.005f},distanceError{.005f},barycentricGuard{1e-5f},parallelGuard{1e-6f};
  float strength{1};
+ bool temporal{};
+ uint32_t historyMiB{16},historyMegaWork{8},historyFrames{16};
+ float historyWeight{.85f};
  bool valid()const{
   return (mode==SceneAoMode::Off||mode==SceneAoMode::Auto||mode==SceneAoMode::Software)&&
    (alpha==SceneAoAlpha::Opaque||alpha==SceneAoAlpha::Cutout||alpha==SceneAoAlpha::Transmission)&&
@@ -33,7 +36,9 @@ struct SceneAoPolicy {
    radius>=.01f&&radius<=256&&bias>=0&&bias<radius&&epsilon>0&&epsilon<radius&&
    boundsPadding>=0&&boundsPadding<=1&&distanceError>=0&&distanceError<=1&&
    barycentricGuard>=0&&barycentricGuard<=.01f&&parallelGuard>0&&parallelGuard<=.01f&&
-   strength>=0&&strength<=1;
+   strength>=0&&strength<=1&&historyMiB>=1&&historyMiB<=512&&
+   historyMegaWork>=1&&historyMegaWork<=4096&&historyFrames>=1&&historyFrames<=64&&
+   historyWeight>=0&&historyWeight<1;
  }
  bool operator==(const SceneAoPolicy&)const=default;
  bool cutout()const{return alpha!=SceneAoAlpha::Opaque;}
@@ -45,6 +50,7 @@ struct SceneAoPlan {
  SceneAoAdmission status{SceneAoAdmission::Invalid};
  uint32_t width{},height{},divisor{};
  uint64_t geometryBytes{},scratchBytes{},targetBytes{},traceWork{},buildWork{},poseBytes{};
+ uint64_t historyBytes{},historyWork{}; // independent optional temporal stage
  bool ready()const{return status==SceneAoAdmission::Ready;}
 };
 inline SceneAoPlan planSceneAo(const SceneAoPolicy& p,uint32_t width,uint32_t height,
@@ -76,7 +82,14 @@ inline SceneAoPlan planSceneAo(const SceneAoPolicy& p,uint32_t width,uint32_t he
   const uint32_t w=(width+d-1)/d,h=(height+d-1)/d;
   const uint64_t n=uint64_t(w)*h;
   if(n<=r.scratchBytes/bytesPerPixel&&n<=r.traceWork/workPerPixel){
-   r.width=w;r.height=h;r.divisor=d;r.status=SceneAoAdmission::Ready;return r;
+   r.width=w;r.height=h;r.divisor=d;r.status=SceneAoAdmission::Ready;
+   // Optional history never reduces receiver resolution or forces raw AO
+   // off. Three 80-byte fenced history slots; independent logical work cap.
+   const uint64_t hb=sceneAoMiB(p.historyMiB),hw=uint64_t(p.historyMegaWork)*1000000;
+   if(p.temporal&&!p.cutout()&&!p.customSourcesCertified&&n<=hb/240&&n<=hw/10){
+    r.historyBytes=hb;r.historyWork=hw;
+   }
+   return r;
   }
   if(d==32)break;
  }

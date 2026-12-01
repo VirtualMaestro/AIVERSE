@@ -2,6 +2,8 @@
 #include "HybridAoScenePolicy.h"
 #include "LumaHost.h"
 #include <atomic>
+#include <array>
+#include <cmath>
 #include <limits>
 #include <string>
 
@@ -12,7 +14,9 @@ namespace aiverse::render::hybrid {
 class SceneAoController {
  SceneAoPolicy policy_{};
  SceneAoPlan plan_{};
- uint64_t sourceId_{},sequence_{};
+ uint64_t sourceId_{},sequence_{},cameraEpoch_{1};
+ std::array<float,6> lastCamera_{};
+ bool hasCamera_{},lastOrtho_{};
  bool admitted_{};
  std::string status_{"off"};
  gfx::Backend backend_{gfx::Backend::GL33};
@@ -34,6 +38,7 @@ public:
  bool admitted()const{return admitted_;}
  void configure(const SceneAoPolicy& policy){
   policy_=policy;sourceId_=requested()?newDomain():0;admitted_=false;plan_={};
+  cameraEpoch_=1;hasCamera_=false;
   status_=requested()?"waiting for view":"off";
  }
  bool begin(LumaHost& host,gfx::Device& d,Renderer3D& renderer,PostProcess& downstream,
@@ -44,7 +49,13 @@ public:
    (!replay||d.supportsExactDepthReplay());
   plan_=planSceneAo(policy_,width,height,supported,coverageReady,replay);
   status_=sceneAoAdmissionName(plan_.status);
-  if(!plan_.ready()||!sourceId_||sequence_==UINT64_MAX)return false;
+  if(!sourceId_||sequence_==UINT64_MAX)return false;
+  // A refused requested view is a sequence gap, not a history hit.
+  const uint64_t token=++sequence_;
+  if(!plan_.ready()){
+   if(host.pipeline)host.pipeline->invalidateHybridNativeAoHistory(sourceId_,1);
+   hasCamera_=false;return false;
+  }
   try{
    if(!host.mobileAoAvailable()&&!host.enableMobileSoftwareAoOnly(d,downstream,renderer.lights)){
     status_="AO wrapper unavailable";
@@ -52,7 +63,6 @@ public:
     return false;
    }
    auto& post=*host.pipeline;
-   const uint64_t token=++sequence_;
    post.beginView(token);
    HybridAoViewRequest request{};
    request.width=plan_.width;request.height=plan_.height;request.samples=policy_.samples;
@@ -66,9 +76,37 @@ public:
    // objects). Until native and current presentation coverage are proven
    // equivalent, auto selects the available portable software RHI only.
    settings.softwareOnly=true;
-   // The current host has no authoritative stable geometry revision across
-   // all its animated objects yet. Keep temporal disabled; never blend a
-   // changed presentation scene with stale history.
+   // Static camera reprojection uses current receiver guides and the exact
+   // captured source proof, never the assumption that a game world is static.
+   // Map/doc reconfiguration changes sourceId. Large camera jumps or a
+   // projection-mode change conservatively reset history as well.
+   if(plan_.historyBytes&&plan_.historyWork){
+    const auto& camera=renderer.camera();
+    const auto eye=camera.eye();
+    const std::array<float,6> position{eye.x,eye.y,eye.z,camera.target.x,camera.target.y,camera.target.z};
+    bool finite=true;double move=0;
+    for(size_t i=0;i<position.size();++i){
+     finite=finite&&std::isfinite(position[i]);
+     const double delta=double(position[i])-lastCamera_[i];move+=delta*delta;
+    }
+    const double jump=std::max(1.0,double(policy_.radius)*2.0);
+    if(!finite||(hasCamera_&&(move>jump*jump||camera.ortho!=lastOrtho_))){
+     post.invalidateHybridNativeAoHistory(sourceId_,1);
+     if(cameraEpoch_!=UINT64_MAX)++cameraEpoch_;
+    }
+    lastCamera_=position;lastOrtho_=camera.ortho;hasCamera_=finite;
+    if(finite&&cameraEpoch_!=UINT64_MAX){
+     auto& t=settings.temporal;
+     t.enabled=t.staticGeometryCertified=true;
+     t.world=sourceId_;t.camera=1;t.epoch=cameraEpoch_;t.sequence=token;
+     // Resolved from the automatic snapshot before any MRT or AO dispatch.
+     t.sceneRevision=token;t.memoryBudget=plan_.historyBytes;t.workBudget=plan_.historyWork;
+     t.historyWeight=policy_.historyWeight;t.maxFrames=policy_.historyFrames;
+     settings.automaticStaticTemporal=true;
+    }
+   }else{
+    post.invalidateHybridNativeAoHistory(sourceId_,1);hasCamera_=false;
+   }
    HybridAoAutomaticCaptureSettings capture{};
    capture.sourceId=sourceId_;capture.arenaTriangles=policy_.triangles;
    capture.arenaNodes=policy_.nodes;capture.arenaInstances=policy_.instances;
@@ -104,13 +142,19 @@ public:
   admitted_=false;
   const auto capture=renderer.automaticOpaqueAoStats();
   if(!host.pipeline){status_="AO wrapper unavailable";return;}
-  const auto& post=*host.pipeline;
+  auto& post=*host.pipeline;
   const auto stats=post.hybridNativeAoStats();
+  if(!stats.consumed)post.invalidateHybridNativeAoHistory(sourceId_,1);
   if(stats.consumed){
    status_=post.hybridAoBackend()==HybridTraceBackend::NativeRayQuery?"native RT":"software compute";
    status_+=backend_==gfx::Backend::Metal?" / Metal":backend_==gfx::Backend::Vulkan?" / Vulkan":
             backend_==gfx::Backend::GLES3?" / GLES":"";
    status_+=" "+std::to_string(plan_.width)+"x"+std::to_string(plan_.height);
+   if(policy_.temporal){
+    const auto t=post.hybridNativeAoTemporalStats();
+    if(t.consumed)status_+=t.historyUsed?" · history available":" · history seeded";
+    else status_+=" · raw AO (history unavailable)";
+   }
   }else if(capture.rejected){
    status_="geometry coverage rejected: ";
    status_+=hybridAoCaptureRejectionName(capture.rejection);

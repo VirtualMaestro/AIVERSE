@@ -155,6 +155,7 @@ export interface StudioSnapshot {
 export interface HybridAoSceneSettings {
   mode: 'off'|'auto'|'software'; alpha: 'opaque'|'cutout'|'transmission';
   certified: boolean; customSourcesCertified: boolean;
+  temporal: boolean; historyMiB: number; historyMegaWork: number; historyFrames: number; historyWeight: number;
   divisor: number; samples: number; maxVisits: number;
   triangles: number; nodes: number; instances: number;
   geometryMiB: number; scratchMiB: number; targetMiB: number; poseMiB: number;

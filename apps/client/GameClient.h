@@ -204,6 +204,8 @@ public:
         uint32_t width{},height{},divisor{},primitives{},uniqueGeometry{};
         bool requested{},invalidPolicy{},admitted{},published{},rejected{};
         bool encoded{},consumed{},fenced{},software{},legacyDirect{true};
+        uint64_t staticSceneRevision{};
+        bool reusedStaticRevision{},temporalRequested{},temporalConsumed{},historyAvailable{};
         std::string status{"no primary frame"};
     };
     HybridAoFrameDiagnostics hybridAoDiagnostics() const { return hybridAoFrame_; }

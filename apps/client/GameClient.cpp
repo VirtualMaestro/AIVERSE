@@ -641,6 +641,7 @@ void GameClient::finishHybridAo(){
     if(hybridAoController_){
         auto& controller=*hybridAoController_;
         report.requested=controller.requested();
+        report.temporalRequested=report.requested&&controller.policy().temporal;
         report.admitted=controller.admitted();
         if(report.admitted&&hybridAoHost_){
             // Snapshot this exact view before finish cancels the capture
@@ -648,11 +649,16 @@ void GameClient::finishHybridAo(){
             const auto capture=r3d_.automaticOpaqueAoStats();
             report.primitives=capture.primitives;report.uniqueGeometry=capture.uniqueGeometry;
             report.published=capture.published;report.rejected=capture.rejected;
+            report.staticSceneRevision=capture.staticSceneRevision;
+            report.reusedStaticRevision=capture.reusedStaticRevision;
             if(hybridAoHost_->pipeline){
                 const auto& post=*hybridAoHost_->pipeline;
                 const auto result=post.hybridNativeAoStats();
                 report.encoded=result.encoded;report.consumed=result.consumed;report.fenced=result.fenced;
                 report.software=result.consumed&&post.hybridAoBackend()==render::hybrid::HybridTraceBackend::SoftwareCompute;
+                const auto temporal=post.hybridNativeAoTemporalStats();
+                report.temporalConsumed=report.consumed&&temporal.consumed;
+                report.historyAvailable=report.temporalConsumed&&temporal.historyUsed;
                 report.legacyDirect=!hybridAoHost_->enabled&&!post.enabled();
             }
             const auto& plan=controller.plan();

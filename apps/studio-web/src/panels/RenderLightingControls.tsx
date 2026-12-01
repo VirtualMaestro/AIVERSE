@@ -100,6 +100,26 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
               <option value="transmission">Scalar transmission</option>
             </StudioSelect>
           </StudioField>
+          <StudioField label="Temporal AO" htmlFor="hybrid-ao-temporal">
+            <StudioSelect id="hybrid-ao-temporal" value={ao.temporal ? 'on' : 'off'} disabled={busy}
+              onChange={event => updateAo({ temporal: event.target.value === 'on' })}>
+              <option value="off">Off</option>
+              <option value="on">Accumulate unchanged opaque geometry</option>
+            </StudioSelect>
+          </StudioField>
+          {ao.temporal && <>
+            <StudioAlert>History is optional. Moving or unsupported sources, missing proof, camera jumps and exhausted budgets use raw AO instead.</StudioAlert>
+            {([['historyMiB','History memory (MiB)',1,512,1],['historyMegaWork','History work (million units)',1,4096,1],
+               ['historyFrames','Maximum history frames',1,64,1],['historyWeight','History blend',0,.99,.01]] as const).map(([key,label,min,max,step]) =>
+              <StudioField key={key} label={label} htmlFor={'hybrid-ao-'+key}>
+                <StudioInput key={String(ao[key])} id={'hybrid-ao-'+key} type="number" defaultValue={ao[key]}
+                  min={min} max={max} step={step} disabled={busy}
+                  onBlur={event => {
+                    const value=event.target.valueAsNumber;
+                    if(Number.isFinite(value)&&value>=min&&value<=max&&value!==ao[key]) updateAo({ [key]: value });
+                  }} onKeyDown={event => { if(event.key==='Enter')event.currentTarget.blur(); }}/>
+              </StudioField>)}
+          </>}
           {([['divisor','Resolution divisor',1,32,1],['samples','Rays per receiver',1,16,1],
             ['radius','Ray radius',.01,256,.25],['maxVisits','Max BVH visits',1,4096,1],
             ['traceMegaWork','Ray work (million units)',1,4096,1],

@@ -467,6 +467,21 @@ public:
                 if(pending.buildWork){
                     hybrid::HybridAoGpuGeometrySnapshot snapshot{};
                     const bool snapshotReady=renderer.queryOpaqueAoGpuGeometry(sceneToken_,snapshot);
+                    if(settings.automaticStaticTemporal){
+                        // Only the actual current-view source proof may
+                        // replace the provisional revision. Otherwise keep
+                        // the original raw AO request, invalidate history.
+                        settings.automaticStaticTemporal=false;
+                        if(snapshotReady&&snapshot.sourceId==settings.temporal.world&&
+                           snapshot.staticSceneRevision&&
+                           snapshot.staticSceneRevision==snapshot.certificate.geometryRevision&&
+                           !snapshot.certificate.alphaCutoutCertified&&!snapshot.instances.empty()){
+                            settings.temporal.sceneRevision=snapshot.staticSceneRevision;
+                        }else{
+                            nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
+                            settings.temporal={};
+                        }
+                    }
                     // Fractional evidence has no equivalent native AO path.
                     // Do not silently downgrade an admitted transmission request.
                     if(snapshotReady&&snapshot.certificate.transmissionCertified)settings.softwareOnly=true;
@@ -510,6 +525,13 @@ public:
                     }
                 }
             }catch(...){publicationStatus_=hybrid::HybridAoPublicationStatus::InvalidSnapshot;}
+            // The automatic proof is only available on the GPU capture
+            // path. Exceptions or an alternative producer must not admit
+            // provisional history. Raw AO remains eligible if published.
+            if(settings.automaticStaticTemporal){
+                nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
+                settings.automaticStaticTemporal=false;settings.temporal={};
+            }
             // If software is unavailable, the ordinary hardware path may
             // still be admitted, but never a stale software snapshot.
             if(configureHybridNativeAoPbr(pending.request,settings))return;
