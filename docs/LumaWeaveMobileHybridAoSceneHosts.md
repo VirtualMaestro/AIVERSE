@@ -86,3 +86,16 @@ ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^(hybrid_ao_scene_policy|l
 1. Full repository compile and integration QA: fix any C++/GLSL/MSL/TypeScript errors, run the existing Studio document and GLES EGL fixtures, exercise real native GameClient and Studio scenes with admitted/rejected coverage. Validate no double direct-light ownership or opaque/transparent ordering regressions.
 2. Extend complete authoritative coverage to streamed regions/planets/caverns and secondary views only where the producer can certify it; stable scene revision and temporal/motion integration, native hardware domain equivalence. No automatic hardware fallback until that proof.
 3. Metal (Apple GPU), Vulkan and physical mobile GLES acceptance and measured GPU/CPU/memory cost; integrate current main after green acceptance. No main merge or release-ready claim. No new skill or catalog schema introduced; full catalog validation remains unrun.
+
+## Subsequent feature stages (QA deferred)
+
+- [Exact static source revision](LumaWeaveMobileHybridAoStaticRevision.md):
+  unchanged rigid opaque captures can reuse their regional TLAS.
+- [Temporal scene hosts](LumaWeaveMobileHybridAoTemporalHosts.md):
+  opt-in history with independent budgets and raw-AO fallback.
+- [LENS secondary views](LumaWeaveMobileHybridAoLens.md):
+  per-camera post owners and prepared-frame coverage gate.
+- [Finite WorldScene coverage](LumaWeaveMobileHybridAoFiniteWorld.md):
+  all-authored-cells residency proof for bounded rigid streamed scenes.
+
+These stages are implemented in source, not a new tested acceptance baseline.

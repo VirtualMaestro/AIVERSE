@@ -42,6 +42,11 @@ public:
     ~WorldScene();
     void update(gfx::Device&,std::span<const Vec3> observers,int radius=2);
     void draw(render::Renderer3D&,Cell renderOrigin,int originCellSize);
+    // Owner-thread proof for the complete finite authored world, not a
+    // certificate for a partially streamed neighbourhood. No GPU work,
+    // residency requests, collision proxy substitution or camera culling.
+    // The automatic renderer capture still validates each submitted source.
+    bool completeHybridAoCoverage(uint32_t primitiveBudget) const;
     // Optional universal procedural-building draw owner. Weak ownership
     // ensures WorldScene does not control the authoritative ECS, session
     // or GPU-model lifetime. Attach only after Renderer3D GPU upload.

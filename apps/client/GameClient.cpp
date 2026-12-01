@@ -627,7 +627,11 @@ render::PostProcess* GameClient::beginHybridAo(uint32_t width,uint32_t height,bo
     // Count before disabling the producer's early camera culling. Oversized
     // scenes keep their ordinary rendering policy instead of drawing an
     // unbounded full world merely to reject the geometry budget later.
-    coverageReady=coverageReady&&scene_.objects.size()<=hybridAoController_->policy().maxPrimitives;
+    const auto primitiveBudget=hybridAoController_->policy().maxPrimitives;
+    coverageReady=coverageReady&&scene_.objects.size()<=primitiveBudget;
+    if(coverageReady&&worldScene_)
+        coverageReady=worldScene_->completeHybridAoCoverage(
+            primitiveBudget-uint32_t(scene_.objects.size()));
     if(hybridAoController_->begin(*hybridAoHost_,*dev_,r3d_,prisma_,width,height,coverageReady))
         return hybridAoHost_->pipeline.get();
     return &prisma_;
@@ -2162,10 +2166,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
         }
         r3d_.beginScene(renderCam,renderW,renderH);
-        // Initial primary-camera integration: bounded finite presentation
-        // domain, not a proof of streamed/planet/cavern world completeness.
+        // A streamed static world is eligible only with complete finite
+        // manifest coverage (checked by its owner in beginHybridAo).
+        // Planets and caverns still require their own geometry proof.
         auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),
-                                     !worldScene_&&!cavernsVisual_&&!planet());
+                                     !cavernsVisual_&&!planet());
         if (worldScene_ && !planet()) worldScene_->draw(r3d_, world::Cell{0, 0, 0}, 1);
         if (cavernsVisual_ && !planet()) cavernsVisual_->draw(r3d_);
         auto& gs = mod().state(*sim_);

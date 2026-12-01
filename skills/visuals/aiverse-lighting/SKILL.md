@@ -91,3 +91,25 @@ rebake over frames; `reflectionProbeStats()` reports baked/active/bake ms/errors
 smaller one wins. Diffuse ambient is not taken from probes. Not captured: terrain/custom renderers,
 particles, the PRISMA sky. Example: `tools/renderbench/museum_showcase.py` `reflection_probes()`.
 Tests: `reflection_probes_unit`, `ssr_shader_compile` (probe permutations). No MCP/Studio authoring yet.
+
+## LumaWeave Hybrid AO scene hosts
+
+Author the nested renderLighting.hybridAo settings. Keep the existing lighting
+mode and direct-light ownership independent of AO. Software/auto AO admission
+requires explicit certified coverage; missing sources or exhausted budgets
+must refuse the view, not trace a reduced set of occluders.
+- Temporal accumulation is opt-in. The static proof compares exact ordered
+  geometry/material identities, transforms and numerical policy; mutable,
+  deformed, cutout or custom geometry uses raw AO. History has independent
+  memory/work limits and resets on revision/camera discontinuities.
+- Secondary LENS AO is opt-in; each admitted camera owns its own history and
+  GPU resources. Default maximum two secondary owners, configurable 1..4.
+- The finite WorldScene producer admits only when all authored cells are
+  resident and the complete rigid geometry fits the primitive budget.
+  Partially streamed worlds, procedural forest/horizon, water, dynamic ground
+  replacements, building owners, planets and caverns are not certified by
+  this preflight. Never substitute collision meshes for render coverage.
+- Read `docs/LumaWeaveMobileHybridAoTemporalHosts.md`,
+  `docs/LumaWeaveMobileHybridAoLens.md`, and
+  `docs/LumaWeaveMobileHybridAoFiniteWorld.md` before extending these contracts.
+  Distinguish source implementation from real device acceptance.

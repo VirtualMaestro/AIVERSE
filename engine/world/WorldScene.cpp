@@ -755,7 +755,60 @@ render::GpuOwnedMemoryStats WorldScene::ownedGpuMemoryStats(
     return counter.stats();
 }
 
+bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget) const {
+    // All manifest cells must be published; missing/loading/evicted cells
+    // are not empty space. Bound the preflight even for empty authored cells.
+    if(!primitiveBudget || primitiveBudget>1024 || assets_.chunks.empty() ||
+       assets_.chunks.size()>1024 || assets_.chunks.size()!=resident_.size())
+        return false;
+    // These optional presentation producers have independent coverage and
+    // deformation rules. Residency alone cannot certify their geometry.
+    if(terraForest_ || terraHorizon_ || vegetationTerrain_ ||
+       !replacedTerrainTiles_.empty() || !buildingRenderOwner_.expired() ||
+       !buildingRenderOwners_.empty() || nereidWater_.surfaceCount() ||
+       floodVisual_.cells() || cascades_.count() || confluences_.count())
+        return false;
+
+    uint32_t primitives=0;
+    size_t visitedNodes=0;
+    for(const auto& [cell,asset]:assets_.chunks){
+        (void)asset;
+        auto found=resident_.find(cell);
+        if(found==resident_.end() || !found->second)return false;
+        const auto& chunk=*found->second;
+        for(const auto& instance:chunk.instances){
+            if(instance.model>=chunk.models.size())return false;
+            const auto& model=chunk.models[instance.model];
+            if(!model || !model->vb.valid() || !model->ib.valid() ||
+               !model->skins.empty() || !model->clips.empty() ||
+               model->nodes.size()!=model->bindWorld.size())
+                return false;
+            // Each instance submits every source node, even off camera.
+            // Node visits are separately bounded for degenerate assets.
+            if(model->nodes.size()>65536u-visitedNodes)return false;
+            visitedNodes+=model->nodes.size();
+            for(const auto& node:model->nodes){
+                if(node.skin>=0 || node.runtimeMutable)return false;
+                if(node.mesh<0)continue;
+                if(size_t(node.mesh)>=model->meshes.size())return false;
+                const auto& mesh=model->meshes[size_t(node.mesh)];
+                for(const auto& primitive:mesh.primitives){
+                    if(!primitive.indexCount || primitive.morphTargets ||
+                       !primitive.jointPalette.empty() || primitives>=primitiveBudget)
+                        return false;
+                    ++primitives;
+                }
+            }
+        }
+    }
+    return primitives!=0;
+}
+
 void WorldScene::draw(render::Renderer3D& renderer,Cell origin,int size) {
+    // A native caller cannot accidentally certify an incomplete streamed
+    // world simply by opening the automatic capture before draw().
+    if(renderer.wantsAutomaticOpaqueAoGeometry() && !completeHybridAoCoverage(1024))
+        renderer.rejectAutomaticOpaqueAoSource();
     std::function<Vec3(uint64_t,Vec3,Vec3)> resolveFlow;
     if(confluences_.count()||cascades_.count()||!nereidFlowObstructions_.empty())
         resolveFlow=[this](uint64_t stableWaterId,Vec3 position,Vec3 ordinary) {
