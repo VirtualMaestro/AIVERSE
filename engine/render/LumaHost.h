@@ -248,8 +248,10 @@ struct LumaHost {
                                          const hybrid::HybridAoPbrSettings& settings,
                                          const hybrid::HybridAoGpuGeometrySnapshot& snapshot,
                                          uint64_t geometryBudget,uint64_t buildWorkBudget) {
+        auto selected=settings;
+        if(snapshot.certificate.transmissionCertified)selected.softwareOnly=true;
         if((snapshot.sources.empty()&&snapshot.chunks.empty())||!snapshot.sourceId||!snapshot.certificate.sceneToken||
-           !configureMobileRendererGpuAoPbr(request,settings,geometryBudget,buildWorkBudget))return false;
+           !configureMobileRendererGpuAoPbr(request,selected,geometryBudget,buildWorkBudget))return false;
         try{
             renderer.setOpaqueAoGpuGeometryProvider([snapshot](uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
                 if(token!=snapshot.certificate.sceneToken)return false;
@@ -267,9 +269,12 @@ struct LumaHost {
                                         const hybrid::HybridAoAutomaticCaptureSettings& capture,
                                         uint64_t geometryBudget,uint64_t buildWorkBudget) {
         if(!enabled||!pipeline||capture.certificate.sceneToken!=pipeline->currentViewToken()||
-           !request.validForSoftware(capture.certificate.maxVisits,true,bool(capture.alphaAtlas)||capture.resourceAlpha.enabled)||
+           !request.validForSoftware(capture.certificate.maxVisits,true,bool(capture.alphaAtlas)||capture.resourceAlpha.enabled,
+                                     capture.certificate.transmissionCertified)||
            !renderer.beginAutomaticOpaqueAoGeometry(capture))return false;
-        if(!configureMobileRendererGpuAoPbr(request,settings,geometryBudget,buildWorkBudget)){
+        auto selected=settings;
+        if(capture.certificate.transmissionCertified)selected.softwareOnly=true;
+        if(!configureMobileRendererGpuAoPbr(request,selected,geometryBudget,buildWorkBudget)){
             renderer.cancelAutomaticOpaqueAoGeometry();return false;
         }
         return true;
