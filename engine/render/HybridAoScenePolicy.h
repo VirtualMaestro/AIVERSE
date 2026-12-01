@@ -27,7 +27,7 @@ struct SceneAoPolicy {
  bool secondaryViews{};
  uint32_t secondaryMaxViews{2};
  bool regionalWorld{};
- uint32_t regionHalfExtent{32};
+ uint32_t regionHalfExtent{32},regionHalfHeight{8};
  bool valid()const{
   return (mode==SceneAoMode::Off||mode==SceneAoMode::Auto||mode==SceneAoMode::Software)&&
    (alpha==SceneAoAlpha::Opaque||alpha==SceneAoAlpha::Cutout||alpha==SceneAoAlpha::Transmission)&&
@@ -43,7 +43,7 @@ struct SceneAoPolicy {
    strength>=0&&strength<=1&&historyMiB>=1&&historyMiB<=512&&
    historyMegaWork>=1&&historyMegaWork<=4096&&historyFrames>=1&&historyFrames<=64&&
    historyWeight>=0&&historyWeight<1&&secondaryMaxViews>=1&&secondaryMaxViews<=4&&
-   regionHalfExtent>=1&&regionHalfExtent<=4096;
+   regionHalfExtent>=1&&regionHalfExtent<=4096&&regionHalfHeight>=1&&regionHalfHeight<=4096;
  }
  bool operator==(const SceneAoPolicy&)const=default;
  bool cutout()const{return alpha!=SceneAoAlpha::Opaque;}

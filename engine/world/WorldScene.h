@@ -48,7 +48,7 @@ public:
     // The automatic renderer capture still validates each submitted source.
     bool completeHybridAoCoverage(uint32_t primitiveBudget,
         const render::hybrid::HybridAoReceiverRegion& region={},
-        Cell origin={},int originCellSize=1) const;
+        Cell origin={},int originCellSize=1,uint32_t* primitiveCount=nullptr) const;
     // Optional universal procedural-building draw owner. Weak ownership
     // ensures WorldScene does not control the authoritative ECS, session
     // or GPU-model lifetime. Attach only after Renderer3D GPU upload.

@@ -208,6 +208,8 @@ public:
         bool reusedStaticRevision{},temporalRequested{},temporalConsumed{},historyAvailable{};
         bool regionalCoverage{};
         std::array<float,4> receiverRegion{};
+        bool receiverYBounded{};
+        std::array<float,2> receiverYBounds{};
         std::string status{"no primary frame"};
     };
     HybridAoFrameDiagnostics hybridAoDiagnostics() const { return hybridAoFrame_; }

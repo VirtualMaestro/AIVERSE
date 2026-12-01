@@ -631,20 +631,27 @@ render::PostProcess* GameClient::beginHybridAo(uint32_t width,uint32_t height,bo
     const auto primitiveBudget=policy.maxPrimitives;
     coverageReady=coverageReady&&scene_.objects.size()<=primitiveBudget;
     render::hybrid::HybridAoReceiverRegion region{};
-    if(coverageReady&&worldScene_){
+    if(coverageReady&&(worldScene_||cavernsVisual_)){
         const auto remaining=primitiveBudget-uint32_t(scene_.objects.size());
-        coverageReady=worldScene_->completeHybridAoCoverage(remaining);
+        coverageReady=!cavernsVisual_&&(!worldScene_||worldScene_->completeHybridAoCoverage(remaining));
         if(!coverageReady&&policy.regionalWorld&&!policy.cutout()&&!policy.customSourcesCertified){
-            // A stable metre-aligned receiver window around the main focus.
-            // Residency is checked for its full halo, not the camera frustum.
-            const auto target=r3d_.camera().target;
-            const float x=std::floor(target.x),z=std::floor(target.z);
+            const float halo=std::nextafter(float(render::hybrid::hybridAoRegionMinHalo(
+                policy.radius,policy.bias,policy.epsilon,policy.distanceError,policy.boundsPadding)),1024.f);
             const float extent=float(policy.regionHalfExtent);
-            region.enabled=true;region.bounds={x-extent,z-extent,x+extent,z+extent};
-            region.halo=std::nextafter(float(render::hybrid::hybridAoRegionMinHalo(
-                policy.radius,policy.bias,policy.epsilon,policy.distanceError,policy.boundsPadding)),
-                1024.f);
-            coverageReady=region.valid()&&worldScene_->completeHybridAoCoverage(remaining,region);
+            if(cavernsVisual_){
+                // Center the 3D receiver box on the actual cave streaming
+                // lattice, not a guessed surface-plane camera altitude.
+                region=cavernsVisual_->hybridAoReceiverRegion(extent,float(policy.regionHalfHeight),halo);
+            }else{
+                const auto target=r3d_.camera().target;
+                const float x=std::floor(target.x),z=std::floor(target.z);
+                region.enabled=true;region.bounds={x-extent,z-extent,x+extent,z+extent};region.halo=halo;
+            }
+            uint32_t worldPrimitives=0;
+            coverageReady=region.enabled&&region.valid()&&
+                (!worldScene_||worldScene_->completeHybridAoCoverage(remaining,region,{},1,&worldPrimitives))&&
+                worldPrimitives<=remaining&&
+                (!cavernsVisual_||cavernsVisual_->completeHybridAoCoverage(remaining-worldPrimitives,region));
             if(!coverageReady)region={};
         }
     }
@@ -674,7 +681,8 @@ void GameClient::finishHybridAo(){
             report.reusedStaticRevision=capture.reusedStaticRevision;
             const auto region=r3d_.automaticOpaqueAoReceiverRegion();
             report.regionalCoverage=region.enabled;
-            report.receiverRegion=region.bounds;
+            report.receiverRegion=region.bounds;report.receiverYBounded=region.boundedY;
+            report.receiverYBounds=region.yBounds;
             if(hybridAoHost_->pipeline){
                 const auto& post=*hybridAoHost_->pipeline;
                 const auto result=post.hybridNativeAoStats();
@@ -2186,9 +2194,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
         r3d_.beginScene(renderCam,renderW,renderH);
         // WorldScene proves either all authored cells or a bounded receiver
-        // column and its ray-support halo. Planets/caverns remain separate.
-        auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),
-                                     !cavernsVisual_&&!planet());
+        // column and its ray-support halo. Caverns proves a current 3D box.
+        // Planet bodies still require a distinct curved-domain producer.
+        auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),!planet());
         if (worldScene_ && !planet()) worldScene_->draw(r3d_, world::Cell{0, 0, 0}, 1);
         if (cavernsVisual_ && !planet()) cavernsVisual_->draw(r3d_);
         auto& gs = mod().state(*sim_);

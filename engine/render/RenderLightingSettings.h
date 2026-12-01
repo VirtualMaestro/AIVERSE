@@ -8,7 +8,7 @@ namespace aiverse::render {
 // numerical/material correctness. An author must explicitly certify the
 // presented scene domain and all custom opaque providers when applicable.
 inline Json renderHybridAoSettings(const Json& input) {
-    Json result=Json::parse(R"({"mode":"off","alpha":"opaque","certified":false,"customSourcesCertified":false,"divisor":4,"samples":2,"maxVisits":128,"triangles":65536,"nodes":65536,"instances":2048,"geometryMiB":64,"scratchMiB":32,"targetMiB":64,"poseMiB":16,"traceMegaWork":128,"buildMegaWork":64,"maxPrimitives":1024,"radius":2,"bias":0.01,"epsilon":0.001,"boundsPadding":0.005,"distanceError":0.005,"barycentricGuard":0.00001,"parallelGuard":0.000001,"strength":1,"temporal":false,"historyMiB":16,"historyMegaWork":8,"historyFrames":16,"historyWeight":0.85,"secondaryViews":false,"secondaryMaxViews":2,"regionalWorld":false,"regionHalfExtent":32})");
+    Json result=Json::parse(R"({"mode":"off","alpha":"opaque","certified":false,"customSourcesCertified":false,"divisor":4,"samples":2,"maxVisits":128,"triangles":65536,"nodes":65536,"instances":2048,"geometryMiB":64,"scratchMiB":32,"targetMiB":64,"poseMiB":16,"traceMegaWork":128,"buildMegaWork":64,"maxPrimitives":1024,"radius":2,"bias":0.01,"epsilon":0.001,"boundsPadding":0.005,"distanceError":0.005,"barycentricGuard":0.00001,"parallelGuard":0.000001,"strength":1,"temporal":false,"historyMiB":16,"historyMegaWork":8,"historyFrames":16,"historyWeight":0.85,"secondaryViews":false,"secondaryMaxViews":2,"regionalWorld":false,"regionHalfExtent":32,"regionHalfHeight":8})");
     if(input.isNull())return result;
     if(!input.isObject())throw std::invalid_argument("hybridAo must be an object");
     for(const auto& [key,v]:input.members()){
@@ -25,7 +25,7 @@ inline Json renderHybridAoSettings(const Json& input) {
             const auto n=v.toDouble();
             if(key=="divisor"||key=="samples"||key=="maxVisits"||key=="triangles"||
                key=="nodes"||key=="instances"||key=="geometryMiB"||key=="scratchMiB"||
-               key=="targetMiB"||key=="poseMiB"||key=="traceMegaWork"||key=="buildMegaWork"||key=="maxPrimitives"||key=="historyMiB"||key=="historyMegaWork"||key=="historyFrames"||key=="secondaryMaxViews"||key=="regionHalfExtent"){
+               key=="targetMiB"||key=="poseMiB"||key=="traceMegaWork"||key=="buildMegaWork"||key=="maxPrimitives"||key=="historyMiB"||key=="historyMegaWork"||key=="historyFrames"||key=="secondaryMaxViews"||key=="regionHalfExtent"||key=="regionHalfHeight"){
                 if(n<0||n>4000000||n!=std::floor(n))throw std::invalid_argument("Invalid hybridAo integer: "+key);
             }else if(n<0||n>256)throw std::invalid_argument("Invalid hybridAo scalar: "+key);
         }
@@ -47,7 +47,7 @@ inline hybrid::SceneAoPolicy sceneAoPolicy(const Json& input) {
     AIVERSE_AO_UINT(triangles);AIVERSE_AO_UINT(nodes);AIVERSE_AO_UINT(instances);
     AIVERSE_AO_UINT(geometryMiB);AIVERSE_AO_UINT(scratchMiB);AIVERSE_AO_UINT(targetMiB);AIVERSE_AO_UINT(poseMiB);
     AIVERSE_AO_UINT(traceMegaWork);AIVERSE_AO_UINT(buildMegaWork);AIVERSE_AO_UINT(maxPrimitives);
-    AIVERSE_AO_UINT(historyMiB);AIVERSE_AO_UINT(historyMegaWork);AIVERSE_AO_UINT(historyFrames);AIVERSE_AO_UINT(secondaryMaxViews);AIVERSE_AO_UINT(regionHalfExtent);
+    AIVERSE_AO_UINT(historyMiB);AIVERSE_AO_UINT(historyMegaWork);AIVERSE_AO_UINT(historyFrames);AIVERSE_AO_UINT(secondaryMaxViews);AIVERSE_AO_UINT(regionHalfExtent);AIVERSE_AO_UINT(regionHalfHeight);
 #undef AIVERSE_AO_UINT
 #define AIVERSE_AO_FLOAT(name) p.name=float(j[#name].toDouble())
     AIVERSE_AO_FLOAT(radius);AIVERSE_AO_FLOAT(bias);AIVERSE_AO_FLOAT(epsilon);AIVERSE_AO_FLOAT(boundsPadding);

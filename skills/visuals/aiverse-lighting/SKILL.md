@@ -126,3 +126,13 @@ geometry is submitted; only receivers/taps outside the window are masked.
 No temporal reuse, native RT, cutouts, custom/vegetation/water producers or
 partial geometry truncation in this initial regional path. See
 `docs/LumaWeaveMobileHybridAoRegionalCoverage.md`.
+
+### Caverns regional AO
+The shared native GameClient/hosted Play visual owner can admit a bounded
+3D receiver region using regionalWorld, regionHalfExtent, and
+regionHalfHeight (default 8 m, range 1..4096). All touching lattice cells,
+including empty committed cells, must match the current cave source epoch
+and active GPU shard revisions. It uses the stitched visual models, never
+collision meshes or pending replacements. Ordinary STRATA, chart/rim and
+planet cave views remain outside this exact-source contract. See
+`docs/LumaWeaveMobileHybridAoCaverns.md`.

@@ -101,3 +101,5 @@ ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^(hybrid_ao_scene_policy|l
 These stages are implemented in source, not a new tested acceptance baseline.
 - [Bounded streamed-world receiver coverage](LumaWeaveMobileHybridAoRegionalCoverage.md):
   explicit manifest bounds, halo residency and GPU receiver/reconstruction masking.
+- [Bounded Caverns visual coverage](LumaWeaveMobileHybridAoCaverns.md):
+  current 3D lattice and active GPU shard proof, combined world/cave budget.

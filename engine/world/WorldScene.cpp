@@ -761,13 +761,14 @@ render::GpuOwnedMemoryStats WorldScene::ownedGpuMemoryStats(
 
 bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
         const render::hybrid::HybridAoReceiverRegion& region,
-        Cell origin,int originCellSize) const {
+        Cell origin,int originCellSize,uint32_t* primitiveCount) const {
+    if(primitiveCount)*primitiveCount=0;
     // All authored cells in the ray-support domain must be published.
     // The full-scene path keeps its original all-manifest residency gate.
     if(!primitiveBudget||primitiveBudget>1024||assets_.chunks.empty()||
        resident_.empty()||resident_.size()>1024||!region.valid())
         return false;
-    if(!region.enabled){
+    if(!region.enabled||assets_.chunks.size()==resident_.size()){
         if(assets_.chunks.size()!=resident_.size())return false;
         for(const auto& [cell,asset]:assets_.chunks){
             (void)asset;
@@ -843,6 +844,7 @@ bool WorldScene::completeHybridAoCoverage(uint32_t primitiveBudget,
             }
         }
     }
+    if(primitiveCount)*primitiveCount=primitives;
     return primitives!=0;
 }
 

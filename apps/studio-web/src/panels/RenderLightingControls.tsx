@@ -117,6 +117,14 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
                   if(Number.isInteger(value)&&value>=1&&value<=4096&&value!==ao.regionHalfExtent) updateAo({ regionHalfExtent: value });
                 }} onKeyDown={event => { if(event.key==='Enter')event.currentTarget.blur(); }}/>
             </StudioField>
+            <StudioField label="Caverns receiver half height (m)" htmlFor="hybrid-ao-regionHalfHeight">
+              <StudioInput key={String(ao.regionHalfHeight)} id="hybrid-ao-regionHalfHeight" type="number" defaultValue={ao.regionHalfHeight}
+                min={1} max={4096} step={1} disabled={busy}
+                onBlur={event => {
+                  const value=event.target.valueAsNumber;
+                  if(Number.isInteger(value)&&value>=1&&value<=4096&&value!==ao.regionHalfHeight) updateAo({ regionHalfHeight: value });
+                }} onKeyDown={event => { if(event.key==='Enter')event.currentTarget.blur(); }}/>
+            </StudioField>
           </>}
           <StudioField label="LENS secondary cameras" htmlFor="hybrid-ao-secondary">
             <StudioSelect id="hybrid-ao-secondary" value={ao.secondaryViews ? 'on' : 'off'} disabled={busy}
