@@ -3,7 +3,7 @@ import { CheckCircle2, CircleAlert, FolderOpen, Hammer, Ruler, Save, ScrollText,
 import { invoke } from '../bridge';
 import type { StudioBuildEstimate, StudioBuildInfo, StudioSnapshot, StudioToolchain } from '../types';
 import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioField, StudioInput, StudioSelect, StudioLoader } from '../ui';
-import { buildErrors, buildPhase, buildSteps, formatBytes, missingToolchain, nativeBuildProgress, runTarget } from './buildLogic';
+import { buildErrors, buildPhase, buildSteps, buildTitle, formatBytes, missingToolchain, nativeBuildProgress, runTarget } from './buildLogic';
 import { useBuildTranscript } from './useBuildTranscript';
 import BuildGameWindow from './BuildGameWindow';
 import './BuildPanel.css';
@@ -212,7 +212,6 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
   const steps = buildSteps(log);
   const errors = phase === 'failed' || phase === 'missing-toolchain' ? buildErrors(log) : [];
   const missing = missingToolchain(log);
-  const installingTools = state.label.startsWith('toolchain-');
   const installTools = async (installTarget: string) => {
     setPendingEstimate(null);
     setError('');
@@ -342,10 +341,7 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
         {phase === 'running' ? <StudioLoader size={19}/> : phase === 'ok' ? <CheckCircle2 size={16}/> :
           phase === 'idle' ? <Hammer size={16}/> : phase === 'missing-toolchain' ? <CircleAlert size={16}/> :
           phase === 'cancelled' ? <Square size={16}/> : <XCircle size={16}/>}
-        <b>{phase === 'running' ? (installingTools ? 'Installing tools' : run.estimate ? 'Estimating size' : 'Building ' + (run.target || target)) :
-            phase === 'ok' ? (installingTools ? 'Tool installation complete' : run.estimate ? 'Estimate ready' : 'Build succeeded') :
-            phase === 'failed' ? (installingTools ? 'Tool installation failed' : run.estimate ? 'Size estimate failed' : 'Build failed') : phase === 'missing-toolchain' ? 'Missing tools' :
-            phase === 'cancelled' ? (installingTools ? 'Tool installation cancelled' : run.estimate ? 'Size estimate cancelled' : 'Build cancelled') : 'Ready'}</b>
+        <b>{buildTitle(phase, state.label, target)}</b>
         {steps.length > 0 && <span className="build__step">{steps[steps.length - 1]}</span>}
         {phase === 'running' && elapsed > 0 && <span className="build__time">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>}
         {phase !== 'running' && phase !== 'idle' && phase !== 'cancelled' && <span className="build__time">exit {state.exitCode}</span>}
