@@ -2,6 +2,7 @@
 #include "engine/render/LumaWeaveHybridAoGpuSources.h"
 #include "engine/render/LumaWeaveHybridAoRegionalOwner.h"
 #include "engine/render/LumaWeaveHybridAoRendererCapture.h"
+#include "engine/render/LumaWeaveHybridAoComposite.h"
 #include "engine/render/LumaWeaveHybridComposite.h"
 #include "engine/render/LumaWeaveDdgiViewRegistry.h"
 #include <cstring>
