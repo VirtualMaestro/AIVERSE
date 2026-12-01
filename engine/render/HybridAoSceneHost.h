@@ -118,13 +118,17 @@ public:
    capture.customSourcesCertified=policy_.customSourcesCertified;
    capture.includeRegisteredSources=false;capture.excludePostOpaqueOverlays=true;
    capture.trackStableSceneRevision=!region.enabled;
-   // Native opaque plan is a diagnostic preflight until a separately
-   // budgeted native owner and numerical evidence acceptance exist.
-   capture.prepareNativeOpaquePlan=policy_.mode==SceneAoMode::Auto&&
+   capture.prepareNativeOpaquePlan=policy_.nativeValidation&&policy_.mode==SceneAoMode::Auto&&
      d.info().rayTracingHardware&&d.info().rayTracing&&!region.enabled&&
      !policy_.cutout()&&!policy_.customSourcesCertified&&!policy_.temporal;
-   capture.nativeStageBytes=plan_.geometryBytes;
-   capture.nativeStageWork=plan_.buildWork;
+   if(capture.prepareNativeOpaquePlan){
+    settings.nativeValidationGeometryBytes=sceneAoMiB(policy_.nativeValidationGeometryMiB);
+    settings.nativeValidationScratchBytes=sceneAoMiB(policy_.nativeValidationScratchMiB);
+    settings.nativeValidationBuildWork=uint64_t(policy_.nativeValidationBuildMegaWork)*1000000;
+    settings.nativeValidationWork=uint64_t(policy_.nativeValidationMegaWork)*1000000;
+    capture.nativeStageBytes=settings.nativeValidationGeometryBytes;
+    capture.nativeStageWork=settings.nativeValidationBuildWork;
+   }
    capture.trackReactiveHistory=settings.automaticReactiveTemporal;
    capture.trackDeformedHistory=settings.automaticDeformedTemporal;
    if(capture.trackReactiveHistory)capture.reactiveHalo=std::nextafter(float(
@@ -167,7 +171,18 @@ public:
             backend_==gfx::Backend::GLES3?" / GLES":"";
    status_+=" "+std::to_string(plan_.width)+"x"+std::to_string(plan_.height);
    if(renderer.automaticOpaqueAoReceiverRegion().enabled)status_+=" · regional";
-   if(capture.nativeOpaquePlanReady)status_+=" · native source plan="+std::to_string(capture.nativeOpaqueInstances);
+   if(policy_.nativeValidation){
+    const auto validation=post.hybridAoNativeValidationReport();
+    status_+=" · native validation: ";
+    status_+=validation.submitted?"queued":validation.sceneReady?"not submitted":validation.requested?"scene unavailable":"unsupported policy/device";
+    const auto& c=validation.completed;
+    if(c.valid){
+     status_+=" · completed view "+std::to_string(c.view)+" fence "+std::to_string(c.fence)+
+       " hits="+std::to_string(c.agreedHits)+" misses="+std::to_string(c.agreedMisses)+
+       " conflicts="+std::to_string(c.conflicts)+" unknown="+std::to_string(c.unknown);
+     if(!c.geometryValid)status_+=" (invalid staged geometry)";
+    }
+   }
    if(policy_.temporal){
     const auto t=post.hybridNativeAoTemporalStats();
     if(t.consumed){

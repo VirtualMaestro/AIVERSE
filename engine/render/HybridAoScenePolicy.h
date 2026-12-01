@@ -31,6 +31,9 @@ struct SceneAoPolicy {
  bool reactiveTemporal{}; // optional local invalidation of moving rigid occluders
  bool deformedTemporal{}; // actual GPU posed support; effective only with both history switches
  uint32_t regionHalfExtent{32},regionHalfHeight{8};
+ bool nativeValidation{}; // diagnostic only; primary Auto mode
+ uint32_t nativeValidationGeometryMiB{128},nativeValidationScratchMiB{32};
+ uint32_t nativeValidationBuildMegaWork{64},nativeValidationMegaWork{8};
  bool valid()const{
   return (mode==SceneAoMode::Off||mode==SceneAoMode::Auto||mode==SceneAoMode::Software)&&
    (alpha==SceneAoAlpha::Opaque||alpha==SceneAoAlpha::Cutout||alpha==SceneAoAlpha::Transmission)&&
@@ -46,7 +49,11 @@ struct SceneAoPolicy {
    strength>=0&&strength<=1&&historyMiB>=1&&historyMiB<=512&&
    historyMegaWork>=1&&historyMegaWork<=4096&&historyFrames>=1&&historyFrames<=64&&
    historyWeight>=0&&historyWeight<1&&secondaryMaxViews>=1&&secondaryMaxViews<=4&&
-   regionHalfExtent>=1&&regionHalfExtent<=4096&&regionHalfHeight>=1&&regionHalfHeight<=4096;
+   regionHalfExtent>=1&&regionHalfExtent<=4096&&regionHalfHeight>=1&&regionHalfHeight<=4096&&
+   nativeValidationGeometryMiB>=1&&nativeValidationGeometryMiB<=1024&&
+   nativeValidationScratchMiB>=1&&nativeValidationScratchMiB<=512&&
+   nativeValidationBuildMegaWork>=1&&nativeValidationBuildMegaWork<=4096&&
+   nativeValidationMegaWork>=1&&nativeValidationMegaWork<=4096;
  }
  bool operator==(const SceneAoPolicy&)const=default;
  bool cutout()const{return alpha!=SceneAoAlpha::Opaque;}

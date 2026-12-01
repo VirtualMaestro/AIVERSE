@@ -100,6 +100,28 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
               <option value="transmission">Scalar transmission</option>
             </StudioSelect>
           </StudioField>
+          {ao.mode === 'auto' && ao.alpha === 'opaque' && <>
+            <StudioField label="Native RT validation" htmlFor="hybrid-ao-nativeValidation">
+              <StudioSelect id="hybrid-ao-nativeValidation" value={ao.nativeValidation ? 'on' : 'off'} disabled={busy}
+                onChange={event => updateAo({ nativeValidation: event.target.value === 'on' })}>
+                <option value="off">Off (ordinary Software AO)</option>
+                <option value="on">Compare native and software rays</option>
+              </StudioSelect>
+            </StudioField>
+            {ao.nativeValidation && <>
+              <StudioAlert>Diagnostic only. Primary complete rigid opaque scene, hardware Metal/Vulkan, no temporal or regional AO. Reuses all admitted software rays; software remains the HDR source. Separate budgets may skip validation. Completed counts refer to an earlier GPU fence, not current submission.</StudioAlert>
+              {([['nativeValidationGeometryMiB','Native geometry (MiB)',1,1024],['nativeValidationScratchMiB','Validation scratch (MiB)',1,512],
+                 ['nativeValidationBuildMegaWork','Native build (million units)',1,4096],['nativeValidationMegaWork','Validation work (million units)',1,4096]] as const).map(([key,label,min,max]) =>
+                <StudioField key={key} label={label} htmlFor={'hybrid-ao-'+key}>
+                  <StudioInput key={String(ao[key])} id={'hybrid-ao-'+key} type="number" defaultValue={ao[key]}
+                    min={min} max={max} step={1} disabled={busy}
+                    onBlur={event => {
+                      const value=event.target.valueAsNumber;
+                      if(Number.isInteger(value)&&value>=min&&value<=max&&value!==ao[key]) updateAo({ [key]: value });
+                    }} onKeyDown={event => { if(event.key==='Enter')event.currentTarget.blur(); }}/>
+                </StudioField>)}
+            </>}
+          </>}
           <StudioField label="Planetary terrain" htmlFor="hybrid-ao-planetary">
             <StudioSelect id="hybrid-ao-planetary" value={ao.planetaryWorld ? 'on' : 'off'} disabled={busy}
               onChange={event => updateAo({ planetaryWorld: event.target.value === 'on' })}>

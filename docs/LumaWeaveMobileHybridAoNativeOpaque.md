@@ -150,3 +150,52 @@ bounded optional validation owner and expose agreement/conflict/unknown
 counts, then real Metal/Vulkan acceptance; native-only automatic selection
 requires a separately validated conservative numerical contract. No engine
 build, shader compile, device test or main merge in this stage.
+
+## Primary renderer native concordance diagnostic
+
+Follow-up from `98fb318f`. Optional authoring fields in renderLighting.hybridAo:
+`nativeValidation=false`, `nativeValidationGeometryMiB=128`,
+`nativeValidationScratchMiB=32`, `nativeValidationBuildMegaWork=64`,
+`nativeValidationMegaWork=8`. All limits are independently validated. Only
+primary Auto mode on hardware Metal/Vulkan, complete rigid opaque domain,
+no temporal/region/custom sources, can request the candidate. LENS secondary
+owners explicitly disable this diagnostic. Existing software settings and
+HDR ownership remain unchanged.
+
+The shared SceneAoController requests native preflight only when opted in.
+LumaWeavePostProcess first publishes the ordinary regional software scene,
+then optionally builds/borrows the native owner from the same sealed snapshot.
+It checks full-batch scratch/work admission before native construction. The
+software owner exposes a synchronous optional observer AFTER successful HDR
+consumption, borrowing its actual ray and conservative evidence buffers
+through the current fence. No second software traversal or alternative HDR
+consumer. Native query and comparison use these buffers, independent scratch,
+matching source/revision/view/fence and the existing global validity gate.
+The diagnostic never feeds accepted evidence to PRISMA. If diagnostics fail
+or budgets are exhausted, the ordinary software path is not retried or
+recomposited; a GPU device loss can of course invalidate the whole frame.
+
+Three fence-pinned diagnostic scratch slots, shared allocation ledger and
+conservative deferred retirement. All admitted rays are compared, or the
+batch is skipped; hard cap 4M rays. Additional scratch is 64 bytes/ray plus
+hierarchical uint4 counter reduction and a final 32-byte packet. Additional
+logical work charges query, compare and every reduction read/write. Only the
+final 32 bytes are asynchronously read back. Weak mailbox callback runs on
+the RHI owner thread; completed fence and exact count totals are verified
+before publishing. Counts are agreed hits, agreed misses, conflicts and
+unknown (including invalid receivers/uncertain software or native evidence).
+Global validity and total ray count are included; invalid global geometry
+must produce exclusively unknown. Current submission is distinguished from
+latest completed sample with source/view/fence/revision. No synchronous GPU
+wait. A completed sample is diagnostic evidence, not a native-only numerical
+certificate. Scratch/AS resources are included in post-process diagnostics
+and shutdown/idle gates; bounded cached resources may persist until trimming
+or shutdown if the post owner stops receiving views.
+
+Studio authoring and native status, GameClient typed diagnostics, existing
+skill and this handoff updated. Changed paths include the native diagnostic
+owner, software observer, post-process/SceneAoController, policy/schema,
+LENS gate, client diagnostics and Studio controls. Production backend remains
+SoftwareCompute; native-only speedup requires a separate numerical contract
+and real acceptance. No compile, shader execution, physical GPU tests or
+main merge in this feature stage.

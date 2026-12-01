@@ -47,8 +47,13 @@ struct HybridAoPbrSettings {
  bool automaticDeformedTemporal{};
  HybridAoReceiverRegion receiverRegion{};
  HybridAoReactiveHistory reactiveHistory{};
+ // Independent opt-in diagnostic budgets; never authorize native HDR.
+ uint64_t nativeValidationGeometryBytes{},nativeValidationScratchBytes{},nativeValidationBuildWork{},nativeValidationWork{};
+ bool nativeValidationRequested()const{return nativeValidationGeometryBytes&&nativeValidationScratchBytes&&nativeValidationBuildWork&&nativeValidationWork;}
  bool valid() const {return !automaticStaticTemporal&&(!softwareOnly||software.valid())&&baseValid();}
  bool baseValid() const {
+  if((nativeValidationGeometryBytes||nativeValidationScratchBytes||nativeValidationBuildWork||nativeValidationWork)&&
+     (!nativeValidationRequested()||!softwareOnly||temporal.enabled||receiverRegion.enabled||rigidMotion.enabled||motion.certified))return false;
   if(!reactiveHistory.valid()||(automaticReactiveTemporal&&!automaticStaticTemporal)||
      (automaticDeformedTemporal&&!automaticReactiveTemporal)||
      temporal.reactiveGeometryCertified!=reactiveHistory.enabled()||

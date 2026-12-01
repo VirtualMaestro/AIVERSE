@@ -46,10 +46,10 @@ public:
  HybridAoSoftwareOwner(const HybridAoSoftwareOwner&)=delete;
  HybridAoSoftwareOwner& operator=(const HybridAoSoftwareOwner&)=delete;
  uint64_t bytes()const{uint64_t n=0;for(auto& s:slots_)n+=s.bytes;return n;}
- template<class Consumer>
+ template<class Consumer,class Observer=std::nullptr_t>
  HybridAoFrameResult run(gfx::Device& d,const HybridAoSoftwareScene& scene,uint64_t token,
   gfx::TextureHandle depth,gfx::TextureHandle surface,const HybridAoReceiverParams& receiver,
-  const HybridAoViewRequest& request,uint32_t frame,Consumer&& consume){
+  const HybridAoViewRequest& request,uint32_t frame,Consumer&& consume,Observer observe={}){
   HybridAoFrameResult out{};
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if(busy_||quarantined_||(device_&&device_!=&d)||!fence||fence<=completed||!d.gpuHealthy()||!d.supportsCompute()||
@@ -81,6 +81,13 @@ public:
     if constexpr(std::is_invocable_r_v<bool,Consumer&,gfx::Device&,HybridLightingBuffer,HybridLightingBuffer,uint32_t,uint32_t>)
      out.consumed=consume(d,chosen->output,chosen->receivers,request.width,request.height);
     else out.consumed=consume(d,chosen->output,request.width,request.height);
+    // Optional observer borrows exactly the existing raw ray/evidence pair.
+    // Never rerun software traversal or let diagnostics select HDR output.
+    if constexpr(std::is_invocable_v<Observer&,gfx::Device&,HybridLightingBuffer,HybridLightingBuffer,uint32_t>){
+     if(out.consumed&&d.gpuHealthy()&&d.gpuSubmissionFence()==fence){
+      try{observe(d,chosen->rays,chosen->evidence,rays);}catch(...){}
+     }
+    }
    }
   }catch(...){out.consumed=false;}
   busy_=false;out.fenced=d.gpuHealthy()&&d.gpuSubmissionFence()==fence;

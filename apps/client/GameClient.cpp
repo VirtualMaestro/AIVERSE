@@ -681,6 +681,7 @@ void GameClient::finishHybridAo(){
         auto& controller=*hybridAoController_;
         report.requested=controller.requested();
         report.temporalRequested=report.requested&&controller.policy().temporal;
+        report.nativeValidationRequested=report.requested&&controller.policy().nativeValidation;
         report.admitted=controller.admitted();
         if(report.admitted&&hybridAoHost_){
             // Snapshot this exact view before finish cancels the capture
@@ -710,6 +711,16 @@ void GameClient::finishHybridAo(){
                 report.temporalConsumed=report.consumed&&temporal.consumed;
                 report.historyAvailable=report.temporalConsumed&&temporal.historyUsed;
                 report.legacyDirect=!hybridAoHost_->enabled&&!post.enabled();
+                const auto validation=post.hybridAoNativeValidationReport();
+                report.nativeValidationSceneReady=validation.sceneReady;report.nativeValidationSubmitted=validation.submitted;
+                report.nativeValidationSubmittedView=validation.submittedView;report.nativeValidationSubmittedFence=validation.submittedFence;
+                report.nativeValidationSubmittedRays=validation.submittedRays;
+                const auto& c=validation.completed;
+                report.nativeValidationCompleted=c.valid;report.nativeValidationGeometryValid=c.valid&&c.geometryValid;
+                report.nativeValidationCompletedView=c.view;report.nativeValidationCompletedFence=c.fence;
+                report.nativeValidationCompletedRevision=c.revision;
+                report.nativeValidationAgreedHits=c.agreedHits;report.nativeValidationAgreedMisses=c.agreedMisses;
+                report.nativeValidationConflicts=c.conflicts;report.nativeValidationUnknown=c.unknown;
             }
             const auto& plan=controller.plan();
             report.width=plan.width;report.height=plan.height;report.divisor=plan.divisor;

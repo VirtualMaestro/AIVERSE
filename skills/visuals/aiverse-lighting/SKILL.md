@@ -203,3 +203,12 @@ matching regional software publication and preserves unknown/conflict;
 accepted evidence copies the conservative reference. This is diagnostic
 validation, not a native-only speedup. Do not select hardware for production
 AO solely because the candidate or query was encoded.
+
+Primary Auto mode now optionally runs native concordance when
+`nativeValidation=true` (default false). Independently budget native
+geometry/build and validation scratch/work. It compares all actual software
+rays after successful software HDR consumption, without retracing software or
+using diagnostic evidence for HDR. The 32-byte asynchronous GPU summary
+reports agreed hits/misses, conflicts, unknown and global validity only for a
+completed view/fence. LENS secondary cameras do not run this diagnostic.
+See the NativeOpaque handoff for limits and remaining physical acceptance.

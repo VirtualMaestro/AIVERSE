@@ -210,6 +210,9 @@ public:
         uint32_t reactiveBoxes{},reactivePoseSources{};
         bool nativeOpaquePlanReady{}; // CPU geometry preflight, not a native GPU result
         uint32_t nativeOpaqueTriangles{},nativeOpaqueInstances{};
+        bool nativeValidationRequested{},nativeValidationSceneReady{},nativeValidationSubmitted{},nativeValidationCompleted{},nativeValidationGeometryValid{};
+        uint64_t nativeValidationSubmittedView{},nativeValidationSubmittedFence{},nativeValidationCompletedView{},nativeValidationCompletedFence{},nativeValidationCompletedRevision{};
+        uint32_t nativeValidationSubmittedRays{},nativeValidationAgreedHits{},nativeValidationAgreedMisses{},nativeValidationConflicts{},nativeValidationUnknown{};
         bool regionalCoverage{},planetaryCoverage{};
         std::array<float,4> receiverRegion{};
         bool receiverYBounded{};
