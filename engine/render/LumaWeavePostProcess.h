@@ -467,6 +467,7 @@ public:
     }
     hybrid::HybridAoPublicationStatus hybridAoPublicationStatus()const{return publicationStatus_;}
     uint64_t hybridAoGeometryBytes()const{return aoGeometryRing_.bytes()+aoGpuGeometryOwner_.bytes();}
+    hybrid::HybridAoGpuBuildStats hybridAoGpuBuildStats()const{return aoGpuGeometryOwner_.stats();}
     uint64_t opaqueIndirectDiffuseTargetBudget() const override {
         // Charge the four reconstruction taps before allocating MRT textures.
         if(!nativeAoPbr_.valid()||!downstream_.linearScene())return 0;
