@@ -37,8 +37,9 @@ struct HybridAoPbrSettings {
  uint32_t maxReplayDraws{4096},maxReplayInstances{32768};
  uint64_t replayTriangleBudget{4000000};
  float strength{1},worldPlaneTolerance{0.05f},worldDistanceTolerance{0.5f},normalThreshold{0.85f};
- bool valid() const {
-  return (!softwareOnly||software.valid())&&(!allowReflectionReplay||(maxReplayDraws&&maxReplayDraws<=16384&&maxReplayInstances&&maxReplayInstances<=262144&&replayTriangleBudget))&&(!temporal.enabled||temporal.valid())&&(!rigidMotion.enabled||(rigidMotion.valid()&&temporal.valid()&&temporal.motionGeometryCertified&&!motion.certified))&&targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
+ bool valid() const {return (!softwareOnly||software.valid())&&baseValid();}
+ bool baseValid() const {
+  return (!allowReflectionReplay||(maxReplayDraws&&maxReplayDraws<=16384&&maxReplayInstances&&maxReplayInstances<=262144&&replayTriangleBudget))&&(!temporal.enabled||temporal.valid())&&(!rigidMotion.enabled||(rigidMotion.valid()&&temporal.valid()&&temporal.motionGeometryCertified&&!motion.certified))&&targetBudget>=16&&workBudget>=4&&strength>=0&&strength<=1&&
    worldPlaneTolerance>0&&worldPlaneTolerance<=1e6&&
    worldDistanceTolerance>=worldPlaneTolerance&&worldDistanceTolerance<=1e6&&
    normalThreshold>=0&&normalThreshold<1;
