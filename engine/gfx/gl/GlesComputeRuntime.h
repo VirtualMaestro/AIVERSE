@@ -19,20 +19,25 @@ class GlesComputeRuntime {
  static constexpr GLenum MaxStorageBindings=0x90DD,MaxStorageSize=0x90DE;
  static constexpr GLenum MaxComputeStorageBlocks=0x90DB,MaxCombinedStorageBlocks=0x90DC;
  static constexpr GLenum MaxComputeTextures=0x91BC,MaxComputeUniformBlocks=0x91BB;
+ static constexpr GLenum MaxComputeImageUniforms=0x91BD,MaxImageUnits=0x8F38,MaxCombinedOutputs=0x8F39;
+ static constexpr GLenum Image2D=0x904D,WriteOnly=0x88B9,Rgba16f=0x881A;
  static constexpr GLenum MaxGroupCount=0x91BE,MaxGroupSize=0x91BF,MaxInvocations=0x90EB;
  static constexpr GLenum ComputeGroupSize=0x8267,StorageBlock=0x92E6,ActiveResources=0x92F5;
  static constexpr GLenum BufferBinding=0x9302,BufferDataSize=0x9303;
  using DispatchFn=void(*)(GLuint,GLuint,GLuint);
  using BarrierFn=void(*)(GLbitfield);
+ using BindImageFn=void(*)(GLuint,GLuint,GLint,GLboolean,GLint,GLenum,GLenum);
  using InterfaceFn=void(*)(GLuint,GLenum,GLenum,GLint*);
  using ResourceFn=void(*)(GLuint,GLenum,GLuint,GLsizei,const GLenum*,GLsizei,GLsizei*,GLint*);
  DispatchFn dispatch_{};
  BarrierFn barrier_{};
  InterfaceFn interface_{};
  ResourceFn resource_{};
+ BindImageFn bindImage_{};
  struct Pipeline {
   GLuint program{};
   uint32_t buffers{},textures{},x{},y{},uniformBytes{};
+  bool rgba16fOutput{};
   std::array<size_t,8> minimumBytes{};
  };
  struct Buffer {GLuint name{};size_t bytes{};};
@@ -41,9 +46,10 @@ class GlesComputeRuntime {
  std::array<Buffer,8> buffers_{};
  std::array<GLuint,8> textures_{};
  std::vector<uint8_t> uniforms_;
- GLuint ubo_{};
+ GLuint ubo_{},outputImage_{};
  uint64_t maxStorageBytes_{};
- uint32_t maxBuffers_{},maxTextures_{},maxUniformBytes_{},maxInvocations_{};
+ uint32_t maxBuffers_{},maxTextures_{},maxUniformBytes_{},maxInvocations_{},maxCombinedOutputs_{};
+ bool rgba16fImages_{};
  uint32_t groupCount_[3]{},groupSize_[3]{};
  bool available_{},healthy_{true},invalid_{},lastDispatch_{};
  void drain(){
@@ -79,6 +85,7 @@ public:
   barrier_=reinterpret_cast<BarrierFn>(eglGetProcAddress("glMemoryBarrier"));
   interface_=reinterpret_cast<InterfaceFn>(eglGetProcAddress("glGetProgramInterfaceiv"));
   resource_=reinterpret_cast<ResourceFn>(eglGetProcAddress("glGetProgramResourceiv"));
+  bindImage_=reinterpret_cast<BindImageFn>(eglGetProcAddress("glBindImageTexture"));
   if(!dispatch_||!barrier_||!interface_||!resource_)return;
   GLint bindings=0,storage=0,combined=0,tex=0,uniforms=0,uniformBindings=0,uniformSize=0,invocations=0;
   GLint64 storageSize=0;
@@ -97,6 +104,12 @@ public:
   maxTextures_=uint32_t(std::max(0,std::min(tex,8)));
   maxStorageBytes_=uint64_t(storageSize);maxUniformBytes_=uint32_t(std::min(uniformSize,4096));
   maxInvocations_=uint32_t(invocations);available_=maxBuffers_>=1;
+  GLint images=0,units=0,outputs=0;
+  glGetIntegerv(MaxComputeImageUniforms,&images);glGetIntegerv(MaxImageUnits,&units);glGetIntegerv(MaxCombinedOutputs,&outputs);
+  if(glGetError()==GL_NO_ERROR){
+   maxCombinedOutputs_=uint32_t(std::max(0,outputs));
+   rgba16fImages_=bindImage_&&images>=1&&units>=1&&outputs>=2;
+  }
  }
  bool supports()const{return available_&&healthy_;}
  bool healthy()const{return healthy_;}
@@ -106,6 +119,9 @@ public:
  bool resources(uint32_t buffers,uint32_t textures)const{
   return supports()&&buffers&&buffers<=maxBuffers_&&textures<=maxTextures_;
  }
+ bool imageOutput(uint32_t buffers=1)const{
+  return supports()&&rgba16fImages_&&buffers<maxCombinedOutputs_;
+ }
  bool bindable(size_t bytes)const{return supports()&&bytes&&bytes<=maxStorageBytes_&&bytes<=size_t(std::numeric_limits<GLsizeiptr>::max());}
  ComputeHandle create(const ComputeDesc& desc,std::string& error){
   lastDispatch_=false;
@@ -113,11 +129,12 @@ public:
   if(active()||!desc.glesPortable||!desc.glsl||desc.textureTableCapacity||
      (!mixed&&desc.vulkanLayout!=VulkanComputeLayout::StorageUniforms)||
      !resources(std::popcount(desc.glesBufferMask),std::popcount(desc.glesSampledMask))||
+     (desc.glesRgba16fOutput&&(!mixed||!imageOutput(std::popcount(desc.glesBufferMask))))||
      !desc.localSizeX||!desc.localSizeY||desc.localSizeX>groupSize_[0]||desc.localSizeY>groupSize_[1]||
      uint64_t(desc.localSizeX)*desc.localSizeY>maxInvocations_||next_==UINT32_MAX){
    error="GLES compute descriptor or resource limits unsupported";return {};
   }
-  const auto source=makeGlesComputeSource(desc.glsl,mixed,desc.glesBufferMask,desc.glesSampledMask);
+  const auto source=makeGlesComputeSource(desc.glsl,mixed,desc.glesBufferMask,desc.glesSampledMask,desc.glesRgba16fOutput);
   if(source.empty()){error="GLES portable compute source rejected";return {};}
   drain();if(!healthy_)return {};
   GLuint shader=glCreateShader(ComputeShader);if(!shader)return {};
@@ -130,7 +147,7 @@ public:
   glAttachShader(program,shader);glLinkProgram(program);glGetProgramiv(program,GL_LINK_STATUS,&ok);
   if(!ok){error="GLES compute link: "+log(program,true);return {};}
   Pipeline p{};p.program=program;p.buffers=desc.glesBufferMask;p.textures=desc.glesSampledMask;
-  p.x=desc.localSizeX;p.y=desc.localSizeY;
+  p.x=desc.localSizeX;p.y=desc.localSizeY;p.rgba16fOutput=desc.glesRgba16fOutput;
   GLint group[3]{},blocks=0,uniformBytes=0,storage=0;
   glGetProgramiv(program,ComputeGroupSize,group);glGetProgramiv(program,GL_ACTIVE_UNIFORM_BLOCKS,&blocks);
   if(group[0]!=GLint(p.x)||group[1]!=GLint(p.y)||group[2]!=1||blocks!=1){error="GLES compute group/UBO ABI mismatch";return {};}
@@ -151,15 +168,19 @@ public:
   GLint uniformCount=0,nameLength=0;glGetProgramiv(program,GL_ACTIVE_UNIFORMS,&uniformCount);
   glGetProgramiv(program,GL_ACTIVE_UNIFORM_MAX_LENGTH,&nameLength);
   std::vector<char> name(size_t(std::max(1,nameLength)));seen=0;
-  const auto expected=std::popcount(p.textures);
+  const auto expected=std::popcount(p.textures);bool imageSeen=false;
   for(GLuint i=0;i<GLuint(std::max(0,uniformCount));++i){
    GLint count=0;GLenum type=0;glGetActiveUniform(program,i,GLsizei(name.size()),nullptr,&count,&type,name.data());
    const GLint location=glGetUniformLocation(program,name.data());if(location<0)continue;
    GLint binding=-1;glGetUniformiv(program,location,&binding);
+   if(type==Image2D){
+    if(!p.rgba16fOutput||imageSeen||count!=1||binding!=0){error="GLES compute image ABI mismatch";return {};}
+    imageSeen=true;continue;
+   }
    if(type!=GL_SAMPLER_2D||count!=1||binding<0||binding>=expected||(seen&(1u<<binding))){error="GLES compute sampler ABI mismatch";return {};}
    seen|=1u<<binding;
   }
-  if(std::popcount(seen)!=expected||!check(error,"reflection"))return {};
+  if(std::popcount(seen)!=expected||imageSeen!=p.rgba16fOutput||!check(error,"reflection"))return {};
   const uint32_t id=next_++;pipelines_.emplace(id,p);pg.id=0;return {id};
  }
  void destroy(ComputeHandle h){
@@ -168,7 +189,7 @@ public:
  }
  bool begin(ComputeHandle h){
   lastDispatch_=false;if(!supports()||active()||!pipelines_.count(h.id))return false;
-  active_=h.id;invalid_=false;buffers_={};textures_={};uniforms_.clear();return true;
+  active_=h.id;invalid_=false;buffers_={};textures_={};outputImage_=0;uniforms_.clear();return true;
  }
  void buffer(int slot,GLuint name,size_t bytes){
   const auto* p=current();if(!p)return;
@@ -180,8 +201,16 @@ public:
   if(slot<0||slot>=8||!(p->textures&(1u<<slot))||!name){invalid_=true;return;}
   textures_[size_t(slot)]=name;
  }
+ bool image(int slot,GLuint name){
+  const auto* p=current();if(!p)return false;
+  if(slot!=0||!p->rgba16fOutput||!name){invalid_=true;return false;}
+  outputImage_=name;return true;
+ }
  void forgetBuffer(GLuint name){if(active())for(auto b:buffers_)if(b.name==name)invalid_=true;}
- void forgetTexture(GLuint name){if(active())for(auto t:textures_)if(t==name)invalid_=true;}
+ void forgetTexture(GLuint name){if(active()){
+  if(outputImage_==name)invalid_=true;
+  for(auto t:textures_)if(t==name)invalid_=true;
+ }}
  void uniforms(const void* data,size_t size){
   const auto* p=current();if(!p)return;
   if(!data||size<p->uniformBytes||size>maxUniformBytes_){invalid_=true;return;}
@@ -200,6 +229,10 @@ public:
    }
    if((p->textures&(1u<<i))&&!textures_[i])return false;
   }
+  if(p->rgba16fOutput){
+   if(!outputImage_||!imageOutput(std::popcount(p->buffers)))return false;
+   for(auto t:textures_)if(t==outputImage_)return false;
+  }
   drain();if(!healthy_)return false;
   if(!ubo_)glGenBuffers(1,&ubo_);
   if(!ubo_)return false;
@@ -216,6 +249,7 @@ public:
     glActiveTexture(GL_TEXTURE0+unit);glBindSampler(unit,0);glBindTexture(GL_TEXTURE_2D,textures_[i]);
    }
   }
+  if(p->rgba16fOutput)bindImage_(0,outputImage_,0,GL_FALSE,0,WriteOnly,Rgba16f);
   if(!check(error,"bindings"))return false;
   dispatch_(GLuint(gx),GLuint(gy),1);
   const bool encoded=check(error,"dispatch");
@@ -230,7 +264,8 @@ public:
   glUseProgram(0);
   for(unsigned i=0;i<uint32_t(std::popcount(p->buffers));++i)glBindBufferBase(StorageBuffer,i,0);
   glBindBufferBase(GL_UNIFORM_BUFFER,kGlesComputeUniformBinding,0);
-  active_=0;invalid_=false;buffers_={};textures_={};uniforms_.clear();
+  if(p->rgba16fOutput)bindImage_(0,0,0,GL_FALSE,0,WriteOnly,Rgba16f);
+  active_=0;invalid_=false;buffers_={};textures_={};outputImage_=0;uniforms_.clear();
  }
  // Ordered buffer update/read/copy after compute. No implicit GL finish.
  void memoryBarrier(){if(barrier_)barrier_(0xffffffffu);}
