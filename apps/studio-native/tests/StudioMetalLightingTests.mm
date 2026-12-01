@@ -4,6 +4,7 @@
 #include "apps/studio-native/StudioLightBakeJob.h"
 #include "apps/studio-native/StudioLightBakeFiles.h"
 #include "apps/studio-native/StudioLightingPreview.h"
+#include "tests/render/LumaWeaveMetalAoCompositeAcceptance.h"
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -59,6 +60,7 @@ int aiverseMain(int argc,char** argv) { @autoreleasepool {
             std::cout<<"[hybrid-ao-metal-pipeline] "<<passed<<"/"<<(passed+failed)<<" compiled\n";
             if(failed)throw std::runtime_error("Hybrid AO Metal pipeline preflight failed");
         }
+        aiverse::tests::verifyMetalAoComposite(*device);
         studio::StudioScene scene(std::move(device));
         editor::MapDoc doc;doc.reset(8,8);
         // This GPU fixture explicitly authors a legacy terrain receiver.
