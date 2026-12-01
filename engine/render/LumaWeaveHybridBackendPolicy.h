@@ -8,6 +8,9 @@ struct HybridBackendRequest {
 };
 struct HybridBackendResources {
  bool screenReady=false,softwareReady=false,nativeSceneReady=false,nativeKernelReady=false;
+ // Explicit effect-specific admission; generic fused hybrid kernels still
+ // require Metal/Vulkan until independently ported.
+ bool softwareGlesReady=false;
 };
 inline HybridTraceBackend selectHybridBackend(gfx::Device& dev,const HybridBackendRequest& req,const HybridBackendResources& res){
  if(!req.enabled||!dev.gpuHealthy())return HybridTraceBackend::Disabled;
@@ -15,7 +18,7 @@ inline HybridTraceBackend selectHybridBackend(gfx::Device& dev,const HybridBacke
  bool compute=dev.supportsCompute();
  bool portable=info.backend==gfx::Backend::Metal||info.backend==gfx::Backend::Vulkan;
  if(req.allowNative&&portable&&compute&&info.rayTracing&&(!req.requireHardware||info.rayTracingHardware)&&res.nativeSceneReady&&res.nativeKernelReady)return HybridTraceBackend::NativeRayQuery;
- if(req.allowSoftware&&portable&&compute&&res.softwareReady)return HybridTraceBackend::SoftwareCompute;
+ if(req.allowSoftware&&(portable||(info.backend==gfx::Backend::GLES3&&res.softwareGlesReady&&dev.supportsGlesComputeResources(4,2)))&&compute&&res.softwareReady)return HybridTraceBackend::SoftwareCompute;
  if(req.allowScreen&&res.screenReady)return HybridTraceBackend::ScreenOnly;
  return HybridTraceBackend::Disabled;
 }
