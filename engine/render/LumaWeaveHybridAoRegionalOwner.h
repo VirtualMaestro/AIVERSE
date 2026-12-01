@@ -4,6 +4,7 @@
 #include "LumaWeaveHybridAoGeometryRing.h"
 #include "LumaWeaveHybridAoMortonScratch.h"
 #include "LumaWeaveHybridAoQuality.h"
+#include "LumaWeaveHybridAoAlphaGather.h"
 #include <limits>
 
 namespace aiverse::render::hybrid {
@@ -13,7 +14,8 @@ struct HybridAoRegionalStats {
  uint64_t mortonBytes{},permutationBytes{},scratchBytes{};
  uint32_t scratchSlots{},peakDirtyTriangles{};
  uint32_t qualityProbed{},qualityReceived{},qualityInvalid{},qualityStale{},qualityRebuilt{},qualityDeferred{};
- uint64_t qualityBytes{};
+ uint64_t qualityBytes{},alphaBytes{};
+ uint32_t activeAlphaTriangles{};
  uint32_t activeTriangles{},activeNodes{},topNodes{},activeInstances{};
  uint64_t occupiedInstances{};
  bool topReused{};
@@ -28,6 +30,10 @@ struct HybridAoRegionalStats {
 class HybridAoRegionalOwner {
  static constexpr size_t kChunks=2048,kTopSlots=64;
  static constexpr size_t kNone=std::numeric_limits<size_t>::max();
+ struct AlphaRangeSignature {
+  uint32_t count{};HybridAoAlphaSource alpha{};
+  bool operator==(const AlphaRangeSignature&)const=default;
+ };
  struct ChunkSlot {
   HybridAoArenaRange triangles{},nodes{};
   uint64_t world{},id{},revision{},fence{},topology{};
@@ -35,6 +41,8 @@ class HybridAoRegionalOwner {
   uint64_t sortEpoch{};
   HybridAoGpuQualityState quality{};
   bool qualityPending{};
+  uint32_t alphaCount{};
+  std::vector<AlphaRangeSignature> alphaRanges;
   float origin[3]{};
   bool ready{};
   bool used()const{return triangles.valid();}
@@ -54,17 +62,22 @@ class HybridAoRegionalOwner {
   HybridAoGpuTreeLayout tree{};
   size_t slot{kNone},refitSlot{kNone};
   bool qualityRebuild{},qualityDeferred{},builtThisView{};
+  uint32_t alphaCount{};
+  std::vector<AlphaRangeSignature> alphaRanges;
  };
  std::array<ChunkSlot,kChunks> chunks_{};
  std::array<TopSlot,kTopSlots> tops_{};
  HybridAoArenaRanges<> triangleRanges_,nodeRanges_,instanceRanges_;
- HybridLightingBuffer triangles_{},nodes_{},instances_{},permutation_{};
+ HybridLightingBuffer triangles_{},nodes_{},instances_{},permutation_{},alphaTriangles_{},alphaTexels_{};
+ std::shared_ptr<const HybridAoAlphaAtlas> atlas_;
+ uint64_t atlasRevision_{};
+ uint32_t atlasCount_{};
  HybridAoMortonScratch scratch_;
  HybridAoQualityProbe qualityProbe_;
  uint64_t sortSerial_{};
  HybridAoGpuOrdering ordering_{HybridAoGpuOrdering::SourceOrder};
  gfx::Device* device_{};
- gfx::ComputeHandle gather_{},levels_{},top_{},instanceLeaves_{},mortonKeys_{},mortonMerge_{},mortonCompact_{},mortonScatter_{};
+ gfx::ComputeHandle gather_{},alphaGather_{},levels_{},top_{},instanceLeaves_{},mortonKeys_{},mortonMerge_{},mortonCompact_{},mortonScatter_{};
  uint64_t bytes_{},lastFence_{},serial_{},lastWorld_{},lastRevision_{};
  uint32_t lastRoot_{};
  size_t lastTop_{kNone};
@@ -84,8 +97,9 @@ class HybridAoRegionalOwner {
   }
   return true;
  }
- bool ensurePipelines(gfx::Device& d,bool needsTop,bool instanced,bool spatial){
+ bool ensurePipelines(gfx::Device& d,bool needsTop,bool instanced,bool spatial,bool cutout){
   if(!gather_.valid())gather_=createHybridAoGpuBuild(d,true);
+  if(cutout&&!alphaGather_.valid())alphaGather_=createHybridAoGpuAlphaGather(d);
   if(!levels_.valid())levels_=createHybridAoGpuBuild(d,false);
   if(needsTop&&!top_.valid())top_=createHybridAoGpuTop(d);
   if(instanced&&!instanceLeaves_.valid())instanceLeaves_=createHybridAoGpuInstanceLeaves(d);
@@ -95,7 +109,7 @@ class HybridAoRegionalOwner {
    if(!mortonCompact_.valid())mortonCompact_=createHybridAoGpuMorton(d,HybridAoGpuMortonPass::Compact);
    if(!mortonScatter_.valid())mortonScatter_=createHybridAoGpuMorton(d,HybridAoGpuMortonPass::OrdinalScatter);
   }
-  return gather_.valid()&&levels_.valid()&&(!needsTop||top_.valid())&&(!instanced||instanceLeaves_.valid())&&
+  return gather_.valid()&&(!cutout||alphaGather_.valid())&&levels_.valid()&&(!needsTop||top_.valid())&&(!instanced||instanceLeaves_.valid())&&
    (!spatial||(mortonKeys_.valid()&&mortonMerge_.valid()&&mortonCompact_.valid()&&mortonScatter_.valid()));
  }
  void resetStorage(){
@@ -104,17 +118,23 @@ class HybridAoRegionalOwner {
    if(nodes_.handle.valid())device_->destroyBuffer(nodes_.handle);
    if(instances_.handle.valid())device_->destroyBuffer(instances_.handle);
    if(permutation_.handle.valid())device_->destroyBuffer(permutation_.handle);
+   if(alphaTriangles_.handle.valid())device_->destroyBuffer(alphaTriangles_.handle);
+   if(alphaTexels_.handle.valid())device_->destroyBuffer(alphaTexels_.handle);
   }
   scratch_.shutdownAfterGpuIdle();qualityProbe_.shutdownAfterGpuIdle();
-  triangles_=nodes_=instances_=permutation_={};ordering_=HybridAoGpuOrdering::SourceOrder;bytes_=lastFence_=0;ready_=false;
+  triangles_=nodes_=instances_=permutation_=alphaTriangles_=alphaTexels_={};
+  atlas_.reset();atlasRevision_=0;atlasCount_=0;ordering_=HybridAoGpuOrdering::SourceOrder;bytes_=lastFence_=0;ready_=false;
   for(auto& c:chunks_)c={};
   for(auto& t:tops_)t={};
   triangleRanges_.reset(0);nodeRanges_.reset(0);instanceRanges_.reset(0);
   lastSignature_.clear();lastInstances_.clear();lastWorld_=lastRevision_=0;lastTop_=kNone;lastRoot_=0;
  }
- bool allocateStorage(gfx::Device& d,uint32_t tc,uint32_t nc,uint32_t ic,HybridAoGpuOrdering ordering,uint64_t fence){
+ bool allocateStorage(gfx::Device& d,uint32_t tc,uint32_t nc,uint32_t ic,HybridAoGpuOrdering ordering,uint64_t fence,
+                      const std::shared_ptr<const HybridAoAlphaAtlas>& atlas){
   ordering_=ordering;const bool spatial=ordering==HybridAoGpuOrdering::Morton;
-  bytes_=(uint64_t(tc)+nc)*48+uint64_t(ic)*64+(spatial?uint64_t(tc)*4:0);lastFence_=fence;
+  atlas_=atlas;atlasRevision_=atlas?atlas->revision:0;atlasCount_=atlas?uint32_t(atlas->texels.size()):0;
+  bytes_=(uint64_t(tc)+nc)*48+uint64_t(ic)*64+(spatial?uint64_t(tc)*4:0)+
+   (atlas?hybridAoAlphaBytes(tc,atlasCount_):0);lastFence_=fence;
   triangleRanges_.reset(tc);nodeRanges_.reset(nc);instanceRanges_.reset(ic);
   gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.usage=gfx::Usage::Immutable;
   b.size=size_t(uint64_t(tc)*48);b.label="Hybrid AO regional triangle arena";
@@ -133,8 +153,14 @@ class HybridAoRegionalOwner {
    b.size=size_t(uint64_t(tc)*4);b.label="Hybrid AO persistent Morton permutation";
    permutation_={d.createBuffer(b),b.size};if(!permutation_.handle.valid())return false;
   }
-  HybridLightingBuffer all[]={triangles_,nodes_,instances_,permutation_};
-  for(unsigned i=0;i<4;++i)if(all[i].handle.valid())
+  if(atlas){
+   b.size=size_t(uint64_t(tc)*64);b.label="Hybrid AO cutout metadata";
+   alphaTriangles_={d.createBuffer(b),b.size};if(!alphaTriangles_.handle.valid())return false;
+   b.size=size_t(uint64_t(atlasCount_)*4);b.data=atlas->texels.data();b.label="Hybrid AO immutable alpha coverage";
+   alphaTexels_={d.createBuffer(b),b.size};if(!alphaTexels_.handle.valid())return false;
+  }
+  HybridLightingBuffer all[]={triangles_,nodes_,instances_,permutation_,alphaTriangles_,alphaTexels_};
+  for(unsigned i=0;i<6;++i)if(all[i].handle.valid())
    for(unsigned j=0;j<i;++j)if(all[i].handle.id==all[j].handle.id)return false;
   ready_=true;return true;
  }
@@ -224,11 +250,14 @@ class HybridAoRegionalOwner {
   // Scratch begins at zero for every chunk; persistent output and
   // permutation retain the BLAS's absolute triangle range.
   const uint32_t end=spatial?n:uint32_t(s.triangles.end());
-  uint32_t offset=spatial?0:base;
+  uint32_t offset=spatial?0:base,metaBase=base;
   const auto target=spatial?scratch->raw:triangles_;
   for(const auto& src:e.chunk->sources){
-   if(!encodeHybridAoGpuGather(d,gather_,src,origin,target,offset,end))return false;
-   offset+=src.indexCount/3;
+   if(src.alpha.enabled){
+    if(!atlas_||!encodeHybridAoGpuAlphaGather(d,alphaGather_,src,origin,target,offset,end,
+        alphaTriangles_,metaBase,triangleRanges_.capacity(),atlasCount_))return false;
+   }else if(!encodeHybridAoGpuGather(d,gather_,src,origin,target,offset,end))return false;
+   offset+=src.indexCount/3;metaBase+=src.indexCount/3;
   }
   if(offset!=end)return false;
   if(spatial){
@@ -262,6 +291,7 @@ class HybridAoRegionalOwner {
     if(e.qualityRebuild)++stats_.qualityRebuilt;
    }
   }
+  s.alphaCount=e.alphaCount;s.alphaRanges=e.alphaRanges;
   s.ready=true;return true;
  }
  bool sameTop(const HybridAoGpuGeometrySnapshot& v,const std::vector<Signature>& sig,
@@ -283,7 +313,7 @@ public:
   auto s=stats_;s.allocatedBytes=bytes();
   s.permutationBytes=ordering_==HybridAoGpuOrdering::Morton?uint64_t(triangleRanges_.capacity())*4:0;
   s.scratchBytes=scratch_.bytes();s.scratchSlots=scratch_.slots();s.mortonBytes=s.permutationBytes+s.scratchBytes;
-  s.qualityBytes=qualityProbe_.bytes();
+  s.qualityBytes=qualityProbe_.bytes();s.alphaBytes=alphaTriangles_.bytes+alphaTexels_.bytes;
   s.occupiedTriangles=triangleRanges_.capacity()-triangleRanges_.available();
   s.occupiedNodes=nodeRanges_.capacity()-nodeRanges_.available();
   s.occupiedInstances=instanceRanges_.capacity()-instanceRanges_.available();
@@ -310,6 +340,9 @@ public:
   if(quarantined_){status_=HybridAoPublicationStatus::Quarantined;return std::nullopt;}
   auto cert=v.certificate;cert.uploadVersion=1;
   const bool instanced=!v.instances.empty(),spatial=v.ordering==HybridAoGpuOrdering::Morton;
+  const bool cutout=bool(v.alphaAtlas);
+  if(cutout!=cert.alphaCutoutCertified||(cutout&&!v.alphaAtlas->valid()))return std::nullopt;
+  const uint32_t atlasCount=cutout?uint32_t(v.alphaAtlas->texels.size()):0;
   const float localOrigin[3]{};const auto& blasOrigin=instanced?localOrigin:v.origin;
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   const auto backend=d.info().backend;
@@ -325,10 +358,11 @@ public:
      (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan))return std::nullopt;
   for(float x:v.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return std::nullopt;
   const uint64_t need=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48+uint64_t(v.arenaInstances)*64+
-   (spatial?uint64_t(v.arenaTriangles)*4:0);
+   (spatial?uint64_t(v.arenaTriangles)*4:0)+(cutout?hybridAoAlphaBytes(v.arenaTriangles,atlasCount):0);
   if(need>SIZE_MAX||need>memoryBudget){status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;}
   const bool compatible=ready_&&triangleRanges_.capacity()==v.arenaTriangles&&nodeRanges_.capacity()==v.arenaNodes&&
-   instanceRanges_.capacity()==v.arenaInstances&&ordering_==v.ordering;
+   instanceRanges_.capacity()==v.arenaInstances&&ordering_==v.ordering&&
+   atlas_==v.alphaAtlas&&atlasRevision_==(cutout?v.alphaAtlas->revision:0)&&atlasCount_==atlasCount;
   if(!compatible&&bytes()&&!canShutdown(completed)){
    status_=HybridAoPublicationStatus::InFlight;return std::nullopt;
   }
@@ -360,7 +394,7 @@ public:
    std::vector<uint32_t> roots;roots.reserve(leafCount);
    std::vector<HybridAoGpuInstance> orderedInstances;
    std::vector<HybridAoGpuInstanceBuildRow> instanceRows;
-   uint64_t activeTriangles=0,activeNodes=topNodes,sourceCount=0,work=0;
+   uint64_t activeTriangles=0,activeNodes=topNodes,sourceCount=0,work=0,activeAlpha=0;
    bool allCached=compatible,needsSort=false;
    uint32_t peakDirty=0;
    // Validate all current region entries before pinning or encoding any work.
@@ -373,10 +407,13 @@ public:
     if(activeTriangles>v.arenaTriangles||activeNodes>v.arenaNodes||sourceCount>4096){
      status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
     }
-    uint64_t sourceTriangles=0;
+    Entry e{&c,tree,kNone,kNone};
+    uint64_t sourceTriangles=0,alphaCount=0;
     for(const auto& src:c.sources){
-     if(!src.valid(d,fence))return std::nullopt;
-     for(auto b:{triangles_,nodes_,instances_,permutation_})
+     if(!src.valid(d,fence)||(src.alpha.enabled&&(!cutout||!src.alpha.valid(atlasCount,src.vertexStrideWords))))return std::nullopt;
+     if(cutout)e.alphaRanges.push_back({src.indexCount/3,src.alpha});
+     if(src.alpha.enabled)alphaCount+=src.indexCount/3;
+     for(auto b:{triangles_,nodes_,instances_,permutation_,alphaTriangles_,alphaTexels_})
       if(b.handle.valid()&&(src.vertices.handle.id==b.handle.id||src.indices.handle.id==b.handle.id))
        return std::nullopt;
      if(scratch_.aliases(src.vertices.handle)||scratch_.aliases(src.indices.handle)||
@@ -384,15 +421,16 @@ public:
      sourceTriangles+=src.indexCount/3;
     }
     if(!c.sources.empty()&&sourceTriangles!=c.triangleCount)return std::nullopt;
-    Entry e{&c,tree,kNone,kNone};
+    e.alphaCount=uint32_t(alphaCount);
     if(compatible)for(size_t i=0;i<chunks_.size();++i){
      const auto& s=chunks_[i];
      if(!s.ready||s.world!=v.sourceId||s.id!=c.id)continue;
      if(s.revision>c.geometryRevision)return std::nullopt;
      const bool shape=s.triangles.count==c.triangleCount&&s.nodes.count==tree.nodes;
      if(s.revision==c.geometryRevision){
-      if(!shape||s.topology!=c.topologyRevision)return std::nullopt;
-      if(sameOrigin(s.origin,blasOrigin))e.slot=i;
+      if(!shape||s.topology!=c.topologyRevision||
+         (cutout&&!c.sources.empty()&&s.alphaRanges!=e.alphaRanges))return std::nullopt;
+      if(sameOrigin(s.origin,blasOrigin)){e.slot=i;if(c.sources.empty())e.alphaCount=s.alphaCount;}
       continue;
      }
      if(spatial&&shape&&c.topologyRevision&&s.topology==c.topologyRevision&&
@@ -405,9 +443,9 @@ public:
      const auto plan=spatial?hybridAoGpuMortonPlan(tree):HybridAoGpuMortonPlan{};
      if(spatial&&!plan.valid())return std::nullopt;
      if(spatial){peakDirty=std::max(peakDirty,c.triangleCount);needsSort|=e.refitSlot==kNone;}
-     work+=(spatial?(e.refitSlot!=kNone?plan.refitWork:plan.buildWork+c.triangleCount):tree.work)+c.sources.size();
+     work+=(spatial?(e.refitSlot!=kNone?plan.refitWork:plan.buildWork+c.triangleCount):tree.work)+c.sources.size()+8ull*e.alphaCount;
     }else e.refitSlot=kNone;
-    entries.push_back(e);
+    activeAlpha+=e.alphaCount;entries.push_back(std::move(e));
    }
    std::sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){return a.chunk->id<b.chunk->id;});
    for(size_t i=1;i<entries.size();++i)if(entries[i-1].chunk->id==entries[i].chunk->id)return std::nullopt;
@@ -466,15 +504,15 @@ public:
     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
    }
    stats_.peakDirtyTriangles=peakDirty;
-   stats_.activeTriangles=uint32_t(activeTriangles);stats_.activeNodes=uint32_t(activeNodes);
+   stats_.activeTriangles=uint32_t(activeTriangles);stats_.activeAlphaTriangles=uint32_t(activeAlpha);stats_.activeNodes=uint32_t(activeNodes);
    stats_.topNodes=topNodes;stats_.activeInstances=instanced?leafCount:0;stats_.logicalWork=work;
    device_=&d;
-   if(!reuseTop&&!ensurePipelines(d,leafCount>1,instanced,spatial)){
+   if(!reuseTop&&!ensurePipelines(d,leafCount>1,instanced,spatial,cutout)){
     status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;
    }
    if(!compatible){
     resetStorage();
-    const bool allocated=allocateStorage(d,v.arenaTriangles,v.arenaNodes,v.arenaInstances,v.ordering,fence);
+    const bool allocated=allocateStorage(d,v.arenaTriangles,v.arenaNodes,v.arenaInstances,v.ordering,fence,v.alphaAtlas);
     if(!healthy(d,fence))return std::nullopt;
     if(!allocated){status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;}
    }
@@ -613,7 +651,8 @@ public:
    // Counts are arena extents, not active counts. Only allocated, pinned
    // roots are reachable from the published topology.
    s.nodeCount=nodeRanges_.capacity();s.triangleCount=triangleRanges_.capacity();s.rootIndex=lastRoot_;
-   s.maxVisits=cert.maxVisits;s.sceneToken=token;s.revision=serial_;s.submissionFence=fence;s.historySource=instanced?5u:4u;
+   s.maxVisits=cert.maxVisits;s.sceneToken=token;s.revision=serial_;s.submissionFence=fence;s.historySource=cutout?(instanced?7u:6u):(instanced?5u:4u);
+   if(cutout){s.alphaTriangles=alphaTriangles_;s.alphaTexels=alphaTexels_;s.alphaTexelCount=atlasCount_;s.alphaCutoutCertified=true;}
    if(instanced){s.instances=instances_;s.instanceCount=instanceRanges_.capacity();}
    std::copy_n(v.origin,3,s.origin);
    s.boundsPadding=cert.boundsPadding;s.distanceError=cert.distanceError;
@@ -631,8 +670,8 @@ public:
  }
  void shutdownAfterGpuIdle(){
   resetStorage();
-  if(device_)for(auto p:{gather_,levels_,top_,instanceLeaves_,mortonKeys_,mortonMerge_,mortonCompact_,mortonScatter_})if(p.valid())device_->destroyCompute(p);
-  gather_=levels_=top_=instanceLeaves_=mortonKeys_=mortonMerge_=mortonCompact_=mortonScatter_={};device_=nullptr;quarantined_=false;
+  if(device_)for(auto p:{gather_,alphaGather_,levels_,top_,instanceLeaves_,mortonKeys_,mortonMerge_,mortonCompact_,mortonScatter_})if(p.valid())device_->destroyCompute(p);
+  gather_=alphaGather_=levels_=top_=instanceLeaves_=mortonKeys_=mortonMerge_=mortonCompact_=mortonScatter_={};device_=nullptr;quarantined_=false;
   status_=HybridAoPublicationStatus::Idle;stats_={};
  }
 };
