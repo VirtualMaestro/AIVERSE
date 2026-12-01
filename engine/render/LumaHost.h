@@ -247,7 +247,7 @@ struct LumaHost {
                                          const hybrid::HybridAoPbrSettings& settings,
                                          const hybrid::HybridAoGpuGeometrySnapshot& snapshot,
                                          uint64_t geometryBudget,uint64_t buildWorkBudget) {
-        if(snapshot.sources.empty()||!snapshot.sourceId||!snapshot.certificate.sceneToken||
+        if((snapshot.sources.empty()&&snapshot.chunks.empty())||!snapshot.sourceId||!snapshot.certificate.sceneToken||
            !configureMobileRendererGpuAoPbr(request,settings,geometryBudget,buildWorkBudget))return false;
         try{
             renderer.setOpaqueAoGpuGeometryProvider([snapshot](uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
