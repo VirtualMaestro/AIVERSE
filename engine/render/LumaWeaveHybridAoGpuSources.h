@@ -9,19 +9,25 @@ namespace aiverse::render::hybrid {
 // Match the ordinary model shader's UV transform and base/vertex alpha.
 // Nonlinear/procedural coverage remains unsupported and must fail closed.
 inline std::optional<HybridAoAlphaSource> makeHybridAoModelAlphaSource(
- const Material& m,const HybridAoAlphaPage& page,uint32_t texels){
- if(m.alpha!=AlphaMode::Mask||m.transparent||m.coverageFringe||m.shaderGraph||
+ const Material& m,const HybridAoAlphaPage& page,uint32_t texels,
+ bool fractional=false,float drawOpacity=1.0f){
+ // Fractional automatic capture is ordinary straight-alpha blend only.
+ // A custom thin-sheet producer may instead publish explicit alpha sources.
+ if((fractional?(m.alpha!=AlphaMode::Blend||!(drawOpacity>=0&&drawOpacity<=1)):
+      (m.alpha!=AlphaMode::Mask||m.transparent))||m.coverageFringe||m.shaderGraph||
     m.team==TeamMode::BaseAlpha||m.team==TeamMode::VertexAlpha||
     m.shading==ShadingModel::Eye||
     (m.shading==ShadingModel::Hair&&!(m.humanProfile.x<=1.5f))||
     m.thinTransmission!=0||m.subsurface.thinTransmission!=0||
     m.subsurface.mode==SubsurfaceMode::Thin||m.subsurface.mode==SubsurfaceMode::Volume)return std::nullopt;
  HybridAoAlphaSource a{};a.enabled=true;a.certified=page.certified;
- a.offset=page.offset;a.width=page.width;a.height=page.height;a.flags=page.flags;
+ a.offset=page.offset;a.width=page.width;a.height=page.height;
+ if(page.flags&~7u)return std::nullopt;
+ a.flags=page.flags|(fractional?kHybridAoAlphaFractional:0u);
  a.uvWord=6;a.vertexAlphaWord=m.vertexColors&&!m.vertexOcclusion?12u:UINT32_MAX;
  const float c=std::cos(m.uvRotation),s=std::sin(m.uvRotation);
  a.uvTransform={c*m.uvScale.x,s*m.uvScale.y,m.uvOffset.x,-s*m.uvScale.x,c*m.uvScale.y,m.uvOffset.y};
- a.factor=m.baseColor.w;a.cutoff=m.alphaCutoff;a.uvError=page.uvError;a.alphaError=page.alphaError;
+ a.factor=m.baseColor.w*(fractional?drawOpacity:1.0f);a.cutoff=fractional?0.0f:m.alphaCutoff;a.uvError=page.uvError;a.alphaError=page.alphaError;
  if(!a.valid(texels,sizeof(ModelVertex)/4))return std::nullopt;
  return a;
 }
