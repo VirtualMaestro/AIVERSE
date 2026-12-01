@@ -127,7 +127,7 @@ public:
    (cfg.ordering!=HybridAoGpuOrdering::SourceOrder&&cfg.ordering!=HybridAoGpuOrdering::Morton)||
    !cfg.quality.valid()||(cfg.quality.enabled&&cfg.ordering!=HybridAoGpuOrdering::Morton)||
    !d.supportsCompute()||!d.gpuHealthy()||
-   (d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return false;
+   !hybridAoTraceBackend(d,true,bool(cfg.alphaAtlas)||cfg.resourceAlpha.enabled))return false;
   for(float x:cfg.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return false;
   auto next=cfg;resetScene();device_=&d;config_=std::move(next);captureFence_=fence;++epoch_;
   if(config_.resourceAlpha.enabled&&!autoAlpha_.begin(config_.sourceId,config_.resourceAlpha))return false;
