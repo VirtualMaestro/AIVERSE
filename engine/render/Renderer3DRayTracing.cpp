@@ -178,8 +178,14 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
         return capture.publish(*dev_,token,out);
     }catch(...){capture.reject();return false;}
 }
-void Renderer3D::addRayTracingSource(const RtSourceItem& item) {
+void Renderer3D::addRayTracingSource(const RtSourceItem& item,bool includeAutomatic) {
     if (rtScene_) rtScene_->add(item);   // frame-scoped (cleared at the next beginScene)
+    if(includeAutomatic)addAutomaticOpaqueAoSource(item);
+}
+void Renderer3D::rejectAutomaticOpaqueAoSource() noexcept{
+    if(automaticAoCaptureActive())automaticAoCapture_->reject();
+}
+void Renderer3D::addAutomaticOpaqueAoSource(const RtSourceItem& item){
     if(automaticAoCaptureActive()){
         auto& capture=*automaticAoCapture_;
         if(item.mask==gfx::kAccelMaskTransparent&&capture.config().excludeNonOpaque){capture.excluded();return;}
