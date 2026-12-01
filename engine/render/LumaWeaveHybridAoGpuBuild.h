@@ -39,6 +39,9 @@ struct HybridAoGpuChunk {
  uint64_t id{},geometryRevision{},spatialKey{};
  uint32_t triangleCount{};
  std::vector<HybridAoGpuIndexedSource> sources;
+ // A nonzero stable topology revision certifies source order, index mapping
+ // and triangle identity across geometry revisions, enabling Morton refit.
+ uint64_t topologyRevision{};
 };
 // Instanced regional mode: chunks describe UNIQUE object-local geometry.
 // Each instance references a chunk ID in the current snapshot.
