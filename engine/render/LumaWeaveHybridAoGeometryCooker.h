@@ -32,6 +32,20 @@ class HybridAoGeometryCooker {
  uint64_t source_{},topology_{},revision_{},packetRevision_{};
  SdfVec3 packetOrigin_{};
 public:
+ // The same version is immutable. A count/origin mismatch is a contract
+ // violation; the provider must advance its geometry revision.
+ std::optional<HybridAoGeometrySnapshot> cached(uint64_t source,uint64_t topology,size_t count,
+  SdfVec3 origin,const HybridAoSoftwareCertificate& cert,uint64_t packetBudget)const{
+  auto check=cert;check.uploadVersion=1;
+  if(!packet_||source_!=source||topology_!=topology||revision_!=cert.geometryRevision||
+   packetRevision_!=cert.geometryRevision||cert.uploadVersion||!check.valid()||
+   count!=packet_->triangles.size()||
+   packetOrigin_.x!=origin.x||packetOrigin_.y!=origin.y||packetOrigin_.z!=origin.z)return std::nullopt;
+  const uint64_t bytes=uint64_t(packet_->nodes.size())*sizeof(SdfGpuNode)+uint64_t(packet_->triangles.size())*sizeof(SdfGpuTriangle);
+  if(bytes>packetBudget||packet_->coordinateError>double(cert.distanceError)||
+     packet_->coordinateError>double(cert.boundsPadding))return std::nullopt;
+  return HybridAoGeometrySnapshot{packet_,source,cert};
+ }
  // Adapter for an existing bounded, immutable world snapshot. A shadow/GI
  // snapshot is NOT automatically a complete AO source; the host certifies it.
  // Never flatten a large streamed world every frame: supply a bounded region
@@ -42,6 +56,8 @@ public:
   uint64_t packetBudget,bool allowRebuild=true){
   const auto count=world.triangleCount();
   if(!count||count>triangleBudget||count>SIZE_MAX/sizeof(SdfTriangle))return std::nullopt;
+  if(packet_&&packetRevision_==cert.geometryRevision)
+   return cached(source,topology,count,origin,cert,packetBudget);
   std::vector<SdfTriangle> triangles;
   try{
    triangles.reserve(count);
@@ -64,13 +80,8 @@ public:
   for(double o:{origin.x,origin.y,origin.z})
    if(std::abs(o)>1e6||double(float(o))!=o)return std::nullopt;
   const auto revision=certificate.geometryRevision;
-  if(packet_&&packetRevision_==revision){
-   if(packetOrigin_.x!=origin.x||packetOrigin_.y!=origin.y||packetOrigin_.z!=origin.z)return std::nullopt;
-   const uint64_t bytes=uint64_t(packet_->nodes.size())*sizeof(SdfGpuNode)+uint64_t(packet_->triangles.size())*sizeof(SdfGpuTriangle);
-   if(bytes>packetBudget||packet_->coordinateError>double(certificate.distanceError)||
-      packet_->coordinateError>double(certificate.boundsPadding))return std::nullopt;
-   return HybridAoGeometrySnapshot{packet_,source,certificate};
-  }
+  if(packet_&&packetRevision_==revision)
+   return cached(source,topology,worldTriangles.size(),origin,certificate,packetBudget);
   try{
    const auto state=controller_.update(worldTriangles,topology,revision,buildBudget,allowRebuild);
    if(state==SdfBvhUpdate::Rejected)return std::nullopt;
