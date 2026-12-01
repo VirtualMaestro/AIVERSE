@@ -82,7 +82,7 @@ public:
   const bool envelope=src->hasMips&&policy_.mode==HybridAoResourceAlphaMode::AllMipsEnvelope;
   const bool constant=envelope||src->alpha.size()==1;
   const uint32_t count=constant?1:uint32_t(src->alpha.size());
-  if(count>policy_.maxTexels-texelCount()||serial_==UINT64_MAX)return std::nullopt;
+  if(texelCount()>policy_.maxTexels||count>policy_.maxTexels-texelCount()||serial_==UINT64_MAX)return std::nullopt;
   if(!draft_)draft_=std::make_shared<HybridAoAlphaAtlas>(*current_);
   HybridAoAlphaPage page{uint32_t(draft_->texels.size()),constant?1u:src->width,constant?1u:src->height,
    (src->nearest||constant?kHybridAoAlphaNearest:0u)|(src->repeat?kHybridAoAlphaRepeatU|kHybridAoAlphaRepeatV:0u),
