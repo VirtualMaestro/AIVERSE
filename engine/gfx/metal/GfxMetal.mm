@@ -699,7 +699,7 @@ public:
     bool bufferInfo(BufferHandle h, BufferInfo& out) const override {
         const auto* b = buffers_.get(h.id);
         if (!b) return false;
-        out = {b->size,uint32_t(b->count)};
+        out = {b->size,uint32_t(b->count),true};
         return true;
     }
     void destroyBuffer(BufferHandle h) override { buffers_.remove(h.id); }
