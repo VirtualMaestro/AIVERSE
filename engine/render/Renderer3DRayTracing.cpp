@@ -415,12 +415,23 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
                                    !(*d.materialMask)[size_t(p.material)])) continue;
             mi = std::clamp(mi, 0, int(mats.size()) - 1);
             const Material& mat = mats[size_t(mi)];
+            hybrid::HybridAoAlphaSource alpha{};
             if(capture){
-                if(mat.alpha==AlphaMode::Mask||!std::isfinite(mat.baseColor.w)){reject();return;}
-                if((alphaBlended(mat.alpha)||mat.transparent)&&capture->config().excludeNonOpaque){capture->excluded();continue;}
-                if(mat.alpha!=AlphaMode::Opaque||mat.transparent||mat.coverageFringe||mat.shaderGraph||
-                   mat.thinTransmission!=0||mat.subsurface.thinTransmission!=0||
-                   mat.subsurface.mode==SubsurfaceMode::Thin||mat.subsurface.mode==SubsurfaceMode::Volume){reject();return;}
+                if(!std::isfinite(mat.baseColor.w)){reject();return;}
+                if(mat.alpha==AlphaMode::Mask){
+                    const auto& cfg=capture->config();
+                    if(!cfg.alphaAtlas||!cfg.alphaPageResolver){reject();return;}
+                    auto page=cfg.alphaPageResolver(m,mat);
+                    if(!page){reject();return;}
+                    auto desc=hybrid::makeHybridAoModelAlphaSource(mat,*page,uint32_t(cfg.alphaAtlas->texels.size()));
+                    if(!desc){reject();return;}
+                    alpha=*desc;
+                }else{
+                    if((alphaBlended(mat.alpha)||mat.transparent)&&capture->config().excludeNonOpaque){capture->excluded();continue;}
+                    if(mat.alpha!=AlphaMode::Opaque||mat.transparent||mat.coverageFringe||mat.shaderGraph||
+                       mat.thinTransmission!=0||mat.subsurface.thinTransmission!=0||
+                       mat.subsurface.mode==SubsurfaceMode::Thin||mat.subsurface.mode==SubsurfaceMode::Volume){reject();return;}
+                }
             }
             // Hidden materials (alpha blended at zero opacity: VIVID / MetaHuman eye shells, saliva, cartilage):
             // the raster shows nothing there, so no glass layer either.
@@ -463,7 +474,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             if (s.deformable && canPose && poseVertices && poseSource.valid())
                 preparePose(s, n, p, skinned, poseSource, poseSourceOffset, poseVertices, poseKey);
             if(capture){
-                if(capture->failed()||!capture->append(*dev_,s,d.persistentId,true)){reject();return;}
+                if(capture->failed()||!capture->append(*dev_,s,d.persistentId,true,alpha)){reject();return;}
             }else if (transient) rtScene_->addExternal(s); else rtScene_->add(s);
         }
     }
