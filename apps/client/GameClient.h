@@ -213,6 +213,9 @@ public:
         bool nativeValidationRequested{},nativeValidationSceneReady{},nativeValidationSubmitted{},nativeValidationCompleted{},nativeValidationGeometryValid{};
         uint64_t nativeValidationSubmittedView{},nativeValidationSubmittedFence{},nativeValidationCompletedView{},nativeValidationCompletedFence{},nativeValidationCompletedRevision{};
         uint32_t nativeValidationSubmittedRays{},nativeValidationAgreedHits{},nativeValidationAgreedMisses{},nativeValidationConflicts{},nativeValidationUnknown{};
+        bool nativeAssistRequested{},nativeAssistSceneReady{},nativeAssistEncoded{};
+        uint64_t nativeAssistView{},nativeAssistFence{};
+        uint32_t nativeAssistRays{};
         bool regionalCoverage{},planetaryCoverage{};
         std::array<float,4> receiverRegion{};
         bool receiverYBounded{};

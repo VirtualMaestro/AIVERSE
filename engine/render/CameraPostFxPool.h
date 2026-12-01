@@ -138,7 +138,7 @@ public:
     // AO owner is independent. Reconfigure never destroys in-flight GPU data.
     void configureHybridAo(hybrid::SceneAoPolicy policy){
         // Native concordance is a primary-view diagnostic, not a per-camera multiplier.
-        policy.nativeValidation=false;
+        policy.nativeValidation=false;policy.nativeAssist=false;
         aoPolicy_=policy.valid()&&policy.secondaryViews&&!policy.customSourcesCertified
             ?policy:hybrid::SceneAoPolicy{};
         for(auto& [id,e]:entries_){

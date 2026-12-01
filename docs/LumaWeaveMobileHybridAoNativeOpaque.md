@@ -199,3 +199,55 @@ LENS gate, client diagnostics and Studio controls. Production backend remains
 SoftwareCompute; native-only speedup requires a separate numerical contract
 and real acceptance. No compile, shader execution, physical GPU tests or
 main merge in this feature stage.
+
+## Experimental native-assisted nearest-prefix traversal
+
+Follow-up from `96052686`. New authored `nativeAssist=false` is a separate
+opt-in inside Auto mode. Validation takes priority when both flags are set
+so it still compares independent raw software evidence. The existing four
+native experiment budgets are shared; retained scratch in the inactive mode
+is subtracted before admission. Only the same complete rigid opaque primary
+scene is eligible. LENS disables both experiments. Existing projects keep
+ordinary software tracing; no finite concordance result enables a pure
+hardware backend.
+
+The native candidate is a hint, not evidence. A valid interior candidate
+hit can shorten a copy of the original ray to a prefix with an explicit
+error/rounding margin (at least 10% shorter than the full interval). Hardware
+misses, invalid global geometry, unknown, grazing/edge/endpoint candidates,
+and invalid rays generate an explicitly invalid prefix. The existing
+conservative instanced BVH tracer processes the prefix with at most
+min(32, maxVisits/2) visits. The new opaque-only fallback permutation accepts
+only a software-certified nearest HIT strictly inside the same shortened
+ray by an additional margin. A prefix miss or unknown never certifies a
+full-ray miss. Every unresolved ray executes the original full traversal.
+The original ray radius and original weighted evidence/resolve ABI remain
+unchanged. No distance from native hardware is copied to AO.
+
+The nearest proof depends on the existing complete padded-BVH numerical
+certificate: geometry beyond a strictly longer certified prefix cannot
+produce a nearer hit. Compared to the old full-segment algorithm, a proved
+prefix may be known where a farther unrelated ambiguous branch formerly
+caused unknown; this is not a claim of bitwise full-segment parity. The
+mode remains experimental/off by default pending physical adversarial QA.
+An AS miss without independent proof is not treated as a certified miss.
+
+Three fence-pinned scratch generations own hardware hits, prefix rays and
+prefix evidence, 96 requested bytes per ray, capped at 4M rays. Additional
+logical work reserves the full prefix visit cap plus query, prefix generation
+and fallback check for all rays; ordinary software budget covers worst-case
+full fallback. Allocation/dispatch refusal before HDR causes complete
+software evidence overwrite, never a second HDR composite; device/fence
+failure aborts rather than retrying. No CPU readback or duplicate software
+traversal for proved prefix rays. The report indicates encoded assistance,
+not per-ray proof counts, measured speedup or a native-only backend. Backend
+continues to report SoftwareCompute because conservative traversal remains
+part of the estimator. Actual performance may regress on miss-heavy scenes.
+
+Changed: native assist owner, shared software trace permutation and observer
+owner, post-process/host, policy/schema, client/Studio/LENS and this handoff
+plus existing lighting skill. No compiler, shader execution, physical GPU
+acceptance or main merge. Next: proof/fallback counters, measured device
+cost, adversarial nearest-prefix parity and rejection tests; keep standalone
+native-only promotion gated on an independently established numerical
+certificate, not empirical agreement alone.

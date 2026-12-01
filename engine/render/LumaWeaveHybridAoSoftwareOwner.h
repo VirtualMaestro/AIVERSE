@@ -46,10 +46,10 @@ public:
  HybridAoSoftwareOwner(const HybridAoSoftwareOwner&)=delete;
  HybridAoSoftwareOwner& operator=(const HybridAoSoftwareOwner&)=delete;
  uint64_t bytes()const{uint64_t n=0;for(auto& s:slots_)n+=s.bytes;return n;}
- template<class Consumer,class Observer=std::nullptr_t>
+ template<class Consumer,class Observer=std::nullptr_t,class Tracer=std::nullptr_t>
  HybridAoFrameResult run(gfx::Device& d,const HybridAoSoftwareScene& scene,uint64_t token,
   gfx::TextureHandle depth,gfx::TextureHandle surface,const HybridAoReceiverParams& receiver,
-  const HybridAoViewRequest& request,uint32_t frame,Consumer&& consume,Observer observe={}){
+  const HybridAoViewRequest& request,uint32_t frame,Consumer&& consume,Observer observe={},Tracer traceOverride={}){
   HybridAoFrameResult out{};
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if(busy_||quarantined_||(device_&&device_!=&d)||!fence||fence<=completed||!d.gpuHealthy()||!d.supportsCompute()||
@@ -73,10 +73,21 @@ public:
   chosen->fence=fence;busy_=true;
   try{
    out.encoded=dispatchHybridAoReceivers(d,extract_,depth,surface,chosen->receivers,receiver,n)&&
-    dispatchHybridAoRays(d,generate_,chosen->receivers,chosen->rays,chosen->ranges,n,request.samples,frame,rays)&&
-    dispatchHybridAoSoftwareTrace(d,tracePipeline(scene.instanced(),scene.cutout(),scene.transmission()),scene,chosen->rays,chosen->evidence,rays,
-      std::max(scene.distanceError,request.distanceError),request.tolerance,uint64_t(rays)*scene.visitWork()*scene.maxVisits)&&
-    dispatchHybridAoWeighted(d,resolve_,chosen->evidence,chosen->rays,chosen->ranges,chosen->output,counts,rays);
+    dispatchHybridAoRays(d,generate_,chosen->receivers,chosen->rays,chosen->ranges,n,request.samples,frame,rays);
+   if(out.encoded){
+    bool traced=false;
+    // Alternative tracing may write evidence only, never HDR. On any
+    // healthy refusal, ordinary software overwrites the WHOLE output.
+    if constexpr(std::is_invocable_r_v<bool,Tracer&,gfx::Device&,HybridLightingBuffer,HybridLightingBuffer,uint32_t>){
+     try{traced=traceOverride(d,chosen->rays,chosen->evidence,rays);}catch(...){}
+    }
+    if(!traced&&d.gpuHealthy()&&d.gpuSubmissionFence()==fence)
+     traced=dispatchHybridAoSoftwareTrace(d,tracePipeline(scene.instanced(),scene.cutout(),scene.transmission()),
+       scene,chosen->rays,chosen->evidence,rays,std::max(scene.distanceError,request.distanceError),
+       request.tolerance,uint64_t(rays)*scene.visitWork()*scene.maxVisits);
+    out.encoded=traced&&d.gpuHealthy()&&d.gpuSubmissionFence()==fence&&
+      dispatchHybridAoWeighted(d,resolve_,chosen->evidence,chosen->rays,chosen->ranges,chosen->output,counts,rays);
+   }
    if(out.encoded){
     if constexpr(std::is_invocable_r_v<bool,Consumer&,gfx::Device&,HybridLightingBuffer,HybridLightingBuffer,uint32_t,uint32_t>)
      out.consumed=consume(d,chosen->output,chosen->receivers,request.width,request.height);

@@ -28,6 +28,7 @@
 #include "LumaWeaveHybridAoGpuGeometryOwner.h"
 #include "LumaWeaveHybridAoRegionalOwner.h"
 #include "LumaWeaveHybridAoNativeDiagnostic.h"
+#include "LumaWeaveHybridAoNativeAssist.h"
 #include <functional>
 #include <utility>
 #include <cstring>
@@ -148,10 +149,11 @@ public:
            !aoGpuGeometryOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
            !aoRegionalOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
            !nativeOpaqueOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
-           !nativeDiagnostic_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
+           !nativeDiagnostic_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
+           !nativeAssist_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
         if(!producer_.shutdown())return false;
         nativeAoOwner_.shutdown(dev_?lumaWeaveCompletedFence(*dev_):0);
-        nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();aoGpuGeometryOwner_.shutdownAfterGpuIdle();aoRegionalOwner_.shutdownAfterGpuIdle();nativeDiagnostic_.shutdownAfterGpuIdle();nativeOpaqueOwner_.shutdownAfterGpuIdle();
+        nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();aoGpuGeometryOwner_.shutdownAfterGpuIdle();aoRegionalOwner_.shutdownAfterGpuIdle();nativeAssist_.shutdownAfterGpuIdle();nativeDiagnostic_.shutdownAfterGpuIdle();nativeOpaqueOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();nativeAoFrame_=0;
         if(dev_&&nativeAoCompositePipeline_.valid())dev_->destroyCompute(nativeAoCompositePipeline_);
         nativeAoCompositePipeline_={};
@@ -203,7 +205,7 @@ public:
         if(producer_.busy() || !producer_.drainRetiredAfterGpuIdle())return false;
         if(dev_)retiredTextures_.drainAfterGpuIdle(
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
-        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();aoGpuGeometryOwner_.shutdownAfterGpuIdle();aoRegionalOwner_.shutdownAfterGpuIdle();nativeDiagnostic_.shutdownAfterGpuIdle();nativeOpaqueOwner_.shutdownAfterGpuIdle();
+        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();aoGpuGeometryOwner_.shutdownAfterGpuIdle();aoRegionalOwner_.shutdownAfterGpuIdle();nativeAssist_.shutdownAfterGpuIdle();nativeDiagnostic_.shutdownAfterGpuIdle();nativeOpaqueOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();
         graphicsUse_.afterGpuIdle();
         return true;
@@ -288,7 +290,7 @@ public:
         if(!sceneToken)throw std::invalid_argument("LumaWeave requires nonzero view serial");
         if(sceneToken_&&sceneToken_!=sceneToken&&nativeAoPending())cancelHybridNativeAo();
         sceneToken_=sceneToken;
-        nativeDiagnosticFrame_={};nativeOpaqueCandidate_={};
+        nativeDiagnosticFrame_={};nativeAssistFrame_={};nativeOpaqueCandidate_={};
         if(dev_)nativeDiagnostic_.collect(dev_->gpuCompletedFence());
         material_={};receiverDepth_={};
         surface_={};surfaceReceiverDepth_={};
@@ -396,12 +398,13 @@ public:
         return true;
     }
     hybrid::HybridAoFrameResult hybridNativeAoStats() const {return nativeAoStats_;}
-    uint64_t hybridNativeAoBytes() const {return nativeAoOwner_.bytes()+nativeAoTemporalOwner_.bytes()+nativeAoRigidMotionOwner_.bytes()+softwareAoOwner_.bytes()+nativeDiagnostic_.bytes();}
+    uint64_t hybridNativeAoBytes() const {return nativeAoOwner_.bytes()+nativeAoTemporalOwner_.bytes()+nativeAoRigidMotionOwner_.bytes()+softwareAoOwner_.bytes()+nativeDiagnostic_.bytes()+nativeAssist_.bytes();}
     hybrid::HybridTraceBackend hybridAoBackend()const{return aoBackend_;}
     hybrid::HybridAoTemporalResult hybridNativeAoTemporalStats() const {return nativeAoTemporalStats_;}
     hybrid::HybridAoNativeDiagnosticReport hybridAoNativeValidationReport()const{
         auto r=nativeDiagnosticFrame_;r.completed=nativeDiagnostic_.latest(r.sourceId);return r;
     }
+    hybrid::HybridAoNativeAssistReport hybridAoNativeAssistReport()const{return nativeAssistFrame_;}
     void invalidateHybridNativeAoHistory(uint64_t world,uint64_t camera){nativeAoTemporalOwner_.invalidate(world,camera);}
     // Host supplies a current-view decomposition texture and independent
     // RGBA16F storage/copy output. No certificate means no HDR modification.
@@ -473,9 +476,12 @@ public:
         if(!deferredAo_.token)return;
         auto pending=deferredAo_;deferredAo_={};
         auto settings=pending.settings;
-        nativeOpaqueCandidate_={};nativeDiagnosticFrame_={};
+        nativeOpaqueCandidate_={};nativeDiagnosticFrame_={};nativeAssistFrame_={};
         nativeDiagnosticFrame_.requested=settings.nativeValidationRequested();
-        if(!nativeDiagnosticFrame_.requested){nativeOpaqueOwner_.trimCompleted(0);nativeDiagnostic_.trimCompleted();}
+        nativeAssistFrame_.requested=settings.nativeAssistRequested();
+        if(!settings.nativeExperimentRequested())nativeOpaqueOwner_.trimCompleted(0);
+        if(!nativeDiagnosticFrame_.requested)nativeDiagnostic_.trimCompleted();
+        if(!nativeAssistFrame_.requested)nativeAssist_.trimCompleted();
         settings.software={};
         publicationStatus_=hybrid::HybridAoPublicationStatus::InvalidSnapshot;
         if(aoReady()&&sceneToken_==pending.token){
@@ -536,16 +542,30 @@ public:
                             if(scene)settings.software=*scene;
                             // Optional hardware diagnostics use this SAME sealed snapshot.
                             // Keep failures isolated from the admitted software publication.
-                            if(scene&&nativeDiagnosticFrame_.requested){
-                                nativeDiagnosticFrame_.sourceId=snapshot.sourceId;
+                            if(scene&&settings.nativeExperimentRequested()){
                                 const uint64_t rayCount=uint64_t(pending.request.width)*pending.request.height*pending.request.samples;
-                                const auto layout=hybrid::hybridAoNativeDiagnosticLayout(rayCount);
-                                if(snapshot.nativeOpaqueCandidate&&layout.valid()&&layout.bytes<=settings.nativeValidationScratchBytes&&
-                                   layout.work<=settings.nativeValidationWork){
+                                bool fits=false;
+                                if(nativeDiagnosticFrame_.requested){
+                                    nativeDiagnosticFrame_.sourceId=snapshot.sourceId;
+                                    const auto layout=hybrid::hybridAoNativeDiagnosticLayout(rayCount);
+                                    const auto otherBytes=nativeAssist_.bytes();
+                                    fits=layout.valid()&&otherBytes<=settings.nativeValidationScratchBytes&&
+                                         layout.bytes<=settings.nativeValidationScratchBytes-otherBytes&&layout.work<=settings.nativeValidationWork;
+                                }else if(nativeAssistFrame_.requested){
+                                    const auto layout=hybrid::hybridAoNativeAssistLayout(rayCount,scene->maxVisits);
+                                    const auto otherBytes=nativeDiagnostic_.bytes();
+                                    fits=layout.valid()&&otherBytes<=settings.nativeValidationScratchBytes&&
+                                         layout.bytes<=settings.nativeValidationScratchBytes-otherBytes&&layout.work<=settings.nativeValidationWork;
+                                }
+                                if(snapshot.nativeOpaqueCandidate&&fits){
                                     try{
                                         auto candidate=nativeOpaqueOwner_.publish(*dev_,snapshot,sceneToken_,
                                             settings.nativeValidationGeometryBytes,settings.nativeValidationBuildWork);
-                                        if(candidate){nativeOpaqueCandidate_=*candidate;nativeDiagnosticFrame_.sceneReady=true;}
+                                        if(candidate){
+                                            nativeOpaqueCandidate_=*candidate;
+                                            nativeDiagnosticFrame_.sceneReady=nativeDiagnosticFrame_.requested;
+                                            nativeAssistFrame_.sceneReady=nativeAssistFrame_.requested;
+                                        }
                                     }catch(...){}
                                 }
                             }
@@ -600,7 +620,7 @@ public:
     }
     hybrid::HybridAoPublicationStatus hybridAoPublicationStatus()const{return publicationStatus_;}
     uint64_t hybridAoGeometryBytes()const{return aoGeometryRing_.bytes()+aoGpuGeometryOwner_.bytes()+aoRegionalOwner_.bytes()+nativeOpaqueOwner_.bytes();}
-    uint64_t hybridAoNativeDiagnosticBytes()const{return nativeDiagnostic_.bytes();}
+    uint64_t hybridAoNativeDiagnosticBytes()const{return nativeDiagnostic_.bytes()+nativeAssist_.bytes();}
     hybrid::HybridAoGpuBuildStats hybridAoGpuBuildStats()const{return aoGpuGeometryOwner_.stats();}
     hybrid::HybridAoRegionalStats hybridAoRegionalStats()const{return aoRegionalOwner_.stats();}
     uint64_t opaqueIndirectDiffuseTargetBudget() const override {
@@ -680,13 +700,28 @@ public:
         if(software)nativeAoStats_=softwareAoOwner_.run(d,settings.software,sceneToken_,depth,surface,receiver,request,frame,consumer,
           [&](gfx::Device& device,hybrid::HybridLightingBuffer rays,hybrid::HybridLightingBuffer evidence,uint32_t count){
             if(!nativeDiagnosticFrame_.sceneReady||!settings.nativeValidationRequested())return;
+            const auto otherBytes=nativeAssist_.bytes();
+            if(otherBytes>=settings.nativeValidationScratchBytes)return;
             nativeDiagnosticFrame_.submitted=nativeDiagnostic_.submit(device,nativeOpaqueCandidate_,settings.software,
                 sceneToken_,rays,evidence,count,std::max(request.distanceError,settings.software.distanceError),
-                request.tolerance,settings.nativeValidationScratchBytes,settings.nativeValidationWork);
+                request.tolerance,settings.nativeValidationScratchBytes-otherBytes,settings.nativeValidationWork);
             if(nativeDiagnosticFrame_.submitted){
                 nativeDiagnosticFrame_.submittedView=sceneToken_;nativeDiagnosticFrame_.submittedFence=device.gpuSubmissionFence();
                 nativeDiagnosticFrame_.submittedRays=count;
             }
+          },
+          [&](gfx::Device& device,hybrid::HybridLightingBuffer rays,hybrid::HybridLightingBuffer evidence,uint32_t count){
+            if(!nativeAssistFrame_.sceneReady||!settings.nativeAssistRequested())return false;
+            const auto otherBytes=nativeDiagnostic_.bytes();
+            if(otherBytes>=settings.nativeValidationScratchBytes)return false;
+            nativeAssistFrame_.encoded=nativeAssist_.run(device,nativeOpaqueCandidate_,settings.software,sceneToken_,
+                rays,evidence,count,std::max(request.distanceError,settings.software.distanceError),
+                request.tolerance,settings.nativeValidationScratchBytes-otherBytes,settings.nativeValidationWork);
+            if(nativeAssistFrame_.encoded){
+                nativeAssistFrame_.view=sceneToken_;nativeAssistFrame_.fence=device.gpuSubmissionFence();
+                nativeAssistFrame_.rays=count;
+            }
+            return nativeAssistFrame_.encoded;
           });
         else if(aoBackend_==hybrid::HybridTraceBackend::NativeRayQuery)
             nativeAoStats_=nativeAoOwner_.run(d,hybridNativeScene_,depth,surface,receiver,request,frame,consumer);
@@ -697,7 +732,7 @@ public:
         if(deferredAo_.token&&deferredAo_.settings.temporal.enabled)
             nativeAoTemporalOwner_.invalidate(deferredAo_.settings.temporal.world,deferredAo_.settings.temporal.camera);
         deferredAo_={};publicationStatus_=hybrid::HybridAoPublicationStatus::Idle;
-        nativeOpaqueCandidate_={};nativeDiagnosticFrame_={};
+        nativeOpaqueCandidate_={};nativeDiagnosticFrame_={};nativeAssistFrame_={};
         if(nativeAoPbr_.temporal.enabled)nativeAoTemporalOwner_.invalidate(nativeAoPbr_.temporal.world,nativeAoPbr_.temporal.camera);
         nativeAoRequest_={};nativeAoConsumer_={};nativeAoComposite_={};nativeAoPbr_={};nativeAoStats_={};nativeAoTemporalStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;nativeAoMotionIdentity_={};nativeAoMotionRows_={};nativeAoReplayReference_={};}
     bool wantsSpecularGBuffer() const override {
@@ -1014,8 +1049,10 @@ private:
     hybrid::HybridAoRegionalOwner aoRegionalOwner_;
     hybrid::HybridAoNativeOpaqueOwner nativeOpaqueOwner_;
     hybrid::HybridAoNativeDiagnosticOwner nativeDiagnostic_;
+    hybrid::HybridAoNativeAssistOwner nativeAssist_;
     hybrid::HybridAoNativeOpaquePublication nativeOpaqueCandidate_{};
     hybrid::HybridAoNativeDiagnosticReport nativeDiagnosticFrame_{};
+    hybrid::HybridAoNativeAssistReport nativeAssistFrame_{};
     hybrid::HybridAoPublicationStatus publicationStatus_{hybrid::HybridAoPublicationStatus::Idle};
     hybrid::HybridTraceBackend aoBackend_{hybrid::HybridTraceBackend::Disabled};
     hybrid::HybridAoTemporalOwner nativeAoTemporalOwner_;

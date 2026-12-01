@@ -108,10 +108,17 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
                 <option value="on">Compare native and software rays</option>
               </StudioSelect>
             </StudioField>
-            {ao.nativeValidation && <>
-              <StudioAlert>Diagnostic only. Primary complete rigid opaque scene, hardware Metal/Vulkan, no temporal or regional AO. Reuses all admitted software rays; software remains the HDR source. Separate budgets may skip validation. Completed counts refer to an earlier GPU fence, not current submission.</StudioAlert>
-              {([['nativeValidationGeometryMiB','Native geometry (MiB)',1,1024],['nativeValidationScratchMiB','Validation scratch (MiB)',1,512],
-                 ['nativeValidationBuildMegaWork','Native build (million units)',1,4096],['nativeValidationMegaWork','Validation work (million units)',1,4096]] as const).map(([key,label,min,max]) =>
+            <StudioField label="Native-assisted AO (experimental)" htmlFor="hybrid-ao-nativeAssist">
+              <StudioSelect id="hybrid-ao-nativeAssist" value={ao.nativeAssist ? 'on' : 'off'} disabled={busy || ao.nativeValidation}
+                onChange={event => updateAo({ nativeAssist: event.target.value === 'on' })}>
+                <option value="off">Off (ordinary Software AO)</option>
+                <option value="on">Hardware hints + conservative BVH fallback</option>
+              </StudioSelect>
+            </StudioField>
+            {(ao.nativeValidation || ao.nativeAssist) && <>
+              <StudioAlert>Primary complete rigid opaque scene, hardware Metal/Vulkan, no temporal or regional AO. Validation takes priority and only compares raw evidence. Assisted mode accepts only independently proved nearest hits; every other ray uses full software tracing. Separate budgets may skip either mode. This is not a native-only performance guarantee.</StudioAlert>
+              {([['nativeValidationGeometryMiB','Native geometry (MiB)',1,1024],['nativeValidationScratchMiB','Native experiment scratch (MiB)',1,512],
+                 ['nativeValidationBuildMegaWork','Native build (million units)',1,4096],['nativeValidationMegaWork','Native extra work (million units)',1,4096]] as const).map(([key,label,min,max]) =>
                 <StudioField key={key} label={label} htmlFor={'hybrid-ao-'+key}>
                   <StudioInput key={String(ao[key])} id={'hybrid-ao-'+key} type="number" defaultValue={ao[key]}
                     min={min} max={max} step={1} disabled={busy}

@@ -682,6 +682,7 @@ void GameClient::finishHybridAo(){
         report.requested=controller.requested();
         report.temporalRequested=report.requested&&controller.policy().temporal;
         report.nativeValidationRequested=report.requested&&controller.policy().nativeValidation;
+        report.nativeAssistRequested=report.requested&&controller.policy().nativeAssist&&!controller.policy().nativeValidation;
         report.admitted=controller.admitted();
         if(report.admitted&&hybridAoHost_){
             // Snapshot this exact view before finish cancels the capture
@@ -721,6 +722,9 @@ void GameClient::finishHybridAo(){
                 report.nativeValidationCompletedRevision=c.revision;
                 report.nativeValidationAgreedHits=c.agreedHits;report.nativeValidationAgreedMisses=c.agreedMisses;
                 report.nativeValidationConflicts=c.conflicts;report.nativeValidationUnknown=c.unknown;
+                const auto assist=post.hybridAoNativeAssistReport();
+                report.nativeAssistSceneReady=assist.sceneReady;report.nativeAssistEncoded=assist.encoded;
+                report.nativeAssistView=assist.view;report.nativeAssistFence=assist.fence;report.nativeAssistRays=assist.rays;
             }
             const auto& plan=controller.plan();
             report.width=plan.width;report.height=plan.height;report.divisor=plan.divisor;

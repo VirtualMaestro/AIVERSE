@@ -47,13 +47,17 @@ struct HybridAoPbrSettings {
  bool automaticDeformedTemporal{};
  HybridAoReceiverRegion receiverRegion{};
  HybridAoReactiveHistory reactiveHistory{};
- // Independent opt-in diagnostic budgets; never authorize native HDR.
+ // Independent opt-in native experiment budgets. Hardware evidence is
+ // never accepted directly; prefix mode still requires software proof.
  uint64_t nativeValidationGeometryBytes{},nativeValidationScratchBytes{},nativeValidationBuildWork{},nativeValidationWork{};
- bool nativeValidationRequested()const{return nativeValidationGeometryBytes&&nativeValidationScratchBytes&&nativeValidationBuildWork&&nativeValidationWork;}
+ bool nativeAssist{};
+ bool nativeExperimentRequested()const{return nativeValidationGeometryBytes&&nativeValidationScratchBytes&&nativeValidationBuildWork&&nativeValidationWork;}
+ bool nativeValidationRequested()const{return nativeExperimentRequested()&&!nativeAssist;}
+ bool nativeAssistRequested()const{return nativeExperimentRequested()&&nativeAssist;}
  bool valid() const {return !automaticStaticTemporal&&(!softwareOnly||software.valid())&&baseValid();}
  bool baseValid() const {
-  if((nativeValidationGeometryBytes||nativeValidationScratchBytes||nativeValidationBuildWork||nativeValidationWork)&&
-     (!nativeValidationRequested()||!softwareOnly||temporal.enabled||receiverRegion.enabled||rigidMotion.enabled||motion.certified))return false;
+  if((nativeAssist||nativeValidationGeometryBytes||nativeValidationScratchBytes||nativeValidationBuildWork||nativeValidationWork)&&
+     (!nativeExperimentRequested()||!softwareOnly||temporal.enabled||receiverRegion.enabled||rigidMotion.enabled||motion.certified))return false;
   if(!reactiveHistory.valid()||(automaticReactiveTemporal&&!automaticStaticTemporal)||
      (automaticDeformedTemporal&&!automaticReactiveTemporal)||
      temporal.reactiveGeometryCertified!=reactiveHistory.enabled()||

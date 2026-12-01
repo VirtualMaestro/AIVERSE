@@ -95,6 +95,23 @@ inline constexpr char hybridAoSoftwareTraceBody[]=R"S(
  if(!(l>0.999&&l<1.001&&start>=0.0&&end>start&&end<=1e6))return;
  vec3 o=r.originMax.xyz-originPadding.xyz,d=r.directionEpsilon.xyz;
  if(!(abs(o.x)<=1e6&&abs(o.y)<=1e6&&abs(o.z)<=1e6))return;
+#ifdef AO_NATIVE_PREFIX
+ // Only a conservative software HIT on a strictly shorter segment can
+ // certify the original segment's nearest hit. Never accept prefix misses.
+ // Hardware distance was merely a hint for choosing the shorter segment.
+ Ray pr=prefixRays[i];Evidence pe=prefixEvidence[i];
+ float pt=pe.distance.x,cut=pr.originMax.w;
+ bool sameRay=pr.directionEpsilon.w==start;
+ for(uint k=0u;k<3u;++k)
+  sameRay=sameRay&&pr.originMax[k]==r.originMax[k]&&pr.directionEpsilon[k]==r.directionEpsilon[k];
+ float margin=2.0*settings.x+0.00001*max(1.0,abs(pt));
+ if(sameRay&&cut>start&&cut<end&&pe.validity.x==1u&&pe.validity.y==1u&&
+    pe.validity.z==1u&&pe.validity.w==0u&&pt>start&&cut-pt>margin){
+  outputs[i]=pe;return;
+ }
+ // Unknown, miss, exhausted prefix budget, malformed data or no useful
+ // hardware hint: execute the entire original conservative traversal.
+#endif
  uint stack[64];uint top=1u,visits=0u;stack[0]=traversal.x;
  bool found=false,uncertain=false;float best=end;
 #ifdef AO_TRANSMISSION
@@ -212,11 +229,12 @@ inline std::string hybridAoSoftwareTraceBodyFor(bool alpha){
  }
  return body;
 }
-inline std::string hybridAoSoftwareTraceGLSL(bool instanced=false,bool alpha=false,bool transmission=false){
- if(transmission&&!alpha)return {};
+inline std::string hybridAoSoftwareTraceGLSL(bool instanced=false,bool alpha=false,bool transmission=false,bool nativePrefix=false){
+ if((transmission&&!alpha)||(nativePrefix&&(!instanced||alpha||transmission)))return {};
  const auto body=hybridAoSoftwareTraceBodyFor(alpha);if(body.empty())return {};
  return std::string("#version 450\n")+(instanced?"#define AO_INSTANCED 1\n":"")+
-  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+(transmission?"#define AO_TRANSMISSION 1\n":"")+R"S(
+  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+(transmission?"#define AO_TRANSMISSION 1\n":"")+
+  (nativePrefix?"#define AO_NATIVE_PREFIX 1\n":"")+R"S(
 layout(local_size_x=64) in;
 struct Triangle{vec4 a,b,c;};struct Node{vec4 lo,hi;uvec4 links;};
 struct Ray{vec4 originMax,directionEpsilon;};struct Evidence{vec4 distance;uvec4 validity;};
@@ -233,14 +251,19 @@ struct AlphaTriangle{vec4 uv01,uv2Alpha01,alpha2CutoffError;uvec4 page;};
 layout(std430,binding=5) readonly buffer AT{AlphaTriangle alphaTriangles[];};
 layout(std430,binding=6) readonly buffer AC{uint alphaTexels[];};
 #endif
+#ifdef AO_NATIVE_PREFIX
+layout(std430,binding=5) readonly buffer PR{Ray prefixRays[];};
+layout(std430,binding=6) readonly buffer PE{Evidence prefixEvidence[];};
+#endif
 layout(std140,binding=8) uniform Params{uvec4 counts;vec4 originPadding,settings;uvec4 traversal;vec4 transmissionSettings;};
 )S"+(alpha?hybridAoAlphaTraceMath:"")+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+body+"}";
 }
-inline std::string hybridAoSoftwareTraceMetal(bool instanced=false,bool alpha=false,bool transmission=false){
- if(transmission&&!alpha)return {};
+inline std::string hybridAoSoftwareTraceMetal(bool instanced=false,bool alpha=false,bool transmission=false,bool nativePrefix=false){
+ if((transmission&&!alpha)||(nativePrefix&&(!instanced||alpha||transmission)))return {};
  const auto body=hybridAoSoftwareTraceBodyFor(alpha);if(body.empty())return {};
  return std::string(instanced?"#define AO_INSTANCED 1\n":"")+
-  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+(transmission?"#define AO_TRANSMISSION 1\n":"")+R"S(#include <metal_stdlib>
+  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+(transmission?"#define AO_TRANSMISSION 1\n":"")+
+  (nativePrefix?"#define AO_NATIVE_PREFIX 1\n":"")+R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3
@@ -264,29 +287,40 @@ kernel void cs_main(const device Triangle* triangles [[buffer(0)]],const device 
 #ifdef AO_ALPHA_CUTOUT
  const device AlphaTriangle* alphaTriangles [[buffer(5)]],const device uint* alphaTexels [[buffer(6)]],
 #endif
+#ifdef AO_NATIVE_PREFIX
+ const device Ray* prefixRays [[buffer(5)]],const device Evidence* prefixEvidence [[buffer(6)]],
+#endif
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts,traversal=p.traversal;float4 originPadding=p.originPadding,settings=p.settings,transmissionSettings=p.transmissionSettings;
 )S"+body+"}";
 }
-inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool instanced=false,bool alpha=false,bool transmission=false){
- if(!hybridAoComputeBackend(dev,4u+(instanced?1u:0u)+(alpha?2u:0u)))return {};
- auto g=hybridAoSoftwareTraceGLSL(instanced,alpha,transmission),m=hybridAoSoftwareTraceMetal(instanced,alpha,transmission);
+inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool instanced=false,bool alpha=false,bool transmission=false,bool nativePrefix=false){
+ if(nativePrefix&&(!instanced||alpha||transmission||!dev.info().rayTracingHardware||
+    (dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)))return {};
+ if(!hybridAoComputeBackend(dev,4u+(instanced?1u:0u)+((alpha||nativePrefix)?2u:0u)))return {};
+ auto g=hybridAoSoftwareTraceGLSL(instanced,alpha,transmission,nativePrefix),m=hybridAoSoftwareTraceMetal(instanced,alpha,transmission,nativePrefix);
  if(g.empty()||m.empty())return {};
  gfx::ComputeDesc d{};
- d.glsl=g.c_str();d.msl=m.c_str();d.label=transmission?(instanced?"LumaWeave instanced transmission BVH AO":"LumaWeave transmission BVH AO"):
+ d.glsl=g.c_str();d.msl=m.c_str();d.label=nativePrefix?"LumaWeave native-assisted nearest AO":transmission?(instanced?"LumaWeave instanced transmission BVH AO":"LumaWeave transmission BVH AO"):
   alpha?(instanced?"LumaWeave instanced cutout BVH AO":"LumaWeave cutout BVH AO"):
   instanced?"LumaWeave instanced software BVH AO":"LumaWeave software BVH AO";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return createHybridAoPortableCompute(dev,d,hybridAoTraceBufferMask(instanced,alpha));
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return createHybridAoPortableCompute(dev,d,hybridAoTraceBufferMask(instanced,alpha||nativePrefix));
 }
 inline bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,const HybridAoSoftwareScene& s,
- HybridLightingBuffer rays,HybridLightingBuffer output,uint32_t count,float error,float tolerance,uint64_t work){
+ HybridLightingBuffer rays,HybridLightingBuffer output,uint32_t count,float error,float tolerance,uint64_t work,
+ HybridLightingBuffer prefixRays={},HybridLightingBuffer prefixEvidence={}){
+ const bool nativePrefix=prefixRays.handle.valid()||prefixEvidence.handle.valid()||prefixRays.bytes||prefixEvidence.bytes;
+ if(nativePrefix&&(!prefixRays.handle.valid()||!prefixEvidence.handle.valid()||s.historySource!=5||
+    !dev.info().rayTracingHardware||s.cutout()||s.transmission()))return false;
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!s.valid()||!count||
   (s.submissionFence&&(s.submissionFence!=dev.gpuSubmissionFence()||s.submissionFence<=dev.gpuCompletedFence()))||
   count>work/(s.visitWork()*s.maxVisits)||!(error>=s.distanceError&&error<=1e6f&&tolerance>=0&&tolerance<=1e6f))return false;
- HybridLightingBuffer b[]={s.triangles,s.nodes,rays,output,s.instances,s.alphaTriangles,s.alphaTexels};
- const unsigned bindings=s.cutout()?7u:s.instanced()?5u:4u;
+ HybridLightingBuffer b[]={s.triangles,s.nodes,rays,output,s.instances,
+  nativePrefix?prefixRays:s.alphaTriangles,nativePrefix?prefixEvidence:s.alphaTexels};
+ const unsigned bindings=(s.cutout()||nativePrefix)?7u:s.instanced()?5u:4u;
  uint64_t required[]={uint64_t(s.triangleCount)*48,uint64_t(s.nodeCount)*48,uint64_t(count)*32,uint64_t(count)*32,
-  uint64_t(s.instanceCount)*64,uint64_t(s.triangleCount)*64,uint64_t(s.alphaTexelCount)*4};
+  uint64_t(s.instanceCount)*64,nativePrefix?uint64_t(count)*32:uint64_t(s.triangleCount)*64,
+  nativePrefix?uint64_t(count)*32:uint64_t(s.alphaTexelCount)*4};
  for(unsigned i=0;i<bindings;++i){
   if(i==4&&!s.instanced())continue;
   gfx::BufferInfo info{};

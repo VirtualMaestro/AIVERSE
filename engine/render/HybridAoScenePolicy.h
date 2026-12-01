@@ -32,6 +32,7 @@ struct SceneAoPolicy {
  bool deformedTemporal{}; // actual GPU posed support; effective only with both history switches
  uint32_t regionHalfExtent{32},regionHalfHeight{8};
  bool nativeValidation{}; // diagnostic only; primary Auto mode
+ bool nativeAssist{}; // experimental nearest-prefix proof; validation takes priority
  uint32_t nativeValidationGeometryMiB{128},nativeValidationScratchMiB{32};
  uint32_t nativeValidationBuildMegaWork{64},nativeValidationMegaWork{8};
  bool valid()const{

@@ -118,10 +118,11 @@ public:
    capture.customSourcesCertified=policy_.customSourcesCertified;
    capture.includeRegisteredSources=false;capture.excludePostOpaqueOverlays=true;
    capture.trackStableSceneRevision=!region.enabled;
-   capture.prepareNativeOpaquePlan=policy_.nativeValidation&&policy_.mode==SceneAoMode::Auto&&
+   capture.prepareNativeOpaquePlan=(policy_.nativeValidation||policy_.nativeAssist)&&policy_.mode==SceneAoMode::Auto&&
      d.info().rayTracingHardware&&d.info().rayTracing&&!region.enabled&&
      !policy_.cutout()&&!policy_.customSourcesCertified&&!policy_.temporal;
    if(capture.prepareNativeOpaquePlan){
+    settings.nativeAssist=policy_.nativeAssist&&!policy_.nativeValidation;
     settings.nativeValidationGeometryBytes=sceneAoMiB(policy_.nativeValidationGeometryMiB);
     settings.nativeValidationScratchBytes=sceneAoMiB(policy_.nativeValidationScratchMiB);
     settings.nativeValidationBuildWork=uint64_t(policy_.nativeValidationBuildMegaWork)*1000000;
@@ -171,6 +172,11 @@ public:
             backend_==gfx::Backend::GLES3?" / GLES":"";
    status_+=" "+std::to_string(plan_.width)+"x"+std::to_string(plan_.height);
    if(renderer.automaticOpaqueAoReceiverRegion().enabled)status_+=" · regional";
+   if(policy_.nativeAssist&&!policy_.nativeValidation){
+    const auto assist=post.hybridAoNativeAssistReport();
+    status_+=" · native-assisted: ";
+    status_+=assist.encoded?"prefix/fallback encoded":assist.sceneReady?"software fallback":assist.requested?"scene unavailable":"unsupported policy/device";
+   }
    if(policy_.nativeValidation){
     const auto validation=post.hybridAoNativeValidationReport();
     status_+=" · native validation: ";

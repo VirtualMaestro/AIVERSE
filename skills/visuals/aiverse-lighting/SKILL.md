@@ -212,3 +212,13 @@ using diagnostic evidence for HDR. The 32-byte asynchronous GPU summary
 reports agreed hits/misses, conflicts, unknown and global validity only for a
 completed view/fence. LENS secondary cameras do not run this diagnostic.
 See the NativeOpaque handoff for limits and remaining physical acceptance.
+
+Experimental `nativeAssist=true` in primary Auto mode uses native hits only
+as shorter-segment hints. The conservative software prefix tracer must
+prove a nearest hit inside the shortened segment; prefix misses, uncertain
+hits and failed proofs use the ordinary full-ray traversal. No native miss
+is accepted, no hardware distance is copied to evidence, and no diagnostic
+agreement promotes native-only tracing. Off by default; nativeValidation
+has priority. Existing native experiment budgets bound extra scratch and
+worst-case prefix work. See the NativeOpaque handoff for numerical scope
+and deferred physical acceptance.
