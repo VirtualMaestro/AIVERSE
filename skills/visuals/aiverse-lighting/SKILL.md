@@ -163,10 +163,12 @@ route until their respective proof is available. See
 Enable temporal, reactiveTemporal and deformedTemporal together for certified
 complete opaque presentations. Skinning, baked palettes, sparse morphs and
 supported VIVID compute vertex streams use the actual gathered TLAS leaf
-bounds, not approximate CPU pose/culling bounds. The union of current posed
-support is stored in each fenced history slot and invalidates history
-together with the previous consumed slot's support. Empty current support
-does not discard the old occupied region. Up to 128 posed primitive
+bounds, not approximate CPU pose/culling bounds. Up to four spatial groups
+of current posed support are stored in each fenced history slot and invalidate
+history together with all previous consumed slot groups. Small sets retain one
+box per primitive; larger sets bin centroids along their longest axis and keep
+whole leaf bounds. Empty current support does not discard old occupied regions.
+Up to 128 posed primitive
 instances; excess, unproved sources or missing leaf mappings disable
 temporal proof, never truncate occluders. This path preserves history
 outside the changed support; it does not claim per-vertex motion history

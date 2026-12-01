@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoAlphaAbi.h"
+#include "HybridAoReactiveHistory.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -93,8 +94,14 @@ inline SceneAoPlan planSceneAo(const SceneAoPolicy& p,uint32_t width,uint32_t he
    // Optional history never reduces receiver resolution or forces raw AO
    // off. Three 80-byte fenced history slots; independent logical work cap.
    const uint64_t hb=sceneAoMiB(p.historyMiB),hw=uint64_t(p.historyMegaWork)*1000000;
-   const uint64_t records=n+((p.reactiveTemporal&&p.deformedTemporal)?1ull:0ull);
-   if(p.temporal&&!p.cutout()&&!p.customSourcesCertified&&records<=hb/240&&n<=hw/10){
+   const bool posed=p.reactiveTemporal&&p.deformedTemporal;
+   const uint64_t records=n+(posed?kHybridAoPoseHistoryBoxes:0u);
+   const uint64_t poseBase=posed?hybridAoPoseHistoryBuildWork(0):0;
+   const uint64_t pixelWork=10+(posed?kHybridAoPoseHistoryMembershipWork:0u);
+   // Minimum history cost. The owner additionally charges actual rigid
+   // dirty boxes and actual posed source count before dispatch.
+   if(p.temporal&&!p.cutout()&&!p.customSourcesCertified&&records<=hb/240&&
+      hw>=poseBase&&n<=(hw-poseBase)/pixelWork){
     r.historyBytes=hb;r.historyWork=hw;
    }
    return r;

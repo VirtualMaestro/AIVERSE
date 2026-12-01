@@ -29,36 +29,68 @@ struct alignas(16) HybridAoPoseHistoryParams {
  uint32_t leaves[kHybridAoReactivePoseSources]{};
 };
 static_assert(kHybridAoReactivePoseSources==128&&sizeof(HybridAoPoseHistoryParams)==544);
-// A single invocation reduces the actual conservative TLAS leaf AABBs,
-// not approximate skin/morph CPU bounds. Store one union in an extra
-// 80-byte History record. Empty=0, valid=1, invalid=-1. Invalid bounds
-// disable ALL temporal reuse but do not modify current AO evidence.
+// A single invocation partitions actual conservative TLAS leaf AABBs,
+// not approximate skin/morph CPU bounds. Each of four 80-byte trailers
+// stores a spatial union. Empty=0, valid=1, invalid=-1. Any invalid
+// trailer rejects ALL temporal reuse but does not modify current evidence.
+// Both shaders use the same fixed group count and history record ABI.
+static_assert(kHybridAoPoseHistoryBoxes==4);
 inline constexpr char hybridAoPoseHistoryBody[]=R"S(
  if(i!=0u)return;
  History h;
  h.ao.visibility=vec4(0.0);h.ao.bentNormal=vec4(0.0);
  h.positionAge=vec4(0.0,0.0,0.0,-1.0);h.normal=vec4(0.0);h.identity=uvec4(0u);
- history[counts.z]=h;
- if(counts.x==0u){h.positionAge.w=0.0;history[counts.z]=h;return;}
+ // Seed every record invalid first: an early return cannot leave stale
+ // occupied support or silently omit any submitted leaf.
+ for(uint k=0u;k<4u;++k)history[counts.z+k]=h;
  if(counts.x>128u)return;
- vec3 lo=vec3(1e6),hi=vec3(-1e6);
+ vec3 centerLo=vec3(1e6),centerHi=vec3(-1e6);
  for(uint j=0u;j<counts.x;++j){
   uint address=LEAF(j);if(address>=counts.y)return;
   Node b=nodes[address];
   if(b.links.y!=0xffffffffu||b.links.z>=counts.y)return;
   for(uint k=0u;k<3u;++k)
    if(!(b.lo[k]<=b.hi[k]&&abs(b.lo[k])<=1e6&&abs(b.hi[k])<=1e6))return;
-  lo=min(lo,b.lo.xyz);hi=max(hi,b.hi.xyz);
+  vec3 center=b.lo.xyz*0.5+b.hi.xyz*0.5;
+  centerLo=min(centerLo,center);centerHi=max(centerHi,center);
+ }
+ // Small sets keep one box per primitive. Larger sets are assigned by
+ // centroid along the longest centroid axis, irrespective of draw order.
+ // Membership affects conservatism only: each entire leaf AABB is kept.
+ vec3 span=centerHi-centerLo;
+ uint axis=span.y>span.x?1u:0u;
+ if(span.z>span[axis])axis=2u;
+ vec3 binLo[4],binHi[4];uint occupied[4];
+ for(uint k=0u;k<4u;++k){
+  binLo[k]=vec3(1e6);binHi[k]=vec3(-1e6);occupied[k]=0u;
+ }
+ for(uint j=0u;j<counts.x;++j){
+  Node b=nodes[LEAF(j)];
+  uint bucket=0u;
+  if(counts.x<=4u)bucket=j;
+  else if(span[axis]>0.0){
+   float center=b.lo[axis]*0.5+b.hi[axis]*0.5;
+   float t=clamp((center-centerLo[axis])/span[axis],0.0,1.0);
+   bucket=min(uint(t*4.0),3u);
+  }
+  binLo[bucket]=min(binLo[bucket],b.lo.xyz);
+  binHi[bucket]=max(binHi[bucket],b.hi.xyz);
+  occupied[bucket]=1u;
  }
  // Host halo includes AO range, certified numerical errors and a
  // one-metre conservative float boundary slack. Bounds are converted
  // from the exact published regional origin to receiver world space.
- lo=lo+originHalo.xyz-vec3(originHalo.w);
- hi=hi+originHalo.xyz+vec3(originHalo.w);
- for(uint k=0u;k<3u;++k)
-  if(!(lo[k]<=hi[k]&&abs(lo[k])<=2000000.0&&abs(hi[k])<=2000000.0))return;
- h.positionAge=vec4(lo,1.0);h.normal=vec4(hi,1.0);
- history[counts.z]=h;
+ for(uint k=0u;k<4u;++k){
+  h.positionAge=vec4(0.0);h.normal=vec4(0.0);
+  if(occupied[k]!=0u){
+   vec3 lo=binLo[k]+originHalo.xyz-vec3(originHalo.w);
+   vec3 hi=binHi[k]+originHalo.xyz+vec3(originHalo.w);
+   for(uint c=0u;c<3u;++c)
+    if(!(lo[c]<=hi[c]&&abs(lo[c])<=2000000.0&&abs(hi[c])<=2000000.0))return;
+   h.positionAge=vec4(lo,1.0);h.normal=vec4(hi,1.0);
+  }
+  history[counts.z+k]=h;
+ }
 )S";
 inline constexpr char hybridAoPoseHistoryTypes[]=R"S(
 struct Node{vec4 lo,hi;uvec4 links;};
@@ -105,10 +137,10 @@ inline bool encodeHybridAoPoseHistoryBounds(gfx::Device& d,gfx::ComputeHandle pi
  if(!pipeline.valid()||!d.gpuHealthy()||!fence||fence<=d.gpuCompletedFence()||
     !in.matches(proof,fence)||!pixels||pixels>UINT32_MAX/80||
     !target.handle.valid()||target.handle.id==in.nodes.handle.id||
-    (uint64_t(pixels)+1)>target.bytes/80)return false;
+    (uint64_t(pixels)+kHybridAoPoseHistoryBoxes)>target.bytes/80)return false;
  gfx::BufferInfo nodes{},dst{};
  if(!d.bufferInfo(in.nodes.handle,nodes)||!d.bufferInfo(target.handle,dst)||
-    in.nodeCount>nodes.logicalBytes/48||(uint64_t(pixels)+1)>dst.logicalBytes/80)return false;
+    in.nodeCount>nodes.logicalBytes/48||(uint64_t(pixels)+kHybridAoPoseHistoryBoxes)>dst.logicalBytes/80)return false;
  HybridAoPoseHistoryParams u{};
  u.counts[0]=in.packet.count;u.counts[1]=in.nodeCount;u.counts[2]=pixels;
  std::copy(in.origin.begin(),in.origin.end(),u.originHalo);u.originHalo[3]=proof.halo;

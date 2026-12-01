@@ -28,3 +28,43 @@ handoff index are updated. The source path is wired; compilation, Metal/
 Vulkan/GLES shader and image acceptance, history disappearance/overflow,
 budget pressure and validation of all supported pose variants are deferred
 until the feature phase ends. No build/test run and no main merge.
+
+## Spatially partitioned GPU pose history
+
+Follow-up from `996d5a8c`. Replaces the single union trailer with four
+fixed 80-byte History records per slot (960 bytes total across three slots,
+720 more than the initial single-union mode). Non-posed modes allocate no
+trailers. For up to four posed leaves the kernel stores each whole leaf
+separately. Larger sets use four bins along the longest axis of the exact
+TLAS leaf-centroid extent. The bin includes the entire leaf AABB and is
+expanded by the certified world-space halo. No source sorting, CPU bounds,
+readback, extra binding, pose evaluation or geometry-cache changes.
+
+Every trailer is initialized invalid before any source validation. The
+kernel validates every pinned leaf, then writes occupied or explicitly empty
+records. Any invalid record prevents all history reuse; no malformed leaf
+or overflow can silently disappear. The shader tests all current and previous
+slot groups at both receiver positions. A group's index need not be stable
+between frames: only the union of occupied support matters. Removal, addition
+and repartition preserve prior support via the existing fenced slots. The
+compositor still receives exactly the receiver pixel records. The existing
+128-source limit and capture/coverage restrictions are unchanged.
+
+Budget accounting uses four trailer records per slot, a bounded two-pass
+reduction (four records + twice the source count in logical work units),
+and sixteen extra membership work units per receiver. The native planner
+checks minimum posed-history cost; the temporal owner charges actual pose
+count and rigid dirty boxes. Dispatch validates both buffer declarations and
+logical buffer extents. A history budget failure keeps the raw AO path.
+The 384-byte temporal uniform ABI and 544-byte reduction uniform ABI remain
+unchanged. Studio help and the existing lighting skill describe the new
+behavior. The four-bin approximation may still merge separated objects in
+one bin; it does not certify per-vertex motion.
+
+Changed files: `HybridAoReactiveHistory.h`,
+`LumaWeaveHybridAoPoseHistoryBounds.h`, `LumaWeaveHybridAoTemporal.h`,
+`HybridAoScenePolicy.h`, Studio Lighting controls, lighting skill and this
+handoff. Feature-only stage: no engine build, shader compilation, physical GPU
+acceptance or main merge. Final QA must cover separated clusters, more than
+four sources, zero/removed sources, malformed leaves, memory/work refusal,
+rigid/posed mixed frames and Metal/Vulkan/GLES image/age parity.

@@ -13,6 +13,13 @@ namespace aiverse::render::hybrid {
 // ray-tracing proxy surfaces. They only prohibit reuse of an old AO estimate.
 inline constexpr uint32_t kHybridAoReactiveBoxes=8;
 inline constexpr uint32_t kHybridAoReactivePoseSources=128;
+// Fixed GPU spatial groups, stored after the temporal receiver pixels.
+// Four membership checks per group (current/prior position x current/prior slot).
+inline constexpr uint32_t kHybridAoPoseHistoryBoxes=4;
+inline constexpr uint32_t kHybridAoPoseHistoryMembershipWork=4*kHybridAoPoseHistoryBoxes;
+inline constexpr uint64_t hybridAoPoseHistoryBuildWork(uint32_t sources)noexcept{
+ return kHybridAoPoseHistoryBoxes+2ull*sources;
+}
 struct HybridAoReactiveBox {
  std::array<float,3> lo{},hi{};
  bool valid()const noexcept {

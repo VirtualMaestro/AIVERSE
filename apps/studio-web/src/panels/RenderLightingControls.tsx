@@ -169,7 +169,7 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
                 <option value="on">Use exact GPU pose bounds</option>
               </StudioSelect>
             </StudioField>}
-            <StudioAlert>Reactive history resets around old and new rigid bounds and, when enabled, the union of actual GPU pose bounds. At most 128 posed primitives. Missing proof, unsupported geometry, camera jumps and exhausted budgets use raw AO or exact static history.</StudioAlert>
+            <StudioAlert>Reactive history resets around old and new rigid bounds and, when enabled, up to four spatial groups of actual GPU pose bounds. At most 128 posed primitives. Missing proof, unsupported geometry, camera jumps and exhausted budgets use raw AO or exact static history.</StudioAlert>
             {([['historyMiB','History memory (MiB)',1,512,1],['historyMegaWork','History work (million units)',1,4096,1],
                ['historyFrames','Maximum history frames',1,64,1],['historyWeight','History blend',0,.99,.01]] as const).map(([key,label,min,max,step]) =>
               <StudioField key={key} label={label} htmlFor={'hybrid-ao-'+key}>

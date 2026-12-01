@@ -71,7 +71,7 @@ struct alignas(16) HybridAoTemporalUniforms {
  float reactiveHi[kHybridAoReactiveBoxes][4]{};
  uint32_t gpuControl[4]{}; // extra pose-bounds trailer present, reserved
 };
-static_assert(kHybridAoReactiveBoxes==8&&sizeof(HybridAoTemporalUniforms)==384);
+static_assert(kHybridAoReactiveBoxes==8&&kHybridAoPoseHistoryBoxes==4&&sizeof(HybridAoTemporalUniforms)==384);
 inline constexpr char hybridAoTemporalFunctions[]=R"S(
 bool aoValid(vec4 a,float minConfidence){
  return a.x>=0.0&&a.x<=1.0&&a.y>=minConfidence&&a.y<=1.0&&a.z>=0.0&&a.z<=a.w&&a.w<=1.0;
@@ -125,7 +125,8 @@ inline constexpr char hybridAoTemporalBody[]=R"S(
   if(inReactiveBox(pos,REACTIVE_LO(k).xyz,REACTIVE_HI(k).xyz))correspondence=false;
  if(gpuControl.x==1u&&extent.z==1u){
   uint trailer=extent.x*extent.y;
-  if(inPoseSupport(pos,outputHistory[trailer])||inPoseSupport(pos,previous[trailer]))correspondence=false;
+  for(uint k=0u;k<4u;++k)
+   if(inPoseSupport(pos,outputHistory[trailer+k])||inPoseSupport(pos,previous[trailer+k]))correspondence=false;
  }
  if(extent.z==1u&&correspondence){
   vec4 clip=previousViewProjection*vec4(priorPos,1.0);
@@ -141,8 +142,9 @@ inline constexpr char hybridAoTemporalBody[]=R"S(
      if(inReactiveBox(h.positionAge.xyz,REACTIVE_LO(k).xyz,REACTIVE_HI(k).xyz))priorStable=false;
     if(gpuControl.x==1u){
      uint trailer=extent.x*extent.y;
-     if(inPoseSupport(h.positionAge.xyz,outputHistory[trailer])||
-        inPoseSupport(h.positionAge.xyz,previous[trailer]))priorStable=false;
+     for(uint k=0u;k<4u;++k)
+      if(inPoseSupport(h.positionAge.xyz,outputHistory[trailer+k])||
+         inPoseSupport(h.positionAge.xyz,previous[trailer+k]))priorStable=false;
     }
     if(priorStable&&h.positionAge.w>=1.0&&h.positionAge.w<=float(control.x)&&h.normal.w==1.0&&
        aoValid(h.ao.visibility,settings.w)&&(control.z==0u||sameIdentity(outH.identity,h.identity))&&
@@ -225,7 +227,7 @@ inline bool dispatchHybridAoTemporal(gfx::Device& dev,gfx::ComputeHandle p,Hybri
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!n||n>UINT32_MAX/4||
   u.control[3]>kHybridAoReactiveBoxes||u.gpuControl[0]>1||
   u.gpuControl[1]||u.gpuControl[2]||u.gpuControl[3]||
-  (u.control[2]&&(u.control[3]||u.gpuControl[0]))||n>budget/(10+2ull*u.control[3]+4ull*u.gpuControl[0])||
+  (u.control[2]&&(u.control[3]||u.gpuControl[0]))||n>budget/(10+2ull*u.control[3]+uint64_t(kHybridAoPoseHistoryMembershipWork)*u.gpuControl[0])||
   u.extent[0]>16384||u.extent[1]>16384||u.extent[2]>1||u.extent[3]>1||u.control[1]>1||u.control[2]>1||
   !u.control[0]||u.control[0]>64||!(u.settings[0]>0&&u.settings[0]<=1e6&&u.settings[1]>=0&&u.settings[1]<=1&&
   u.settings[2]>=0&&u.settings[2]<1&&u.settings[3]>0&&u.settings[3]<=1))return false;
@@ -237,7 +239,7 @@ inline bool dispatchHybridAoTemporal(gfx::Device& dev,gfx::ComputeHandle p,Hybri
  }
  HybridLightingBuffer b[]={raw,receivers,prev,out};uint64_t stride[]={32,48,80,80};
  for(unsigned i=0;i<4;++i){
-  const uint64_t records=n+(i>=2?u.gpuControl[0]:0u);
+  const uint64_t records=n+(i>=2?kHybridAoPoseHistoryBoxes*u.gpuControl[0]:0u);
   if(!b[i].handle.valid()||records>b[i].bytes/stride[i])return false;
   if(i>=2&&u.gpuControl[0]){gfx::BufferInfo info{};if(!dev.bufferInfo(b[i].handle,info)||records>info.logicalBytes/80)return false;}
   for(unsigned j=0;j<i;++j)if(b[i].handle.id==b[j].handle.id)return false;
@@ -312,9 +314,9 @@ public:
   HybridAoTemporalResult result{};
   const uint64_t n=uint64_t(request.width)*request.height,completed=dev.gpuCompletedFence(),fence=dev.gpuSubmissionFence();
   if(busy_||quarantined_||(device_&&device_!=&dev))return result;
-  const uint64_t poseWork=reactive.gpuBounds?1ull+reactive.poseSources:0;
-  const uint64_t pixelWork=10+2ull*reactive.count+(reactive.gpuBounds?4ull:0ull);
-  const uint64_t records=n+(reactive.gpuBounds?1ull:0ull);
+  const uint64_t poseWork=reactive.gpuBounds?hybridAoPoseHistoryBuildWork(reactive.poseSources):0;
+  const uint64_t pixelWork=10+2ull*reactive.count+(reactive.gpuBounds?kHybridAoPoseHistoryMembershipWork:0u);
+  const uint64_t records=n+(reactive.gpuBounds?kHybridAoPoseHistoryBoxes:0u);
   if(!settings.valid()||!request.baseValid()||!request.completeCoverage||!tableRevision||traceSource>9||
    !reactive.valid()||settings.reactiveGeometryCertified!=reactive.enabled()||
    (reactive.enabled()&&(!reactive.matches(settings.world,settings.sceneRevision,settings.sequence)||
@@ -383,8 +385,8 @@ public:
    if(bounded)result.encoded=dispatchHybridAoTemporal(dev,pipeline_,raw,receivers,e->slots[prev].buffer,e->slots[target].buffer,u,settings.workBudget-poseWork,motion.guides);
    result.historyUsed=result.encoded&&history;
    if(result.encoded){
-    // The trailer is not an AO pixel. Expose precisely the original ABI
-    // to the compositor, never the additional metadata record.
+    // The trailers are not AO pixels. Expose precisely the original ABI
+    // to the compositor, never the additional metadata records.
     auto pixels=e->slots[target].buffer;pixels.bytes=n*80;
     result.consumed=consume(pixels);
    }
