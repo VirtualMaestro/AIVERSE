@@ -499,7 +499,21 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             if (s.deformable && canPose && poseVertices && poseSource.valid())
                 preparePose(s, n, p, skinned, poseSource, poseSourceOffset, poseVertices, poseKey);
             if(capture){
-                if(capture->failed()||!capture->append(*dev_,s,d.persistentId,true,alpha)){reject();return;}
+                hybrid::HybridAoStaticMaterialIdentity stable{};
+                // Geometric normals on plain immutable PBR models have no
+                // hidden texture/graph/deformation dependency. Per-instance
+                // normal-affecting flags and material revisions are compared
+                // by value, not by the address of a temporary override.
+                if(!s.deformable&&!s.deforming&&!substitute&&!d.baked&&
+                   mat.shading==ShadingModel::Pbr&&mat.normalTex<0&&
+                   !mat.shaderGraph&&!mat.backOcclusion&&!alpha.enabled&&
+                   mat.alpha==AlphaMode::Opaque&&!mat.transparent&&
+                   std::isfinite(mat.roughness)){
+                    stable={m.materialRevision,d.materialOwnerKey,d.materialOwnerRevision,
+                            uint32_t(mi),uint32_t(mat.doubleSided),
+                            std::bit_cast<uint32_t>(mat.roughness)};
+                }
+                if(capture->failed()||!capture->append(*dev_,s,d.persistentId,true,alpha,stable)){reject();return;}
             }else if (transient) rtScene_->addExternal(s); else rtScene_->add(s);
         }
     }

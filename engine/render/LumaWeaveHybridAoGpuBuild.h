@@ -90,6 +90,9 @@ struct HybridAoGpuGeometrySnapshot {
  uint32_t arenaInstances{}; // fixed record capacity including in-flight generations
  HybridAoGpuQualityPolicy quality{}; // regional Morton only; advisory, bounded
  std::shared_ptr<const HybridAoAlphaAtlas> alphaAtlas; // immutable region-wide layout/content
+ // Nonzero only for the automatic renderer's exact rigid opaque source
+ // proof. Not a certificate for raw geometry or independent native RT.
+ uint64_t staticSceneRevision{};
 };
 // A complete balanced binary heap, 1..8 triangles per leaf. No spatial
 // sorting in this baseline; feed spatially ordered source ranges for quality.

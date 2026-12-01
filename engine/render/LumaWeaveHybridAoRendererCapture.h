@@ -32,6 +32,7 @@ struct HybridAoAutomaticCaptureSettings {
  std::shared_ptr<const HybridAoAlphaAtlas> alphaAtlas;
  std::function<std::optional<HybridAoAlphaPage>(const Model&,const Material&)> alphaPageResolver;
  HybridAoResourceAlphaPolicy resourceAlpha{}; // mutually exclusive with manual atlas/resolver
+ bool trackStableSceneRevision{}; // exact immutable opaque source proof
 };
 // Preserve the first refusal until begin/reset, without storing borrowed
 // model pointers or allocating on the draw path.
@@ -71,6 +72,14 @@ struct HybridAoAutomaticCaptureStats {
  uint32_t alphaAtlasTexels{},alphaAtlasPages{},alphaSpatialPages{};
  bool rejected{},published{};
  HybridAoCaptureRejection rejection{HybridAoCaptureRejection::None};
+ uint64_t staticSceneRevision{};
+ bool reusedStaticRevision{};
+};
+struct HybridAoStaticMaterialIdentity {
+ uint64_t modelRevision{},overrideOwner{},overrideRevision{};
+ uint32_t materialIndex{},normalFlags{},roughnessBits{};
+ bool valid()const{return modelRevision!=0;}
+ bool operator==(const HybridAoStaticMaterialIdentity&)const=default;
 };
 inline bool hybridAoStorageBindable(gfx::Device& d,gfx::BufferHandle h){
  gfx::BufferInfo info{};
@@ -91,7 +100,54 @@ class HybridAoRendererCapture {
   uint32_t job{UINT32_MAX};
   bool storageBindable{};
   HybridAoAlphaSource alpha{};
+  HybridAoStaticMaterialIdentity staticMaterial{};
  };
+ struct StaticEntry {
+  uint64_t geometryId{};
+  std::array<float,16> world{};
+  HybridAoStaticMaterialIdentity material{};
+  bool operator==(const StaticEntry&)const=default;
+ };
+ struct StaticScene {
+  uint64_t source{},revision{},lastToken{};
+  std::array<float,3> origin{};
+  std::array<float,4> numerics{};
+  uint32_t visits{};
+  std::vector<StaticEntry> entries;
+ };
+ StaticScene lastStatic_{};
+ void forgetStatic() noexcept {lastStatic_={};}
+ void recordStaticRevision(HybridAoGpuGeometrySnapshot& next,uint64_t token){
+  // Never reuse raw/custom/alpha/deformed sources, excluded depth geometry
+  // or unknown material normals. Comparison is exact, not a hash.
+  if(!config_.trackStableSceneRevision||config_.customSourcesCertified||
+     config_.includeRegisteredSources||config_.certificate.alphaCutoutCertified||
+     stats_.excluded||items_.empty()){
+   forgetStatic();return;
+  }
+  StaticScene current{};
+  current.source=config_.sourceId;current.lastToken=token;current.revision=token;
+  std::copy_n(config_.origin,3,current.origin.begin());
+  const auto& c=config_.certificate;
+  current.numerics={c.boundsPadding,c.distanceError,c.barycentricGuard,c.parallelGuard};
+  current.visits=c.maxVisits;current.entries.reserve(items_.size());
+  for(const auto& item:items_){
+   if(item.topology!=1||item.revision!=1||item.job!=UINT32_MAX||item.alpha.enabled||
+      !item.staticMaterial.valid()){
+    forgetStatic();return;
+   }
+   current.entries.push_back({item.id,item.world,item.staticMaterial});
+  }
+  const bool same=lastStatic_.source==current.source&&lastStatic_.revision&&
+   token>lastStatic_.lastToken&&lastStatic_.origin==current.origin&&
+   lastStatic_.numerics==current.numerics&&lastStatic_.visits==current.visits&&
+   lastStatic_.entries==current.entries;
+  if(same)current.revision=lastStatic_.revision;
+  lastStatic_=std::move(current);
+  next.certificate.geometryRevision=lastStatic_.revision;
+  next.staticSceneRevision=lastStatic_.revision;
+  stats_.staticSceneRevision=lastStatic_.revision;stats_.reusedStaticRevision=same;
+ }
  HybridAoAutomaticCaptureSettings config_{};
  HybridAoAutomaticCaptureStats stats_{};
  HybridAoAutoAlphaAtlas autoAlpha_;
@@ -145,7 +201,7 @@ public:
  uint64_t nextPoseKey()const{return uint64_t(items_.size())+1;}
  void reject(HybridAoCaptureRejection reason=HybridAoCaptureRejection::Producer) noexcept {
   if(!stats_.rejected)stats_.rejection=reason;
-  failed_=true;stats_.rejected=true;
+  failed_=true;stats_.rejected=true;forgetStatic();
  }
  void excluded(){++stats_.excluded;}
  void resetScene(){
@@ -153,7 +209,7 @@ public:
   config_.alphaPageResolver=nullptr;config_.alphaAtlas.reset();autoAlpha_.cancel();
  }
  void invalidateModels(){
-  identities_.clear();if(active_)reject(HybridAoCaptureRejection::Invalidated);
+  identities_.clear();forgetStatic();if(active_)reject(HybridAoCaptureRejection::Invalidated);
  }
  bool begin(gfx::Device& d,const HybridAoAutomaticCaptureSettings& cfg){
   const uint64_t fence=d.gpuSubmissionFence();
@@ -191,7 +247,7 @@ public:
  // modelPrimitive: ownerRevision is the Model::geometryRevision contract;
  // dynamic raw meshes/custom streams are never treated as immutable.
  bool append(gfx::Device& d,const RtSourceItem& s,uint64_t persistentId,bool modelPrimitive,
-             const HybridAoAlphaSource& alpha={}){
+             const HybridAoAlphaSource& alpha={},const HybridAoStaticMaterialIdentity& staticMaterial={}){
   if(!active()||failed_)return false;
   const bool opacityMatches=alpha.enabled?
    (s.mask==(alpha.fractional()?gfx::kAccelMaskTransparent:gfx::kAccelMaskAlphaTested)&&!s.geometry.opaque):
@@ -253,6 +309,7 @@ public:
   it.revision=(posed||!modelPrimitive)?epoch_:1;
   it.topology=modelPrimitive?1:0;
   it.job=posed?s.poseJob:UINT32_MAX;it.storageBindable=storage;it.alpha=alpha;
+  it.staticMaterial=staticMaterial;
   items_.push_back(it);++stats_.primitives;if(posed)++stats_.deformed;if(alpha.enabled)++stats_.alphaPrimitives;if(alpha.fractional())++stats_.transmissionPrimitives;
   return true;
  }
@@ -315,11 +372,12 @@ public:
    stats_.alphaAtlasPages=autoAlpha_.pageCount();stats_.alphaSpatialPages=autoAlpha_.spatialPageCount();
   }
   stats_.alphaAtlasTexels=next.alphaAtlas?uint32_t(next.alphaAtlas->texels.size()):0;
+  recordStaticRevision(next,token);
   stats_.uniqueGeometry=uint32_t(next.chunks.size());stats_.published=true;
   out=std::move(next);return true;
  }
  void shutdown(gfx::Device& d){
-  deform_.releaseAll(d);resetScene();autoAlpha_.reset();identities_.clear();device_=nullptr;
+  deform_.releaseAll(d);resetScene();forgetStatic();autoAlpha_.reset();identities_.clear();device_=nullptr;
  }
 };
 }

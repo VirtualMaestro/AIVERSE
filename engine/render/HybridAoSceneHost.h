@@ -76,6 +76,7 @@ public:
    capture.poseVertexBudget=plan_.poseBytes/sizeof(ModelVertex);
    capture.customSourcesCertified=policy_.customSourcesCertified;
    capture.includeRegisteredSources=false;capture.excludePostOpaqueOverlays=true;
+   capture.trackStableSceneRevision=true;
    capture.excludeNonOpaque=true;
    auto& cert=capture.certificate;
    cert.sceneToken=token;cert.geometryRevision=token;cert.maxVisits=policy_.maxVisits;
