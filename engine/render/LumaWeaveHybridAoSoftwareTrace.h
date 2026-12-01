@@ -2,13 +2,16 @@
 #include "LumaWeaveHybridAoOwner.h"
 #include "LumaWeaveHybridSdfBvh.h"
 #include "LumaWeaveHybridAoInstanceAbi.h"
+#include "LumaWeaveHybridAoAlphaAbi.h"
+#include "LumaWeaveHybridAoAlphaTrace.h"
 #include <algorithm>
 #include <cmath>
 namespace aiverse::render::hybrid {
 // Borrow an immutable existing SdfGpuBvhPacket (SdfBvhUpload or equivalent).
 // Host certifies the exact current AO occluder set, two-sided opaque material
 // semantics, tree topology/conservative bounds, coordinates and arithmetic
-// error. No alpha-cutout/transmissive or omitted occluders may be certified.
+// error. Optional certified cutouts are binary opaque/discard; no transmission
+// or omitted occluders may be certified.
 // Scene token is the current view token; revision identifies this snapshot
 // across frames. All borrowed buffers must survive the submission fence.
 struct HybridAoSoftwareScene {
@@ -19,17 +22,21 @@ struct HybridAoSoftwareScene {
  float boundsPadding{},distanceError{},barycentricGuard{1e-5f},parallelGuard{1e-6f};
  bool snapshotCertified{},opaqueTwoSided{},completeCoverage{},numericsCertified{};
  uint64_t submissionFence{}; // nonzero for a managed SDF BVH borrow
- uint32_t historySource{1}; // 1 external/shared upload, 2 CPU publication ring, 3 GPU build ring, 4 regional BLAS/TLAS, 5 instanced TLAS
+ uint32_t historySource{1}; // 1 external/shared upload, 2 CPU publication ring, 3 GPU build ring, 4 regional BLAS/TLAS, 5 instanced TLAS, 6 regional cutout, 7 instanced cutout
  uint32_t rootIndex{}; // absolute root in the node arena; zero for flat BVH
  HybridLightingBuffer instances{};
  uint32_t instanceCount{}; // arena extent, zero for non-instanced scenes
- bool instanced()const{return historySource==5;}
- uint64_t visitWork()const{return instanced()?24:10;}
+ HybridLightingBuffer alphaTriangles{},alphaTexels{};
+ uint32_t alphaTexelCount{};
+ bool alphaCutoutCertified{};
+ bool instanced()const{return historySource==5||historySource==7;}
+ bool cutout()const{return historySource==6||historySource==7;}
+ uint64_t visitWork()const{return cutout()?kHybridAoAlphaVisitWork:instanced()?24:10;}
  bool matchesView(uint64_t token,uint64_t fence)const{
   return valid()&&sceneToken==token&&(!submissionFence||submissionFence==fence);
  }
  bool valid()const{
-  if((historySource<1||historySource>5)||!snapshotCertified||!opaqueTwoSided||!completeCoverage||!numericsCertified||
+  if((historySource<1||historySource>7)||!snapshotCertified||!opaqueTwoSided||!completeCoverage||!numericsCertified||
    !sceneToken||!revision||!nodes.handle.valid()||!triangles.handle.valid()||nodes.handle.id==triangles.handle.id||
    !nodeCount||!triangleCount||rootIndex>=nodeCount||nodeCount>nodes.bytes/sizeof(SdfGpuNode)||triangleCount>triangles.bytes/sizeof(SdfGpuTriangle)||
    !maxVisits||maxVisits>65536)return false;
@@ -37,6 +44,13 @@ struct HybridAoSoftwareScene {
    if(!submissionFence||!instanceCount||instanceCount>65536||!instances.handle.valid()||instanceCount>instances.bytes/sizeof(HybridAoGpuInstanceRecord)||
       instances.handle.id==nodes.handle.id||instances.handle.id==triangles.handle.id)return false;
   }else if(instanceCount||instances.handle.valid())return false;
+  if(cutout()){
+   if(!submissionFence||!alphaCutoutCertified||!alphaTriangles.handle.valid()||!alphaTexels.handle.valid()||
+      !alphaTexelCount||alphaTexelCount>kHybridAoAlphaMaxTexels||triangleCount>4000000||
+      alphaTriangles.bytes<uint64_t(triangleCount)*64||alphaTexels.bytes<uint64_t(alphaTexelCount)*4)return false;
+   const gfx::BufferHandle a[]={nodes.handle,triangles.handle,instances.handle,alphaTriangles.handle,alphaTexels.handle};
+   for(unsigned i=0;i<5;++i)if(a[i].valid())for(unsigned j=0;j<i;++j)if(a[i].id==a[j].id)return false;
+  }else if(alphaCutoutCertified||alphaTexelCount||alphaTriangles.handle.valid()||alphaTexels.handle.valid())return false;
   for(float v:origin)if(!std::isfinite(v)||std::abs(v)>1e6f)return false;
   return boundsPadding>=0&&boundsPadding<=1e6f&&distanceError>=0&&distanceError<=1e6f&&
    barycentricGuard>=0&&barycentricGuard<=0.01f&&parallelGuard>0&&parallelGuard<=0.01f;
@@ -46,7 +60,7 @@ struct alignas(16) HybridAoSoftwareTraceParams {
  uint32_t counts[4]; // rays, triangles, nodes, max visits
  float originPadding[4]; // BVH local origin xyz; conservative AABB padding
  float settings[4]; // absolute distance error, max interval width, barycentric guard, parallel guard
- uint32_t traversal[4]; // absolute root node, instance capacity, reserved
+ uint32_t traversal[4]; // absolute root node, instance capacity, atlas texels, history source
 };
 static_assert(sizeof(HybridAoSoftwareTraceParams)==64);
 // Existing SDF BVH node/triangle ABI; AO uses a bounded segment traversal,
@@ -108,7 +122,16 @@ inline constexpr char hybridAoSoftwareTraceBody[]=R"S(
   if(!inInstance)return; // a TLAS leaf must reference an instance
 #endif
   for(uint j=first;j<first+n;++j){
-   Triangle tri=triangles[j];vec3 a=tri.b.xyz-tri.a.xyz,b=tri.c.xyz-tri.a.xyz,h=cross(d,b);
+   Triangle tri=triangles[j];
+   // GPU-generated triangles have explicit validity/tag words. CPU SDF
+   // packets use their existing ABI and must not be interpreted as tags.
+   if(traversal.w>=3u){
+    if(tri.a.w!=1.0||tri.b.w!=1.0)return;
+#ifndef AO_ALPHA_CUTOUT
+    if(tri.c.w!=1.0)return;
+#endif
+   }
+   vec3 a=tri.b.xyz-tri.a.xyz,b=tri.c.xyz-tri.a.xyz,h=cross(d,b);
    vec3 gn=cross(a,b);float area=length(gn),det=dot(a,h);
    if(!(area>0.0&&area<3.402823e38&&abs(det)<3.402823e38))return;
    vec3 s=o-tri.a.xyz;
@@ -135,8 +158,17 @@ inline constexpr char hybridAoSoftwareTraceBody[]=R"S(
  }else e.validity.x=1u;
  outputs[i]=e;
 )S";
-inline std::string hybridAoSoftwareTraceGLSL(bool instanced=false){
- return std::string("#version 450\n")+(instanced?"#define AO_INSTANCED 1\n":"")+R"S(
+inline std::string hybridAoSoftwareTraceBodyFor(bool alpha){
+ std::string body=hybridAoSoftwareTraceBody;
+ if(alpha){
+  const auto at=body.find("   if(!found||t<best)");
+  if(at!=std::string::npos)body.insert(at,hybridAoAlphaTraceHit);
+ }
+ return body;
+}
+inline std::string hybridAoSoftwareTraceGLSL(bool instanced=false,bool alpha=false){
+ return std::string("#version 450\n")+(instanced?"#define AO_INSTANCED 1\n":"")+
+  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+R"S(
 layout(local_size_x=64) in;
 struct Triangle{vec4 a,b,c;};struct Node{vec4 lo,hi;uvec4 links;};
 struct Ray{vec4 originMax,directionEpsilon;};struct Evidence{vec4 distance;uvec4 validity;};
@@ -148,13 +180,19 @@ layout(std430,binding=3) writeonly buffer D{Evidence outputs[];};
 struct Instance{vec4 i0,i1,i2,metrics;};
 layout(std430,binding=4) readonly buffer I{Instance instances[];};
 #endif
+#ifdef AO_ALPHA_CUTOUT
+struct AlphaTriangle{vec4 uv01,uv2Alpha01,alpha2CutoffError;uvec4 page;};
+layout(std430,binding=5) readonly buffer AT{AlphaTriangle alphaTriangles[];};
+layout(std430,binding=6) readonly buffer AC{uint alphaTexels[];};
+#endif
 layout(std140,binding=8) uniform Params{uvec4 counts;vec4 originPadding,settings;uvec4 traversal;};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S"+hybridAoSoftwareTraceBody+"}";
+)S"+(alpha?hybridAoAlphaTraceMath:"")+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridAoSoftwareTraceBodyFor(alpha)+"}";
 }
-inline std::string hybridAoSoftwareTraceMetal(bool instanced=false){
- return std::string(instanced?"#define AO_INSTANCED 1\n":"")+R"S(#include <metal_stdlib>
+inline std::string hybridAoSoftwareTraceMetal(bool instanced=false,bool alpha=false){
+ return std::string(instanced?"#define AO_INSTANCED 1\n":"")+
+  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+R"S(#include <metal_stdlib>
 using namespace metal;
+#define vec2 float2
 #define vec3 float3
 #define vec4 float4
 #define uvec4 uint4
@@ -164,19 +202,27 @@ struct Params{uint4 counts;float4 originPadding,settings;uint4 traversal;};
 #ifdef AO_INSTANCED
 struct Instance{float4 i0,i1,i2,metrics;};
 #endif
+#ifdef AO_ALPHA_CUTOUT
+struct AlphaTriangle{float4 uv01,uv2Alpha01,alpha2CutoffError;uint4 page;};
+#endif
+)S"+(alpha?hybridAoAlphaTraceMath:"")+R"S(
 kernel void aoSoftwareTrace(const device Triangle* triangles [[buffer(0)]],const device Node* nodes [[buffer(1)]],
  const device Ray* rays [[buffer(2)]],device Evidence* outputs [[buffer(3)]],
 #ifdef AO_INSTANCED
  const device Instance* instances [[buffer(4)]],
 #endif
+#ifdef AO_ALPHA_CUTOUT
+ const device AlphaTriangle* alphaTriangles [[buffer(5)]],const device uint* alphaTexels [[buffer(6)]],
+#endif
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts,traversal=p.traversal;float4 originPadding=p.originPadding,settings=p.settings;
-)S"+hybridAoSoftwareTraceBody+"}";
+)S"+hybridAoSoftwareTraceBodyFor(alpha)+"}";
 }
-inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool instanced=false){
+inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool instanced=false,bool alpha=false){
  if(!dev.gpuHealthy()||!dev.supportsCompute()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto g=hybridAoSoftwareTraceGLSL(instanced),m=hybridAoSoftwareTraceMetal(instanced);gfx::ComputeDesc d{};
- d.glsl=g.c_str();d.msl=m.c_str();d.label=instanced?"LumaWeave instanced software BVH AO":"LumaWeave software BVH AO";
+ auto g=hybridAoSoftwareTraceGLSL(instanced,alpha),m=hybridAoSoftwareTraceMetal(instanced,alpha);gfx::ComputeDesc d{};
+ d.glsl=g.c_str();d.msl=m.c_str();d.label=alpha?(instanced?"LumaWeave instanced cutout BVH AO":"LumaWeave cutout BVH AO"):
+  instanced?"LumaWeave instanced software BVH AO":"LumaWeave software BVH AO";
  d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return dev.createCompute(d);
 }
 inline bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,const HybridAoSoftwareScene& s,
@@ -184,19 +230,21 @@ inline bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!s.valid()||!count||
   (s.submissionFence&&(s.submissionFence!=dev.gpuSubmissionFence()||s.submissionFence<=dev.gpuCompletedFence()))||
   count>work/(s.visitWork()*s.maxVisits)||!(error>=s.distanceError&&error<=1e6f&&tolerance>=0&&tolerance<=1e6f))return false;
- HybridLightingBuffer b[]={s.triangles,s.nodes,rays,output,s.instances};
- const unsigned bindings=s.instanced()?5u:4u;
- uint64_t required[]={uint64_t(s.triangleCount)*48,uint64_t(s.nodeCount)*48,uint64_t(count)*32,uint64_t(count)*32,uint64_t(s.instanceCount)*64};
+ HybridLightingBuffer b[]={s.triangles,s.nodes,rays,output,s.instances,s.alphaTriangles,s.alphaTexels};
+ const unsigned bindings=s.cutout()?7u:s.instanced()?5u:4u;
+ uint64_t required[]={uint64_t(s.triangleCount)*48,uint64_t(s.nodeCount)*48,uint64_t(count)*32,uint64_t(count)*32,
+  uint64_t(s.instanceCount)*64,uint64_t(s.triangleCount)*64,uint64_t(s.alphaTexelCount)*4};
  for(unsigned i=0;i<bindings;++i){
+  if(i==4&&!s.instanced())continue;
   gfx::BufferInfo info{};
   if(!b[i].handle.valid()||b[i].bytes<required[i]||!dev.bufferInfo(b[i].handle,info)||info.logicalBytes<required[i])return false;
-  for(unsigned j=0;j<i;++j)if(b[i].handle.id==b[j].handle.id)return false;
+  for(unsigned j=0;j<i;++j)if(b[j].handle.valid()&&b[i].handle.id==b[j].handle.id)return false;
  }
  HybridAoSoftwareTraceParams u{{count,s.triangleCount,s.nodeCount,s.maxVisits},
-  {s.origin[0],s.origin[1],s.origin[2],s.boundsPadding},{error,tolerance,s.barycentricGuard,s.parallelGuard},{s.rootIndex,s.instanceCount,0,0}};
+  {s.origin[0],s.origin[1],s.origin[2],s.boundsPadding},{error,tolerance,s.barycentricGuard,s.parallelGuard},{s.rootIndex,s.instanceCount,s.alphaTexelCount,s.historySource}};
  if(!dev.beginCompute(p))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
- for(unsigned i=0;i<bindings;++i)dev.setComputeBuffer(i,b[i].handle);
+ for(unsigned i=0;i<bindings;++i)if(i!=4||s.instanced())dev.setComputeBuffer(i,b[i].handle);
  dev.setComputeUniforms(&u,sizeof u);return dev.dispatchChecked(count);
 }
 }
