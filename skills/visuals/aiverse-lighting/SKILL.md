@@ -174,3 +174,17 @@ temporal proof, never truncate occluders. This path preserves history
 outside the changed support; it does not claim per-vertex motion history
 on the deforming surface itself. No CPU readback or additional pose
 evaluation. See `docs/LumaWeaveMobileHybridAoDeformedHistory.md`.
+
+### Native opaque AO source preflight (not active tracing)
+Primary Auto mode on hardware RT may prepare an exact rigid opaque source
+plan from the same sealed automatic GPU snapshot as software AO. The plan
+includes all instances and deduplicated local chunks; no independent RT
+reflection registrations, distance selection, alpha, partial coverage,
+custom/raw sources or deformations. It carries the current view/fence and
+bounds the staging bytes/work. The new staging helpers use validated gather
+positions and locally generated indices, with one validity word per triangle.
+Never pass unchecked asset indices to an acceleration builder. Native
+query evidence must reject globally invalid staging before using a miss.
+The current scene host remains software-only; plan readiness is diagnostic,
+not proof of hardware numerical equivalence or GPU execution. See
+`docs/LumaWeaveMobileHybridAoNativeOpaque.md`.

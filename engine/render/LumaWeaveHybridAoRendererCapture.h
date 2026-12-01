@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoGpuSources.h"
+#include "LumaWeaveHybridAoNativeOpaquePlan.h"
 #include "LumaWeaveHybridAoAutoAlphaAtlas.h"
 #include "RtScene.h"
 #include <map>
@@ -35,6 +36,9 @@ struct HybridAoAutomaticCaptureSettings {
  bool trackStableSceneRevision{}; // exact immutable opaque source proof
  bool trackReactiveHistory{};
  bool trackDeformedHistory{}; // exact current GPU pose, never bind/culling bounds
+ // Auto-mode preflight only. No native allocation or backend substitution.
+ bool prepareNativeOpaquePlan{};
+ uint64_t nativeStageBytes{},nativeStageWork{};
  float reactiveHalo{}; // includes finite ray support and correspondence/numerical slack
  HybridAoReceiverRegion receiverRegion{};
 };
@@ -80,6 +84,8 @@ struct HybridAoAutomaticCaptureStats {
  bool reusedStaticRevision{};
  uint64_t reactiveHistoryRevision{};
  uint32_t reactiveBoxes{},reactivePoseSources{};
+ bool nativeOpaquePlanReady{};
+ uint32_t nativeOpaqueTriangles{},nativeOpaqueInstances{};
 };
 struct HybridAoStaticMaterialIdentity {
  uint64_t modelRevision{},overrideOwner{},overrideRevision{};
@@ -108,7 +114,7 @@ class HybridAoRendererCapture {
   HybridAoAlphaSource alpha{};
   HybridAoStaticMaterialIdentity staticMaterial{};
   std::optional<HybridAoReactiveBox> reactiveBounds;
-  bool reactivePose{};
+  bool reactivePose{},nativeOpaqueRigid{};
  };
  struct StaticEntry {
   uint64_t geometryId{};
@@ -424,6 +430,8 @@ public:
   if(config_.trackReactiveHistory&&rigidBoundsCertified&&modelPrimitive&&!posed&&!alpha.enabled&&s.hasBounds)
    it.reactiveBounds=hybridAoReactiveWorldBox(it.world,s.boundsMin,s.boundsMax,config_.reactiveHalo);
   it.reactivePose=config_.trackDeformedHistory&&poseBoundsCertified&&modelPrimitive&&posed&&!alpha.enabled;
+  it.nativeOpaqueRigid=config_.prepareNativeOpaquePlan&&modelPrimitive&&rigidBoundsCertified&&
+    !posed&&!alpha.enabled&&staticMaterial.valid();
   items_.push_back(it);++stats_.primitives;if(posed)++stats_.deformed;if(alpha.enabled)++stats_.alphaPrimitives;if(alpha.fractional())++stats_.transmissionPrimitives;
   return true;
  }
@@ -489,6 +497,24 @@ public:
   stats_.alphaAtlasTexels=next.alphaAtlas?uint32_t(next.alphaAtlas->texels.size()):0;
   recordStaticRevision(next,token);
   recordReactiveHistory(next,token);
+  // Optional native preflight must never invalidate a usable software
+  // snapshot. It uses exactly these sealed sources, not RtScene registrations.
+  if(config_.prepareNativeOpaquePlan&&!config_.receiverRegion.enabled&&
+     !config_.customSourcesCertified&&!config_.includeRegisteredSources&&
+     !config_.certificate.alphaCutoutCertified&&!stats_.excluded&&
+     std::all_of(items_.begin(),items_.end(),[](const Item& i){return i.nativeOpaqueRigid;})){
+   try{
+    next.nativeOpaqueCandidate=true;
+    const auto plan=makeHybridAoNativeOpaquePlan(d,next,token,
+       config_.nativeStageBytes,config_.nativeStageWork);
+    next.nativeOpaqueCandidate=bool(plan);
+    if(plan){
+     stats_.nativeOpaquePlanReady=true;
+     stats_.nativeOpaqueTriangles=plan->triangles;
+     stats_.nativeOpaqueInstances=uint32_t(plan->instances.size());
+    }
+   }catch(...){next.nativeOpaqueCandidate=false;}
+  }
   stats_.uniqueGeometry=uint32_t(next.chunks.size());stats_.published=true;
   out=std::move(next);return true;
  }

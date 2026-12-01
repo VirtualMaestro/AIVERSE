@@ -109,3 +109,5 @@ These stages are implemented in source, not a new tested acceptance baseline.
   independent history revision with conservative old/new rigid occluder bounds and local rejection.
 - [GPU posed reactive history](LumaWeaveMobileHybridAoDeformedHistory.md):
   current and previous exact TLAS pose support, retained in fenced history slots.
+- [Native opaque source plan and safe staging](LumaWeaveMobileHybridAoNativeOpaque.md):
+  exact current-view geometry preflight, no automatic hardware selection yet.

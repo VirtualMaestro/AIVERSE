@@ -118,6 +118,13 @@ public:
    capture.customSourcesCertified=policy_.customSourcesCertified;
    capture.includeRegisteredSources=false;capture.excludePostOpaqueOverlays=true;
    capture.trackStableSceneRevision=!region.enabled;
+   // Native opaque plan is a diagnostic preflight until a separately
+   // budgeted native owner and numerical evidence acceptance exist.
+   capture.prepareNativeOpaquePlan=policy_.mode==SceneAoMode::Auto&&
+     d.info().rayTracingHardware&&d.info().rayTracing&&!region.enabled&&
+     !policy_.cutout()&&!policy_.customSourcesCertified&&!policy_.temporal;
+   capture.nativeStageBytes=plan_.geometryBytes;
+   capture.nativeStageWork=plan_.buildWork;
    capture.trackReactiveHistory=settings.automaticReactiveTemporal;
    capture.trackDeformedHistory=settings.automaticDeformedTemporal;
    if(capture.trackReactiveHistory)capture.reactiveHalo=std::nextafter(float(
@@ -160,6 +167,7 @@ public:
             backend_==gfx::Backend::GLES3?" / GLES":"";
    status_+=" "+std::to_string(plan_.width)+"x"+std::to_string(plan_.height);
    if(renderer.automaticOpaqueAoReceiverRegion().enabled)status_+=" · regional";
+   if(capture.nativeOpaquePlanReady)status_+=" · native source plan="+std::to_string(capture.nativeOpaqueInstances);
    if(policy_.temporal){
     const auto t=post.hybridNativeAoTemporalStats();
     if(t.consumed){

@@ -693,6 +693,9 @@ void GameClient::finishHybridAo(){
             report.reactiveHistoryRevision=capture.reactiveHistoryRevision;
             report.reactiveBoxes=capture.reactiveBoxes;
             report.reactivePoseSources=capture.reactivePoseSources;
+            report.nativeOpaquePlanReady=capture.nativeOpaquePlanReady;
+            report.nativeOpaqueTriangles=capture.nativeOpaqueTriangles;
+            report.nativeOpaqueInstances=capture.nativeOpaqueInstances;
             const auto region=r3d_.automaticOpaqueAoReceiverRegion();
             report.regionalCoverage=region.enabled;
             report.planetaryCoverage=planet()&&capture.published&&!capture.rejected;

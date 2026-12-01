@@ -208,6 +208,8 @@ public:
         bool reusedStaticRevision{},temporalRequested{},temporalConsumed{},historyAvailable{};
         uint64_t reactiveHistoryRevision{};
         uint32_t reactiveBoxes{},reactivePoseSources{};
+        bool nativeOpaquePlanReady{}; // CPU geometry preflight, not a native GPU result
+        uint32_t nativeOpaqueTriangles{},nativeOpaqueInstances{};
         bool regionalCoverage{},planetaryCoverage{};
         std::array<float,4> receiverRegion{};
         bool receiverYBounded{};
