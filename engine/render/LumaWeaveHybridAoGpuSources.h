@@ -78,8 +78,8 @@ inline std::optional<HybridAoGpuIndexedSource> makeHybridAoGpuStableModelSource(
 }
 
 // Dispatch the existing RtDeform job before BVH gathering. No hardware RT
-// scene is required (Metal or Vulkan storage-source variant). The index
-// buffer must also be storage-bindable on Vulkan. world must match the
+// scene is required (Metal or Vulkan/GLES storage-source variant). The index
+// buffer must also be storage-bindable on Vulkan/GLES. world must match the
 // pose space chosen by the job producer (e.g. model space for skinning).
 // Distinct jobs whose output ranges overlap with different poses require
 // distinct pose keys. Keep the owner and all source buffers/textures alive
@@ -92,9 +92,9 @@ inline std::optional<HybridAoGpuIndexedSource> encodeHybridAoDeformSource(
  if(!d.gpuHealthy()||!fence||fence<=d.gpuCompletedFence()||!expectedFrame||
     deform.frame()!=expectedFrame||!indices.valid()||indexOffset%4||
     indexOffset/4>UINT32_MAX||!indexCount||indexCount%3||
-    (d.info().backend==gfx::Backend::Vulkan&&!indicesStorageBindable))return std::nullopt;
+    ((d.info().backend==gfx::Backend::Vulkan||d.info().backend==gfx::Backend::GLES3)&&!indicesStorageBindable))return std::nullopt;
  gfx::BufferInfo ib{};
- if(!d.bufferInfo(indices,ib)||indexOffset>ib.logicalBytes||
+ if(!d.bufferInfo(indices,ib)||(d.info().backend==gfx::Backend::GLES3&&!ib.computeStorageBindable)||indexOffset>ib.logicalBytes||
     uint64_t(indexCount)*4>ib.logicalBytes-indexOffset)return std::nullopt;
  const auto* j=deform.job(jobIndex);
  if(!j||!j->poseKey||!j->vertexCount||!j->source.valid()||
