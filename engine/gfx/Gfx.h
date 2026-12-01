@@ -609,6 +609,10 @@ struct ComputeDesc {
     // holding `array<texture2d<float>, N>` (tier-2 argument buffer, resource IDs). Must be
     // <= textureTableCaps().maxTextures and equal to the capacity of the bound table.
     uint32_t textureTableCapacity=0;
+    // Opt-in native GLES 3.1 portable subset of the GLSL above. Only
+    // SSBOs, one UBO and sampler2D inputs; no implicit Vulkan translation.
+    bool glesPortable=false;
+    uint32_t glesBufferMask=0,glesSampledMask=0; // logical slots 0..7, compacted by backend
 };
 
 // Bindless texture tables. supported=false is a hard "unavailable": RT material shading
@@ -1079,6 +1083,9 @@ public:
     // Commands are between beginFrame/endFrame and outside render passes.
     virtual bool supportsCompute() const { return false; }
     virtual bool supportsStorageUniformCompute(uint32_t) const {return false;}
+    virtual bool supportsGlesComputeResources(uint32_t storageBlocks,uint32_t sampledTextures) const {
+        (void)storageBlocks;(void)sampledTextures;return false;
+    }
     virtual ComputeHandle createCompute(const ComputeDesc&) { return {}; }
     virtual void destroyCompute(ComputeHandle) {}
     virtual bool beginCompute(ComputeHandle) { return false; }
