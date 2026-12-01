@@ -3,6 +3,7 @@
 #include "LumaWeaveHybridAoInstanceBuild.h"
 #include "LumaWeaveHybridAoGeometryRing.h"
 #include "LumaWeaveHybridAoMortonScratch.h"
+#include "LumaWeaveHybridAoQuality.h"
 #include <limits>
 
 namespace aiverse::render::hybrid {
@@ -11,6 +12,8 @@ struct HybridAoRegionalStats {
  uint32_t mortonRebuiltChunks{},refittedChunks{},mergeRounds{};
  uint64_t mortonBytes{},permutationBytes{},scratchBytes{};
  uint32_t scratchSlots{},peakDirtyTriangles{};
+ uint32_t qualityProbed{},qualityReceived{},qualityInvalid{},qualityStale{},qualityRebuilt{},qualityDeferred{};
+ uint64_t qualityBytes{};
  uint32_t activeTriangles{},activeNodes{},topNodes{},activeInstances{};
  uint64_t occupiedInstances{};
  bool topReused{};
@@ -28,6 +31,8 @@ class HybridAoRegionalOwner {
   HybridAoArenaRange triangles{},nodes{};
   uint64_t world{},id{},revision{},fence{},topology{};
   uint32_t refits{};
+  uint64_t sortEpoch{};
+  HybridAoGpuQualityState quality{};
   float origin[3]{};
   bool ready{};
   bool used()const{return triangles.valid();}
@@ -46,12 +51,15 @@ class HybridAoRegionalOwner {
   const HybridAoGpuChunk* chunk{};
   HybridAoGpuTreeLayout tree{};
   size_t slot{kNone},refitSlot{kNone};
+  bool qualityRebuild{},builtThisView{};
  };
  std::array<ChunkSlot,kChunks> chunks_{};
  std::array<TopSlot,kTopSlots> tops_{};
  HybridAoArenaRanges<> triangleRanges_,nodeRanges_,instanceRanges_;
  HybridLightingBuffer triangles_{},nodes_{},instances_{},permutation_{};
  HybridAoMortonScratch scratch_;
+ HybridAoQualityProbe qualityProbe_;
+ uint64_t sortSerial_{};
  HybridAoGpuOrdering ordering_{HybridAoGpuOrdering::SourceOrder};
  gfx::Device* device_{};
  gfx::ComputeHandle gather_{},levels_{},top_{},instanceLeaves_{},mortonKeys_{},mortonMerge_{},mortonCompact_{},mortonScatter_{};
@@ -70,7 +78,7 @@ class HybridAoRegionalOwner {
  }
  bool healthy(gfx::Device& d,uint64_t fence){
   if(!d.gpuHealthy()||d.gpuSubmissionFence()!=fence){
-   quarantined_=true;scratch_.quarantine();status_=HybridAoPublicationStatus::Quarantined;return false;
+   quarantined_=true;scratch_.quarantine();qualityProbe_.quarantine();status_=HybridAoPublicationStatus::Quarantined;return false;
   }
   return true;
  }
@@ -95,7 +103,7 @@ class HybridAoRegionalOwner {
    if(instances_.handle.valid())device_->destroyBuffer(instances_.handle);
    if(permutation_.handle.valid())device_->destroyBuffer(permutation_.handle);
   }
-  scratch_.shutdownAfterGpuIdle();
+  scratch_.shutdownAfterGpuIdle();qualityProbe_.shutdownAfterGpuIdle();
   triangles_=nodes_=instances_=permutation_={};ordering_=HybridAoGpuOrdering::SourceOrder;bytes_=lastFence_=0;ready_=false;
   for(auto& c:chunks_)c={};
   for(auto& t:tops_)t={};
@@ -201,7 +209,7 @@ class HybridAoRegionalOwner {
  bool buildChunk(gfx::Device& d,const Entry& e,const HybridAoGpuGeometrySnapshot& v,
                  ChunkSlot& s,uint64_t fence,const HybridAoMortonScratch::Slot* scratch){
   const bool spatial=ordering_==HybridAoGpuOrdering::Morton;
-  const bool refit=e.refitSlot!=kNone;
+  const bool refit=e.refitSlot!=kNone&&!e.qualityRebuild;
   // Do not publish a previous revision after an incomplete in-place refit.
   s.ready=false;s.world=v.sourceId;s.id=e.chunk->id;s.revision=e.chunk->geometryRevision;
   s.topology=e.chunk->topologyRevision;
@@ -244,7 +252,14 @@ class HybridAoRegionalOwner {
   if(!encodeHybridAoGpuLevels(d,levels_,triangles_,nodes_,e.tree,base,root))return false;
   if(!healthy(d,fence))return false;
   s.refits=refit?s.refits+1:0;
-  if(spatial){if(refit)++stats_.refittedChunks;else ++stats_.mortonRebuiltChunks;}
+  if(spatial){
+   if(refit){++stats_.refittedChunks;s.quality.latest={};}
+   else{
+    ++stats_.mortonRebuiltChunks;s.quality={};
+    s.sortEpoch=sortSerial_==UINT64_MAX?0:++sortSerial_;
+    if(e.qualityRebuild)++stats_.qualityRebuilt;
+   }
+  }
   s.ready=true;return true;
  }
  bool sameTop(const HybridAoGpuGeometrySnapshot& v,const std::vector<Signature>& sig,
@@ -260,12 +275,13 @@ public:
  HybridAoRegionalOwner()=default;
  HybridAoRegionalOwner(const HybridAoRegionalOwner&)=delete;
  HybridAoRegionalOwner& operator=(const HybridAoRegionalOwner&)=delete;
- uint64_t bytes()const{return bytes_+scratch_.bytes();}
+ uint64_t bytes()const{return bytes_+scratch_.bytes()+qualityProbe_.bytes();}
  HybridAoPublicationStatus status()const{return status_;}
  HybridAoRegionalStats stats()const{
   auto s=stats_;s.allocatedBytes=bytes();
   s.permutationBytes=ordering_==HybridAoGpuOrdering::Morton?uint64_t(triangleRanges_.capacity())*4:0;
   s.scratchBytes=scratch_.bytes();s.scratchSlots=scratch_.slots();s.mortonBytes=s.permutationBytes+s.scratchBytes;
+  s.qualityBytes=qualityProbe_.bytes();
   s.occupiedTriangles=triangleRanges_.capacity()-triangleRanges_.available();
   s.occupiedNodes=nodeRanges_.capacity()-nodeRanges_.available();
   s.occupiedInstances=instanceRanges_.capacity()-instanceRanges_.available();
@@ -274,13 +290,16 @@ public:
  }
  bool canShutdown(uint64_t completed)const{
   if(device_)completed=std::min(completed,device_->gpuCompletedFence());
-  return !quarantined_&&lastFence_<=completed&&scratch_.canShutdown(completed);
+  return !quarantined_&&lastFence_<=completed&&scratch_.canShutdown(completed)&&qualityProbe_.canShutdown(completed);
  }
  // Arena capacity is fixed while any version is live. Under mode switches
  // reclaim the entire completed arena; in-flight bytes remain charged.
  void trimCompleted(uint64_t target,uint64_t completed){
   if(quarantined_)return;
-  scratch_.trimCompleted(target>bytes_?target-bytes_:0,completed);
+  const uint64_t persistentAndScratch=bytes_+scratch_.bytes();
+  qualityProbe_.trimCompleted(target>persistentAndScratch?target-persistentAndScratch:0,completed);
+  const uint64_t base=bytes_+qualityProbe_.bytes();
+  scratch_.trimCompleted(target>base?target-base:0,completed);
   if(bytes()>target&&canShutdown(completed))resetStorage();
  }
  std::optional<HybridAoSoftwareScene> publish(gfx::Device& d,const HybridAoGpuGeometrySnapshot& v,
@@ -296,7 +315,8 @@ public:
      !v.sources.empty()||v.chunks.empty()||v.chunks.size()>1024||
      v.instances.size()>1024||(instanced!=(v.arenaInstances!=0))||v.arenaInstances>65536||
      v.instances.size()>v.arenaInstances||
-     (v.ordering!=HybridAoGpuOrdering::SourceOrder&&!spatial)||
+     (v.ordering!=HybridAoGpuOrdering::SourceOrder&&!spatial)||!v.quality.valid()||
+     (v.quality.enabled&&!spatial)||
      !v.arenaTriangles||!v.arenaNodes||v.arenaTriangles>4000000||v.arenaNodes>4000000||
      v.certificate.uploadVersion||!cert.valid()||cert.sceneToken!=token||
      !d.gpuHealthy()||!d.supportsCompute()||
@@ -311,6 +331,17 @@ public:
    status_=HybridAoPublicationStatus::InFlight;return std::nullopt;
   }
   try{
+   qualityProbe_.collect(completed,[&](const HybridAoQualityFeedback& feedback){
+    const auto& t=feedback.ticket;
+    if(t.slot>=chunks_.size()){++stats_.qualityStale;return;}
+    auto& s=chunks_[t.slot];
+    if(!s.ready||s.sortEpoch!=t.sortEpoch||s.nodes.first!=t.range.root||s.nodes.count!=t.range.nodes||
+       (!t.baseline&&s.revision!=t.revision)) {++stats_.qualityStale;return;}
+    if(!feedback.sample.usable()){++stats_.qualityInvalid;return;}
+    if(t.baseline)s.quality.baseline=feedback.sample;
+    else s.quality.latest=feedback.sample;
+    ++stats_.qualityReceived;
+   });
    std::vector<Entry> entries;entries.reserve(v.chunks.size());
    std::vector<Signature> sig;sig.reserve(v.chunks.size());
    const uint32_t leafCount=uint32_t(instanced?v.instances.size():v.chunks.size());
@@ -337,7 +368,8 @@ public:
      for(auto b:{triangles_,nodes_,instances_,permutation_})
       if(b.handle.valid()&&(src.vertices.handle.id==b.handle.id||src.indices.handle.id==b.handle.id))
        return std::nullopt;
-     if(scratch_.aliases(src.vertices.handle)||scratch_.aliases(src.indices.handle))return std::nullopt;
+     if(scratch_.aliases(src.vertices.handle)||scratch_.aliases(src.indices.handle)||
+        qualityProbe_.aliases(src.vertices.handle)||qualityProbe_.aliases(src.indices.handle))return std::nullopt;
      sourceTriangles+=src.indexCount/3;
     }
     if(!c.sources.empty()&&sourceTriangles!=c.triangleCount)return std::nullopt;
@@ -400,8 +432,26 @@ public:
    if(work>workBudget||(!reuseTop&&serial_==UINT64_MAX)){
     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
    }
+   // Quality rebuild is advisory. Start from the already admitted mandatory
+   // plan, then spend spare work/scratch capacity on degraded recent refits
+   // in stable entry order. Never suppress a valid refit just for quality.
+   const uint64_t pinnedQuality=compatible?qualityProbe_.pinnedBytes(completed):0;
+   if(pinnedQuality>memoryBudget-need){
+    status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
+   }
+   const uint64_t scratchBudget=memoryBudget-need-pinnedQuality;
+   if(spatial&&v.quality.enabled){
+    for(auto& e:entries)if(e.slot==kNone&&e.refitSlot!=kNone&&
+       chunks_[e.refitSlot].quality.wantsRebuild(v.quality,chunks_[e.refitSlot].refits)){
+     const auto plan=hybridAoGpuMortonPlan(e.tree);
+     const uint64_t extra=plan.buildWork+e.tree.triangles-plan.refitWork;
+     if(extra<=workBudget-work&&scratch_.canPrepare(d,peakDirty,true,scratchBudget)){
+      e.qualityRebuild=true;needsSort=true;work+=extra;
+     }else ++stats_.qualityDeferred;
+    }
+   }
    const auto memory=hybridAoRegionalMortonMemory(v.arenaTriangles,peakDirty,needsSort);
-   if(spatial&&(!memory.valid||memory.scratch>memoryBudget-need)){
+   if(spatial&&(!memory.valid||memory.scratch>scratchBudget)){
     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
    }
    stats_.peakDirtyTriangles=peakDirty;
@@ -419,7 +469,15 @@ public:
    }
    const HybridAoMortonScratch::Slot* scratch=nullptr;
    if(spatial){
-    scratch=scratch_.prepare(d,peakDirty,needsSort,memoryBudget-bytes_);
+    // Retire completed feedback buffers only when necessary to admit the
+    // selected mandatory/advisory scratch. Pending transfers stay charged.
+    if(qualityProbe_.bytes()>memoryBudget-bytes_||
+       !scratch_.canPrepare(d,peakDirty,needsSort,memoryBudget-bytes_-qualityProbe_.bytes()))
+     qualityProbe_.trimCompleted(0,completed);
+    if(qualityProbe_.bytes()>memoryBudget-bytes_){
+     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
+    }
+    scratch=scratch_.prepare(d,peakDirty,needsSort,memoryBudget-bytes_-qualityProbe_.bytes());
     if(scratch_.status()!=HybridAoPublicationStatus::Ready){
      status_=scratch_.status();if(status_==HybridAoPublicationStatus::Quarantined)quarantined_=true;
      return std::nullopt;
@@ -458,7 +516,7 @@ public:
      const bool built=buildChunk(d,e,v,chunks_[e.slot],fence,scratch);
      if(!healthy(d,fence))return std::nullopt;
      if(!built){status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;}
-     ++stats_.builtChunks;
+     ++stats_.builtChunks;e.builtThisView=true;
     }
     sig.clear();
     for(const auto& e:entries){
@@ -506,6 +564,37 @@ public:
     lastNumerics_[0]=cert.boundsPadding;lastNumerics_[1]=cert.distanceError;
     lastNumerics_[2]=cert.barycentricGuard;lastNumerics_[3]=cert.parallelGuard;
     lastSignature_=std::move(sig);lastInstances_=std::move(orderedInstances);++serial_;
+    if(spatial&&v.quality.enabled){
+     // Probe only dirty BLAS; unchanged/TLAS-only scenes remain compute-free
+     // apart from their own top-level updates. Prioritize eligible refits.
+     std::array<HybridAoQualityTicket,kHybridAoQualityProbes> probes{};
+     uint32_t count=0;uint64_t probeWork=0;
+     for(unsigned pass=0;pass<2;++pass)for(const auto& e:entries){
+      if(e.slot==kNone||e.chunk->sources.empty())continue;
+      auto& slot=chunks_[e.slot];
+      // A freshly built generation is marked below, independently of
+      // whether an unchanged producer supplied its source descriptors.
+      if(!e.builtThisView||!slot.sortEpoch||e.tree.leaves<=1||count>=v.quality.maxProbes)continue;
+      const bool baseline=slot.refits==0;
+      if((pass==0&&baseline)||(pass==1&&!baseline))continue;
+      const uint64_t cost=hybridAoQualityWork(e.tree.leaves-1);
+      if(cost>workBudget-work-probeWork)continue;
+      probes[count++]={{slot.nodes.first,e.tree.leaves-1,e.tree.nodes,0},slot.sortEpoch,slot.revision,uint32_t(e.slot),baseline};
+      probeWork+=cost;
+     }
+     if(count){
+      const uint64_t used=bytes_+scratch_.bytes();
+      if(used<=memoryBudget){
+       const bool accepted=qualityProbe_.submit(d,nodes_,nodeRanges_.capacity(),
+        std::span<const HybridAoQualityTicket>(probes.data(),count),memoryBudget-used);
+       // Even a refused asynchronous transfer may have encoded the probe.
+       // Charge the attempted work; it can never exceed the view budget.
+       stats_.logicalWork+=probeWork;
+       if(accepted)stats_.qualityProbed=count;
+       if(qualityProbe_.quarantined()){quarantined_=true;scratch_.quarantine();status_=HybridAoPublicationStatus::Quarantined;return std::nullopt;}
+      }
+     }
+    }
    }
    if(!healthy(d,fence))return std::nullopt;
    HybridAoSoftwareScene s{};
@@ -525,7 +614,7 @@ public:
   }catch(...){
    // Allocation/encoding exceptions after mutation may leave an uncertain
    // arena state. Never publish or reclaim it until explicit GPU-idle drain.
-   if(device_){quarantined_=true;scratch_.quarantine();status_=HybridAoPublicationStatus::Quarantined;}
+   if(device_){quarantined_=true;scratch_.quarantine();qualityProbe_.quarantine();status_=HybridAoPublicationStatus::Quarantined;}
    return std::nullopt;
   }
  }
