@@ -30,8 +30,9 @@ inline HybridAoGpuMortonPlan hybridAoGpuMortonPlan(const HybridAoGpuTreeLayout& 
 }
 struct alignas(16) HybridAoGpuMortonParams {
  uint32_t counts[4]; // N, merge width, reserved, reserved
+ uint32_t offsets[4]; // absolute element bases of bindings 0,1,2
 };
-static_assert(sizeof(HybridAoGpuMortonParams)==16);
+static_assert(sizeof(HybridAoGpuMortonParams)==32);
 
 inline constexpr char hybridAoGpuMortonMath[]=R"S(
 uint spreadMorton(uint x){
@@ -47,7 +48,7 @@ bool lessMorton(uvec2 a,uvec2 b){
 )S";
 inline constexpr char hybridAoGpuMortonKeyBody[]=R"S(
  if(i>=counts.x)return;
- Triangle t=rawTriangles[i];Node root=nodes[0];
+ Triangle t=rawTriangles[offsets.x+i];Node root=nodes[offsets.y];
  uint key=0xffffffffu;
  if(t.a.w==1.0&&t.b.w==1.0&&t.c.w==1.0&&
     root.lo.x<=root.hi.x&&root.lo.y<=root.hi.y&&root.lo.z<=root.hi.z){
@@ -58,7 +59,7 @@ inline constexpr char hybridAoGpuMortonKeyBody[]=R"S(
   key=spreadMorton(q.x)|(spreadMorton(q.y)<<1u)|(spreadMorton(q.z)<<2u);
  }
  // Original ordinal is the unique secondary key, including invalid input.
- outputKeys[i]=uvec2(key,i);
+ outputKeys[offsets.z+i]=uvec2(key,i);
 )S";
 inline constexpr char hybridAoGpuMortonMergeBody[]=R"S(
  if(i>=counts.x)return;
@@ -68,29 +69,29 @@ inline constexpr char hybridAoGpuMortonMergeBody[]=R"S(
  uint mid=min(base+width,counts.x),end=min(base+2u*width,counts.x);
  bool left=i<mid;
  uint lo=left?mid:base,hi=left?end:mid,other=lo;
- uvec2 key=inputKeys[i];
+ uvec2 key=inputKeys[offsets.x+i];
  // Unique (Morton, ordinal) keys give collision-free ranks across both runs.
  // A missing second run naturally copies through.
  while(lo<hi){
   uint m=lo+(hi-lo)/2u;
-  if(lessMorton(inputKeys[m],key))lo=m+1u;else hi=m;
+  if(lessMorton(inputKeys[offsets.x+m],key))lo=m+1u;else hi=m;
  }
  uint rank=(i-(left?base:mid))+(lo-other);
- outputKeys[base+rank]=key;
+ outputKeys[offsets.y+base+rank]=key;
 )S";
 inline constexpr char hybridAoGpuMortonScatterBody[]=R"S(
  if(i>=counts.x)return;
- uint j=inputKeys[i].y;
+ uint j=inputKeys[offsets.y+i].y;
  Triangle t;t.a=vec4(0.0);t.b=vec4(0.0);t.c=vec4(0.0);
- if(j<counts.x)t=rawTriangles[j];
- triangles[i]=t;
+ if(j<counts.x)t=rawTriangles[offsets.x+j];
+ triangles[offsets.z+i]=t;
 )S";
 enum class HybridAoGpuMortonPass : uint32_t { Keys,Merge,Scatter };
 inline std::string hybridAoGpuMortonGlsl(HybridAoGpuMortonPass pass){
  std::string s=R"S(#version 450
 layout(local_size_x=64) in;
 struct Triangle{vec4 a,b,c;};struct Node{vec4 lo,hi;uvec4 links;};
-layout(std140,binding=8) uniform Params{uvec4 counts;};
+layout(std140,binding=8) uniform Params{uvec4 counts,offsets;};
 )S";
  if(pass==HybridAoGpuMortonPass::Keys)s+=R"S(
 layout(std430,binding=0) readonly buffer Raw{Triangle rawTriangles[];};
@@ -120,25 +121,25 @@ using namespace metal;
 #define uvec3 uint3
 #define uvec4 uint4
 struct Triangle{float4 a,b,c;};struct Node{float4 lo,hi;uint4 links;};
-struct Params{uint4 counts;};
+struct Params{uint4 counts,offsets;};
 )S";
  s+=hybridAoGpuMortonMath;
  if(pass==HybridAoGpuMortonPass::Keys)s+=R"S(
 kernel void aoMortonKeys(const device Triangle* rawTriangles [[buffer(0)]],
  const device Node* nodes [[buffer(1)]],device uint2* outputKeys [[buffer(2)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
- uint4 counts=p.counts;
+ uint4 counts=p.counts,offsets=p.offsets;
 )S";
  else if(pass==HybridAoGpuMortonPass::Merge)s+=R"S(
 kernel void aoMortonMerge(const device uint2* inputKeys [[buffer(0)]],
  device uint2* outputKeys [[buffer(1)]],constant Params& p [[buffer(8)]],
- uint i [[thread_position_in_grid]]){uint4 counts=p.counts;
+ uint i [[thread_position_in_grid]]){uint4 counts=p.counts,offsets=p.offsets;
 )S";
  else s+=R"S(
 kernel void aoMortonScatter(const device Triangle* rawTriangles [[buffer(0)]],
  const device uint2* inputKeys [[buffer(1)]],device Triangle* triangles [[buffer(2)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
- uint4 counts=p.counts;
+ uint4 counts=p.counts,offsets=p.offsets;
 )S";
  s+=pass==HybridAoGpuMortonPass::Keys?hybridAoGpuMortonKeyBody:
     pass==HybridAoGpuMortonPass::Merge?hybridAoGpuMortonMergeBody:hybridAoGpuMortonScatterBody;
@@ -154,21 +155,24 @@ inline gfx::ComputeHandle createHybridAoGpuMorton(gfx::Device& d,HybridAoGpuMort
 }
 inline bool encodeHybridAoGpuMorton(gfx::Device& d,gfx::ComputeHandle pipeline,
  HybridAoGpuMortonPass pass,HybridLightingBuffer a,HybridLightingBuffer b,
- HybridLightingBuffer c,uint32_t count,uint32_t width=0){
+ HybridLightingBuffer c,uint32_t count,uint32_t width=0,
+ uint32_t aBase=0,uint32_t bBase=0,uint32_t cBase=0){
  if(!count||count>4000000||!pipeline.valid()||!d.gpuHealthy()||!d.supportsCompute())return false;
  if(pass==HybridAoGpuMortonPass::Merge&&(!width||width>=count||(width&(width-1))))return false;
  const uint64_t n=count;
- uint64_t extents[3]{n*48,48,n*8};unsigned bindings=3;
- if(pass==HybridAoGpuMortonPass::Merge){extents[0]=extents[1]=n*8;bindings=2;}
- if(pass==HybridAoGpuMortonPass::Scatter){extents[1]=n*8;extents[2]=n*48;}
+ uint64_t elements[3]{n,1,n},strides[3]{48,48,8};unsigned bindings=3;
+ if(pass==HybridAoGpuMortonPass::Merge){elements[1]=n;strides[0]=strides[1]=8;bindings=2;}
+ if(pass==HybridAoGpuMortonPass::Scatter){elements[1]=n;strides[1]=8;strides[2]=48;}
+ const uint32_t bases[]={aBase,bBase,cBase};
  const HybridLightingBuffer buffers[]{a,b,c};
  for(unsigned i=0;i<bindings;++i){
   gfx::BufferInfo info{};
-  if(!buffers[i].handle.valid()||buffers[i].bytes<extents[i]||
-     !d.bufferInfo(buffers[i].handle,info)||info.logicalBytes<extents[i])return false;
+  const uint64_t end=uint64_t(bases[i])+elements[i],extent=end*strides[i];
+  if(end>UINT32_MAX||!buffers[i].handle.valid()||buffers[i].bytes<extent||
+     !d.bufferInfo(buffers[i].handle,info)||info.logicalBytes<extent)return false;
   for(unsigned j=0;j<i;++j)if(buffers[i].handle.id==buffers[j].handle.id)return false;
  }
- HybridAoGpuMortonParams p{{count,width,0,0}};
+ HybridAoGpuMortonParams p{{count,width,0,0},{aBase,bBase,cBase,0}};
  if(!d.beginCompute(pipeline))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
  for(unsigned i=0;i<bindings;++i)d.setComputeBuffer(i,buffers[i].handle);
