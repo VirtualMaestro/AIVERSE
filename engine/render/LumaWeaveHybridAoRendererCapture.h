@@ -1,0 +1,227 @@
+#pragma once
+#include "LumaWeaveHybridAoGpuSources.h"
+#include "RtScene.h"
+#include <map>
+#include <set>
+#include <limits>
+
+namespace aiverse::render::hybrid {
+// Host chooses a complete AO region and certifies the numerical/material
+// semantics. Automatic capture enumerates geometry, not world completeness.
+// Call after beginScene/beginView and BEFORE any scene submission.
+struct HybridAoAutomaticCaptureSettings {
+ uint64_t sourceId{}; // unique world + renderer capture namespace
+ HybridAoSoftwareCertificate certificate{};
+ float origin[3]{};
+ uint32_t arenaTriangles{},arenaNodes{},arenaInstances{};
+ HybridAoGpuOrdering ordering{HybridAoGpuOrdering::Morton};
+ uint32_t maxRefits{8},maxPrimitives{1024};
+ uint64_t poseByteBudget{},poseVertexBudget{}; // per-view requested pose streams / vertices
+ bool customSourcesCertified{}; // custom opaque geometry has matching RT source producers
+ bool excludeNonOpaque{}; // explicit AO policy: blended/water do not occlude; alpha masks still refuse
+};
+struct HybridAoAutomaticCaptureStats {
+ uint32_t primitives{},uniqueGeometry{},deformed{},excluded{};
+ uint64_t poseBytes{},poseVertices{};
+ bool rejected{},published{};
+};
+inline bool hybridAoStorageBindable(gfx::Device& d,gfx::BufferHandle h){
+ gfx::BufferInfo info{};
+ return d.bufferInfo(h,info)&&
+  (d.info().backend==gfx::Backend::Metal||info.computeStorageBindable);
+}
+
+// Single renderer-thread capture owner. No borrowed model/material pointers
+// are dereferenced at publication. Static identities use full ordered keys,
+// not a hash as proof of equality. IDs are never recycled even after eviction.
+class HybridAoRendererCapture {
+ using Key=std::array<uint64_t,14>;
+ struct Identity {uint64_t id{},seen{};};
+ struct Item {
+  gfx::AccelTriangleGeometry geometry{};
+  std::array<float,16> world{};
+  uint64_t id{},revision{},topology{};
+  uint32_t job{UINT32_MAX};
+  bool storageBindable{};
+ };
+ HybridAoAutomaticCaptureSettings config_{};
+ HybridAoAutomaticCaptureStats stats_{};
+ std::map<Key,Identity> identities_;
+ std::vector<Item> items_;
+ std::set<uint64_t> drawnIds_;
+ RtDeform deform_;
+ gfx::Device* device_{};
+ uint64_t epoch_{},nextId_{},drawOrdinal_{};
+ bool active_{},failed_{},sealed_{};
+
+ uint64_t identity(const Key& key){
+  auto it=identities_.find(key);
+  if(it!=identities_.end()){it->second.seen=epoch_;return it->second.id;}
+  if(identities_.size()>=8192||nextId_==UINT64_MAX)return 0;
+  const uint64_t id=++nextId_;identities_.emplace(key,Identity{id,epoch_});return id;
+ }
+ static uint64_t spatialKey(const std::array<float,16>& world,const float (&origin)[3]){
+  // One-metre quantization, signed regional coordinates. Ordering only;
+  // GPU bounds, not this key, determine ray coverage.
+  uint32_t q[3]{};
+  for(unsigned k=0;k<3;++k){
+   const double x=std::clamp(std::floor(double(world[12+k])-origin[k]),-1048576.0,1048575.0);
+   q[k]=uint32_t(x+1048576.0);
+  }
+  uint64_t key=0;
+  for(unsigned b=0;b<21;++b)for(unsigned k=0;k<3;++k)
+   key|=uint64_t((q[k]>>b)&1u)<<(3*b+k);
+  return key;
+ }
+public:
+ bool active()const{return active_&&!sealed_;}
+ bool enabled()const{return active_;}
+ bool failed()const{return failed_;}
+ const HybridAoAutomaticCaptureSettings& config()const{return config_;}
+ HybridAoAutomaticCaptureStats stats()const{return stats_;}
+ RtDeform& deform(){return deform_;}
+ uint64_t drawOrdinal()const{return drawOrdinal_;}
+ uint64_t nextPoseKey()const{return uint64_t(items_.size())+1;}
+ void reject(){failed_=true;stats_.rejected=true;}
+ void excluded(){++stats_.excluded;}
+ void resetScene(){
+  active_=failed_=sealed_=false;items_.clear();drawnIds_.clear();drawOrdinal_=0;stats_={};
+ }
+ void invalidateModels(){
+  identities_.clear();if(active_)reject();
+ }
+ bool begin(gfx::Device& d,const HybridAoAutomaticCaptureSettings& cfg){
+  if(active_||(device_&&device_!=&d)||epoch_==UINT64_MAX)return false;
+  auto cert=cfg.certificate;cert.uploadVersion=1;
+  if(!cfg.sourceId||cfg.certificate.uploadVersion||!cert.valid()||
+   !cfg.arenaTriangles||cfg.arenaTriangles>4000000||!cfg.arenaNodes||cfg.arenaNodes>4000000||
+   !cfg.arenaInstances||cfg.arenaInstances>65536||!cfg.maxPrimitives||cfg.maxPrimitives>1024||
+   (cfg.ordering!=HybridAoGpuOrdering::SourceOrder&&cfg.ordering!=HybridAoGpuOrdering::Morton)||
+   !d.supportsCompute()||!d.gpuHealthy()||
+   (d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return false;
+  for(float x:cfg.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return false;
+  resetScene();device_=&d;config_=cfg;++epoch_;
+  // Bounded identity history. Forgetting an identity allocates a NEW ID,
+  // never accidentally hits a previous regional BLAS revision.
+  for(auto it=identities_.begin();it!=identities_.end();)
+   if(epoch_-it->second.seen>120)it=identities_.erase(it);else ++it;
+  deform_.beginFrame();deform_.collect(d,deform_.frame(),2);
+  active_=true;return true;
+ }
+ bool beginDraw(uint64_t persistentId){
+  if(!active()||failed_)return false;
+  if(drawOrdinal_==UINT64_MAX){reject();return false;}
+  ++drawOrdinal_;
+  if(persistentId)drawnIds_.insert(persistentId);
+  return true;
+ }
+ bool drawn(uint64_t persistentId)const{return persistentId&&drawnIds_.count(persistentId);}
+ // modelPrimitive: ownerRevision is the Model::geometryRevision contract;
+ // dynamic raw meshes/custom streams are never treated as immutable.
+ bool append(gfx::Device& d,const RtSourceItem& s,uint64_t persistentId,bool modelPrimitive){
+  if(!active()||failed_)return false;
+  if(s.mask!=gfx::kAccelMaskOpaque||!s.geometry.opaque||s.deformable||
+     s.geometry.indexType!=gfx::IndexType::UInt32||s.geometry.positionFormat!=gfx::VertexFormat::Float3||
+     !s.geometry.indexCount||s.geometry.indexCount%3||items_.size()>=config_.maxPrimitives){
+   reject();return false;
+  }
+  const bool posed=s.deforming;
+  const RtDeformJob* job=posed?deform_.job(s.poseJob):nullptr;
+  if(posed&&(!modelPrimitive||!job||!job->vertexCount||!job->bufferVertices)){
+   reject();return false;
+  }
+  const auto& g=s.geometry;
+  const auto source=posed?job->source:g.vertexBuffer;
+  const uint64_t sourceOffset=posed?job->sourceOffset:g.vertexOffset;
+  const uint32_t vertices=posed?job->bufferVertices:g.vertexCount;
+  const bool storage=hybridAoStorageBindable(d,source)&&hybridAoStorageBindable(d,g.indexBuffer);
+  if(!storage||!source.valid()||!g.indexBuffer.valid()||!vertices||g.vertexStride<12||
+     g.vertexStride%4||sourceOffset%4||g.indexOffset%4){
+   reject();return false;
+  }
+  if(posed){
+   const uint64_t bytes=uint64_t(job->bufferVertices)*sizeof(ModelVertex);
+   if(stats_.poseBytes>config_.poseByteBudget||bytes>config_.poseByteBudget-stats_.poseBytes||
+      stats_.poseVertices>config_.poseVertexBudget||job->vertexCount>config_.poseVertexBudget-stats_.poseVertices){
+    reject();return false;
+   }
+   stats_.poseBytes+=bytes;stats_.poseVertices+=job->vertexCount;
+  }
+  Item it{};it.geometry=g;std::copy_n(s.world,16,it.world.begin());
+  if(!hybridAoPrepareInstance(it.world,config_.origin)){reject();return false;}
+  // For posed primitives include the draw identity and ordinal to separate
+  // overlapping jobs / different poses of the same model. Rigid model
+  // primitives with the same exact asset/stream/range share one BLAS.
+  Key key{config_.sourceId,modelPrimitive?1ull:2ull,
+   uint64_t(reinterpret_cast<uintptr_t>(s.owner)),modelPrimitive?s.ownerRevision:0,
+   s.primitive,source.id,g.indexBuffer.id,sourceOffset,g.indexOffset,
+   (uint64_t(g.vertexStride)<<32)|vertices,g.indexCount,
+   posed?persistentId:0,posed?drawOrdinal_:0,posed?uint64_t(uint32_t(s.node))+1:0};
+  it.id=identity(key);
+  if(!it.id){reject();return false;}
+  it.revision=(posed||!modelPrimitive)?epoch_:1;
+  it.topology=modelPrimitive?1:0;
+  it.job=posed?s.poseJob:UINT32_MAX;it.storageBindable=storage;
+  items_.push_back(it);++stats_.primitives;if(posed)++stats_.deformed;
+  return true;
+ }
+ bool publish(gfx::Device& d,uint64_t token,HybridAoGpuGeometrySnapshot& out){
+  if(!active()||failed_||!token||token!=config_.certificate.sceneToken||
+     device_!=&d||!d.gpuHealthy()||items_.empty())return false;
+  sealed_=true;
+  const uint64_t fence=d.gpuSubmissionFence();
+  if(!fence||fence<=d.gpuCompletedFence()){reject();return false;}
+  HybridAoGpuGeometrySnapshot next{};
+  next.sourceId=config_.sourceId;next.submissionFence=fence;next.certificate=config_.certificate;
+  std::copy_n(config_.origin,3,next.origin);
+  next.arenaTriangles=config_.arenaTriangles;next.arenaNodes=config_.arenaNodes;
+  next.arenaInstances=config_.arenaInstances;next.ordering=config_.ordering;next.maxRefits=config_.maxRefits;
+  std::map<uint64_t,size_t> unique;
+  next.chunks.reserve(items_.size());next.instances.reserve(items_.size());
+  const mat4 identityWorld{};
+  // Validate aggregate admission before any deformation dispatch.
+  uint64_t triangles=0,nodes=2ull*items_.size()-1;
+  if(items_.size()>next.arenaInstances||nodes>next.arenaNodes){reject();return false;}
+  for(size_t i=0;i<items_.size();++i){
+   const auto& item=items_[i];
+   auto found=unique.find(item.id);
+   if(found==unique.end()){
+    const uint32_t n=item.geometry.indexCount/3;
+    auto tree=hybridAoGpuTreeLayout(n);
+    if(!tree.valid()||(triangles+=n)>next.arenaTriangles||(nodes+=tree.nodes)>next.arenaNodes){
+     reject();return false;
+    }
+    unique.emplace(item.id,next.chunks.size());
+    next.chunks.push_back({item.id,item.revision,0,n,{},item.topology});
+   }else if(next.chunks[found->second].geometryRevision!=item.revision||
+            next.chunks[found->second].triangleCount!=item.geometry.indexCount/3){
+    reject();return false;
+   }
+   HybridAoGpuInstance inst{};inst.id=i+1;inst.geometryId=item.id;
+   inst.world=item.world;inst.spatialKey=spatialKey(inst.world,config_.origin);
+   next.instances.push_back(inst);
+  }
+  // Exactly one gather descriptor per unique local primitive. Pose jobs
+  // have distinct output keys, so later jobs cannot overwrite an earlier
+  // primitive's pending source before the regional owner gathers it.
+  for(const auto& item:items_){
+   auto& chunk=next.chunks[unique.at(item.id)];
+   if(!chunk.sources.empty())continue;
+   std::optional<HybridAoGpuIndexedSource> src;
+   if(item.job!=UINT32_MAX){
+    src=encodeHybridAoDeformSource(d,deform_,deform_.frame(),item.job,
+      item.geometry.indexBuffer,item.geometry.indexOffset,item.geometry.indexCount,
+      identityWorld,item.storageBindable);
+   }else src=makeHybridAoGpuIndexedSource(d,item.geometry,identityWorld.m,item.storageBindable);
+   if(!src){reject();return false;}
+   chunk.sources.push_back(*src);
+  }
+  if(!d.gpuHealthy()||d.gpuSubmissionFence()!=fence){reject();return false;}
+  stats_.uniqueGeometry=uint32_t(next.chunks.size());stats_.published=true;
+  out=std::move(next);return true;
+ }
+ void shutdown(gfx::Device& d){
+  deform_.releaseAll(d);resetScene();identities_.clear();device_=nullptr;
+ }
+};
+}
