@@ -3089,6 +3089,11 @@ void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHan
         if(post_)post_->acceptSurfaceGBuffer({},0,0);
         return;
     }
+    if(customAoReplayFailed_){
+        // Never publish a partial custom receiver attachment as complete.
+        if(post_)post_->acceptSurfaceGBuffer({},0,0);
+        return;
+    }
     surfaceGBufferStatus_.written = true;
     surfaceGBufferStatus_.width = w; surfaceGBufferStatus_.height = h;
     if (post_) post_->acceptSurfaceGBuffer(surfaceGBuffer_, w, h);

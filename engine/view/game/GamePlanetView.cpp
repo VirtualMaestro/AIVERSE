@@ -335,15 +335,18 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
         }
         std::fprintf(stderr, "[planet] t=%.0f transit %d orbit-units %d on-other-bodies %d\n", s.seconds, tr, orbit, moon);
     }
-    if(r.wantsAutomaticOpaqueAoGeometry()&&
+    const bool aoCapture=r.wantsAutomaticOpaqueAoGeometry();
+    if(aoCapture&&
        (planetCaveDraw_||!planetFlora_.instances().empty()||!s.planetForest.plants.empty()||fogOn))
         r.rejectAutomaticOpaqueAoSource();
-    planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend);
-    drawPlanetCaves(r,pframe_,s.seconds);
+    if(!aoCapture){
+        planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend);
+        drawPlanetCaves(r,pframe_,s.seconds);
+    }
     if (dev_ && rules_ && planetGroundFx_.draw(*dev_, r, planets_, pframe_, s, time, vision, grid, groundFx_, *rules_)) {
-        // Terrain publication changed after the surface source was queued.
-        // Never gather borrowed buffers from the earlier surface revision.
-        r.rejectAutomaticOpaqueAoSource();
+        // In AO views the planet submission is deliberately deferred until
+        // after this publication. Refuse AO until the new leaves are ready.
+        if(aoCapture)r.rejectAutomaticOpaqueAoSource();
         for (size_t bi = 0; bi < Wd.bodies.size(); ++bi) { // rock dug out (seen): the terrain under it becomes ground
             if (!Wd.bodies[bi].surface()) continue;
             const int N = Wd.bodies[bi].faceSize;
@@ -356,6 +359,13 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
                     }
             planets_.updateFlags(int(bi), fl);
         }
+    }
+    if(aoCapture){
+        // Ground FX queues ordinary meshes; custom opaque terrain still
+        // executes first. Capture and primary raster now borrow only the
+        // post-edit buffer generation, never a freed pre-edit chunk.
+        planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend);
+        drawPlanetCaves(r,pframe_,s.seconds);
     }
     handleEvents(s);
     const float3 eye = r.camera().eye();
@@ -519,10 +529,13 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
             }
             continue;
         }
-        if (o.modelType() >= looks_.size() || (r.wantsAutomaticOpaqueAoGeometry()&&!typeLoaded(o.modelType()))) {
+        if (o.modelType() >= looks_.size()) {
             if(o.visible)r.rejectAutomaticOpaqueAoSource();
             continue;
         }
+        // Refuse the incomplete AO domain without suppressing the ordinary
+        // appearance path (which may still have a valid legacy fallback).
+        if(o.visible&&aoCapture&&!typeLoaded(o.modelType()))r.rejectAutomaticOpaqueAoSource();
         // the object in its tangent frame (flat-map style vectors: x east, y up, z south), so the flat
         // animation code (speed, yaw, aim) works unchanged; the frame turns slowly with the position
         SceneObject lo = o;

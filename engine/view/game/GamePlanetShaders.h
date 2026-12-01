@@ -89,7 +89,7 @@ in vec3 v_col;
 in vec2 v_uv;
 in vec4 v_splat;
 in float v_sea;
-out vec4 o_color;
+layout(location=0) out vec4 o_color;
 #if PLANET_AO_REPLAY
 layout(location=1) out vec4 o_surface;
 layout(location=2) out vec4 o_indirectDiffuse;

@@ -226,8 +226,12 @@ void Renderer3D::drawCustomOpaqueAo(CustomDraw draw,std::span<const RtSourceItem
     }catch(...){capture.reject(hybrid::HybridAoCaptureRejection::Exception);}
 }
 void Renderer3D::drawCustomAoBackground(CustomDraw draw){
-    drawCustomOpaque(std::move(draw));
-    if(automaticAoCaptureActive())++customAoCertifiedOpaque_;
+    if(!automaticAoCaptureActive()){drawCustomOpaque(std::move(draw));return;}
+    // Depthless background must precede all depth-writing opaque sources.
+    // A far-depth sky drawn later could replace colour without changing
+    // depth and make an otherwise depth-equal terrain replay incorrect.
+    customOpaque_.insert(customOpaque_.begin(),std::move(draw));
+    ++customAoCertifiedOpaque_;
 }
 void Renderer3D::rejectAutomaticOpaqueAoSource() noexcept{
     if(automaticAoCaptureActive())automaticAoCapture_->reject();
