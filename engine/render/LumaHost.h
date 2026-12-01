@@ -28,6 +28,7 @@ struct LumaHost {
     render::GiGpuBvh geometry;
     render::LumaWeaveQuality quality=render::LumaWeaveQuality::High;
     bool enabled=false,published=false;
+    bool softwareAoOnlyEnabled=false; // does NOT transfer legacy direct-light ownership
     // Static sources from initialize() (keys < 2^32) plus per-frame dynamic
     // ones (particles, effects; keys >= 2^32, see fx/FxLumaBridge.h).
     std::vector<render::LumaLight> staticLights,dynamicLights;
@@ -175,6 +176,17 @@ struct LumaHost {
             published=true;
         }
     }
+    // Explicit standalone AO owner, useful on GLES where the screen direct
+    // producer is unavailable. The caller must install pipeline as the view
+    // PostProcess wrapper; keep routing lights through the existing legacy
+    // LightSystem (enabled remains false). No automatic host activation.
+    bool enableMobileSoftwareAoOnly(gfx::Device& d,PostProcess& downstream,LightSystem& legacy) {
+        if(pipeline||enabled||softwareAoOnlyEnabled)return false;
+        auto next=std::make_unique<LumaWeavePostProcess>(downstream,legacy);
+        if(!next->initializeSoftwareAoOnly(d))return false;
+        pipeline=std::move(next);softwareAoOnlyEnabled=true;return true;
+    }
+    bool mobileAoAvailable()const{return (enabled||softwareAoOnlyEnabled)&&pipeline&&pipeline->aoReady();}
     // Opt-in native host bridge. Existing direct lighting remains unchanged.
     bool enableMobileHybrid(gfx::Device& d,uint64_t budget) {
         if(!pipeline||!enabled)return false;
@@ -192,14 +204,14 @@ struct LumaHost {
     }
     bool configureMobileNativeAoPbr(const hybrid::HybridAoViewRequest& request,
                                     const hybrid::HybridAoPbrSettings& settings) {
-        return enabled&&pipeline&&pipeline->configureHybridNativeAoPbr(request,settings);
+        return mobileAoAvailable()&&pipeline->configureHybridNativeAoPbr(request,settings);
     }
     // Same PBR AO pipeline on non-RT Metal/Vulkan. Caller owns the existing
     // certified BVH snapshot through the complete GPU fence.
     bool configureMobileSoftwareAoPbr(const hybrid::HybridAoViewRequest& request,hybrid::HybridAoPbrSettings settings,
                                       const hybrid::HybridAoSoftwareScene& scene) {
         settings.software=scene;settings.softwareOnly=true;
-        return enabled&&pipeline&&pipeline->configureHybridNativeAoPbr(request,settings);
+        return mobileAoAvailable()&&pipeline->configureHybridNativeAoPbr(request,settings);
     }
     // Existing SDF producer owns the upload; its managed AO borrow is
     // protected against refit/replacement until the current GPU submission.
@@ -207,7 +219,7 @@ struct LumaHost {
                                     const hybrid::HybridAoPbrSettings& settings,
                                     hybrid::SdfBvhUpload& upload,
                                     const hybrid::HybridAoSoftwareCertificate& certificate) {
-        return enabled&&pipeline&&pipeline->configureHybridSharedAoPbr(request,settings,upload,certificate);
+        return mobileAoAvailable()&&pipeline->configureHybridSharedAoPbr(request,settings,upload,certificate);
     }
     // Request renderer-time publication. Install the per-scene provider on
     // Renderer3D after beginScene; call this after pipeline->beginView(token).
@@ -215,7 +227,7 @@ struct LumaHost {
     bool configureMobileRendererAoPbr(const hybrid::HybridAoViewRequest& request,
                                       const hybrid::HybridAoPbrSettings& settings,
                                       uint64_t geometryBudget) {
-        return enabled&&pipeline&&pipeline->configureHybridRendererAoPbr(request,settings,geometryBudget);
+        return mobileAoAvailable()&&pipeline->configureHybridRendererAoPbr(request,settings,geometryBudget);
     }
     // Convenience for a snapshot cooked off-thread or from a bounded world
     // geometry source. The immutable CPU packet is retained by the callback.
@@ -240,7 +252,7 @@ struct LumaHost {
     bool configureMobileRendererGpuAoPbr(const hybrid::HybridAoViewRequest& request,
                                          const hybrid::HybridAoPbrSettings& settings,
                                          uint64_t geometryBudget,uint64_t buildWorkBudget) {
-        return enabled&&pipeline&&pipeline->configureHybridRendererGpuAoPbr(
+        return mobileAoAvailable()&&pipeline->configureHybridRendererGpuAoPbr(
             request,settings,geometryBudget,buildWorkBudget);
     }
     bool configureMobileRendererGpuAoPbr(Renderer3D& renderer,
@@ -249,7 +261,7 @@ struct LumaHost {
                                          const hybrid::HybridAoGpuGeometrySnapshot& snapshot,
                                          uint64_t geometryBudget,uint64_t buildWorkBudget) {
         auto selected=settings;
-        if(snapshot.certificate.transmissionCertified)selected.softwareOnly=true;
+        if(snapshot.certificate.transmissionCertified||softwareAoOnlyEnabled)selected.softwareOnly=true;
         if((snapshot.sources.empty()&&snapshot.chunks.empty())||!snapshot.sourceId||!snapshot.certificate.sceneToken||
            !configureMobileRendererGpuAoPbr(request,selected,geometryBudget,buildWorkBudget))return false;
         try{
@@ -268,12 +280,12 @@ struct LumaHost {
                                         const hybrid::HybridAoPbrSettings& settings,
                                         const hybrid::HybridAoAutomaticCaptureSettings& capture,
                                         uint64_t geometryBudget,uint64_t buildWorkBudget) {
-        if(!enabled||!pipeline||capture.certificate.sceneToken!=pipeline->currentViewToken()||
+        if(!mobileAoAvailable()||capture.certificate.sceneToken!=pipeline->currentViewToken()||
            !request.validForSoftware(capture.certificate.maxVisits,true,bool(capture.alphaAtlas)||capture.resourceAlpha.enabled,
                                      capture.certificate.transmissionCertified)||
            !renderer.beginAutomaticOpaqueAoGeometry(capture))return false;
         auto selected=settings;
-        if(capture.certificate.transmissionCertified)selected.softwareOnly=true;
+        if(capture.certificate.transmissionCertified||softwareAoOnlyEnabled)selected.softwareOnly=true;
         if(!configureMobileRendererGpuAoPbr(request,selected,geometryBudget,buildWorkBudget)){
             renderer.cancelAutomaticOpaqueAoGeometry();return false;
         }
