@@ -133,6 +133,9 @@ struct Image {
     // CPU alpha provenance of the actual uploaded colour or VT coverage texture.
     std::shared_ptr<const ModelAlphaCoverage> rayAlphaCoverage;
     gfx::TextureHandle rayAlphaTexture;
+    // Native producers updating a texture in place must invalidate this
+    // provenance on ALL aliases before changing its content/sampler.
+    // Prefer a new immutable texture lease for streaming and hot reload.
     void invalidateRayAlphaCoverage() noexcept {rayAlphaCoverage.reset();rayAlphaTexture={};}
     // Session-only procedural graph provenance. Retired slots remain empty
     // tombstones: never shift indices. Only a certified retired slot may recycle.
