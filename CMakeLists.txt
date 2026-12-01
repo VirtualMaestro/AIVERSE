@@ -5694,7 +5694,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME lumaweave_hybrid_ao_geometry_cooker COMMAND aiverse_lumaweave_hybrid_ao_geometry_cooker_test)
     set_tests_properties(lumaweave_hybrid_ao_geometry_cooker PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
-    add_executable(aiverse_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp)
+    add_executable(aiverse_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp)
     target_include_directories(aiverse_lumaweave_hybrid_ao_gpu_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_lumaweave_hybrid_ao_gpu_layout_test PRIVATE aiverse_engine)
     add_test(NAME lumaweave_hybrid_ao_gpu_layout COMMAND aiverse_lumaweave_hybrid_ao_gpu_layout_test)
