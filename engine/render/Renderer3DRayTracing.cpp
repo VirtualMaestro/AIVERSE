@@ -419,11 +419,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             if(capture){
                 if(!std::isfinite(mat.baseColor.w)){reject();return;}
                 if(mat.alpha==AlphaMode::Mask){
-                    const auto& cfg=capture->config();
-                    if(!cfg.alphaAtlas||!cfg.alphaPageResolver){reject();return;}
-                    auto page=cfg.alphaPageResolver(m,mat);
-                    if(!page){reject();return;}
-                    auto desc=hybrid::makeHybridAoModelAlphaSource(mat,*page,uint32_t(cfg.alphaAtlas->texels.size()));
+                    auto desc=capture->resolveAlpha(*dev_,m,mat);
                     if(!desc){reject();return;}
                     alpha=*desc;
                 }else{
