@@ -50,6 +50,8 @@
 
 namespace aiverse::render {
 namespace rt { struct RtDrawObject; class RtSceneTables; }
+class Renderer3D;
+namespace hybrid { struct HybridAoGeometrySnapshot; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
 namespace strata {
     struct ModelAsset;
@@ -200,6 +202,8 @@ public:
     // Optional opaque-only indirect diffuse sideband, with renderer-owned
     // RGBA16F lobe and storage output (16 logical bytes per full-res pixel).
     // Zero disables. Called outside passes before mirrors/transparency/UI.
+    // Outside GPU passes, after scene staging and before RT/MRT admission.
+    virtual void prepareOpaqueAoGeometry(Renderer3D&) {}
     virtual uint64_t opaqueIndirectDiffuseTargetBudget() const { return 0; }
     virtual hybrid::HybridAoReflectionReplayRequest opaqueAoReflectionReplayRequest() const {return {};}
     virtual void acceptOpaqueAoReplayReference(gfx::TextureHandle) {}
@@ -638,6 +642,14 @@ public:
     // Negative resumes the steady clock. Set before beginScene on the render thread.
     void setPresentationTime(float seconds);
     void beginScene(const Camera3D& cam, int fbW, int fbH);
+    // Per-scene source, installed AFTER beginScene. The callback must supply
+    // immutable current-world geometry, including all relevant offscreen
+    // occluders and evaluated deformation. No certification from draw lists.
+    using OpaqueAoGeometryProvider=std::function<bool(uint64_t,hybrid::HybridAoGeometrySnapshot&)>;
+    void setOpaqueAoGeometryProvider(OpaqueAoGeometryProvider source){opaqueAoGeometryProvider_=std::move(source);}
+    bool queryOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGeometrySnapshot& out)const{
+        return token&&opaqueAoGeometryProvider_&&opaqueAoGeometryProvider_(token,out);
+    }
     // Camera layer mask for model draws of the current view (LENS
     // CameraComponent::visibilityMask). beginScene resets it to all layers;
     // set it after beginScene. Meshes, sprites and terrain ignore it.
@@ -2446,6 +2458,7 @@ private:
     ObjectMotionStats objectMotionStats_{};
     std::vector<MotionReactiveDraw> motionReactiveDraws_;
     std::vector<DisplayDraw> displayDraws_;
+    OpaqueAoGeometryProvider opaqueAoGeometryProvider_{};
     // Opt-in ray tracing scene (RtScene.cpp); null = off, zero cost.
     std::shared_ptr<RtScene> rtScene_;
     RtDebugView rtDebugView_{};
