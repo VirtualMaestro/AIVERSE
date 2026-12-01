@@ -32,6 +32,14 @@ Superseding both earlier partial staging strategies: the runner now archives the
 
 Source inspection confirms both previously missing files are tracked and their exact relative paths are now retained. The corrected runner has not been executed in this session. Prior failed evidence is not discarded, and no new Vite/native/GPU pass is claimed.
 
+## Native compile correction — RHI header identity
+
+The subsequent reported Mac build reached C++ compilation (web staging no longer blocked it). AppleClang failed compiling SpectraGpuCueBridge.cpp with twenty redefinition diagnostics from engine/fx/../gfx/Gfx.h, identifying engine/gfx/Gfx.h as the previous definition. Gfx.h at 542f9b62 already used #pragma once. RenderDeviceLifetime.h included it using the root-relative spelling, while ParticleSystem.h included the same header using ../gfx/Gfx.h. The log establishes duplicate preprocessing, not the underlying external volume format or the exact cause of the compiler's file identity discrepancy. No native build or GPU test passed in this run.
+
+Fix: wrap the complete Gfx.h interface (including all includes) with an AIVERSE_ENGINE_GFX_GFX_H_INCLUDED preprocessor guard in addition to #pragma once. Canonicalize ParticleSystem's direct RHI and GPU-memory includes to repository-relative spelling. No resource handle ABI, rendering behavior, platform-specific branch or genre coupling changed.
+
+Added gfx_header_include_guard, a CPU-only C++20 regression that includes Gfx.h via both original path spellings and a CMake COPYONLY duplicate file. It requires the macro guard explicitly and performs a trivial handle validity check. The runner now builds and runs this small regression before the costly client/Studio targets, and also requires it in the final CTest evidence. It does not wipe the existing native build tree. The regression and the full native build must still be executed on the Mac; source-level changes are not hardware acceptance. No skill or catalog schema change.
+
 ## Verification and remaining gates
 
 Changes reviewed against the base GitHub source and CMake test registrations. The native and web suites, actual compiler/shader validation and real GPU execution have not been performed in the connector-only editing session. Do not mark the integration gate green without the runner evidence. A passing Studio test confirms consumption, not native/portable parity, pixel accuracy, or GameClient AO coverage. No new skill or catalog schema was introduced.

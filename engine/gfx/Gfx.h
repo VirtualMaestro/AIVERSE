@@ -19,6 +19,10 @@
 //   * render-to-texture: when sampling a target in a shader, Metal needs v flipped (DeviceInfo::renderTargetFlipY);
 //   * vertex buffer: one interleaved stream; GLSL attribute location = VertexAttr::location,
 //     MSL [[attribute(location)]] via [[stage_in]] at buffer(0).
+// A macro guard also protects against path aliases on external volumes
+// where a compiler may not identify the same file for #pragma once.
+#ifndef AIVERSE_ENGINE_GFX_GFX_H_INCLUDED
+#define AIVERSE_ENGINE_GFX_GFX_H_INCLUDED
 #pragma once
 #include "BufferTextureCopy.h"
 #include <algorithm>
@@ -1439,3 +1443,5 @@ std::unique_ptr<Device> createGLDevice(Backend glFlavor);
 std::unique_ptr<Device> createCpuDevice(); // headless, top-down RGBA8
 
 } // namespace aiverse::gfx
+
+#endif // AIVERSE_ENGINE_GFX_GFX_H_INCLUDED

@@ -5305,6 +5305,18 @@ endif()
 # TerraWeave genre-independent deterministic terrain/biome/foliage core.
 # Header-only engine/world API: also usable from native project modules.
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    # Reproduce duplicate header identity even on filesystems where pragma
+    # once normally succeeds: include both the real header and a separate
+    # copy. No graphics API or GPU required.
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/engine/gfx/Gfx.h"
+        "${CMAKE_CURRENT_BINARY_DIR}/aiverse-gfx-header-alias/Gfx.h" COPYONLY)
+    add_executable(aiverse_gfx_header_include_guard_test tests/render/gfx_header_include_guard.cpp)
+    target_include_directories(aiverse_gfx_header_include_guard_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/gfx"
+        "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_features(aiverse_gfx_header_include_guard_test PRIVATE cxx_std_20)
+    add_test(NAME gfx_header_include_guard COMMAND aiverse_gfx_header_include_guard_test)
+    set_tests_properties(gfx_header_include_guard PROPERTIES LABELS "RHI")
     # Shared GPU timing service: hardware-free deterministic fan-out test.
     add_executable(aiverse_gpu_timing_router_test tests/gpu_timing_router_test.cpp)
     target_include_directories(aiverse_gpu_timing_router_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

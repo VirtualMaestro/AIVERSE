@@ -82,7 +82,7 @@ if [[ "$(git -C "$root" rev-parse HEAD)" != "$head" ||
   exit 2
 fi
 
-targets=(aiverse_client
+targets=(aiverse_gfx_header_include_guard_test aiverse_client
   aiverse_hybrid_ao_scene_policy_test
   aiverse_lumaweave_hybrid_ao_geometry_cooker_test
   aiverse_lumaweave_hybrid_ao_gpu_layout_test
@@ -91,7 +91,7 @@ targets=(aiverse_client
   aiverse_lumaweave_hybrid_ao_spatial_mips_test
   aiverse_gles_compute_source_test
   aiverse_lighting_lumaweave_exact_test)
-tests=(hybrid_ao_scene_policy lumaweave_hybrid_ao_geometry_cooker
+tests=(gfx_header_include_guard hybrid_ao_scene_policy lumaweave_hybrid_ao_geometry_cooker
   lumaweave_hybrid_ao_gpu_layout lumaweave_hybrid_ao_alpha_registry
   lumaweave_hybrid_ao_transmission_math lumaweave_hybrid_ao_spatial_mips
   gles_compute_source lighting_lumaweave_exact skill_catalog skill_audit)
@@ -110,6 +110,40 @@ cmake -S "$root" -B "$build/native" -DCMAKE_BUILD_TYPE=Release \
   -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_BUILD_TOOLS=ON \
   -DAIVERSE_BUILD_STUDIO_HTML5="$studio" \
   -DAIVERSE_STUDIO_WEB_DIST="$run/web-dist" 2>&1 | tee "$run/configure.log"
+cmake --build "$build/native" --config Release --target aiverse_gfx_header_include_guard_test \
+  --parallel "$jobs" 2>&1 | tee "$run/header-guard-build.log"
+ctest --test-dir "$build/native" -C Release --no-tests=error \
+  --output-on-failure -R '^gfx_header_include_guard
+regex="$(IFS='|'; echo "${tests[*]}")"
+printf '%s\n' "${tests[@]}" > "$run/expected-tests.txt"
+ctest --test-dir "$build/native" -C Release --no-tests=error \
+  --output-on-failure -V -R "^($regex)$" --output-junit "$run/ctest.xml" \
+  2>&1 | tee "$run/ctest.log"
+python3 - "$run" <<'PY'
+import collections
+import pathlib
+import sys
+import xml.etree.ElementTree as ET
+
+run = pathlib.Path(sys.argv[1])
+expected = set((run / "expected-tests.txt").read_text().splitlines())
+cases = list(ET.parse(run / "ctest.xml").iter("testcase"))
+counts = collections.Counter(c.get("name") for c in cases)
+bad = [name for name in sorted(expected) if counts[name] != 1]
+for c in cases:
+    if (c.get("name") not in expected or
+        c.get("status", "run") != "run" or
+        any(c.find(tag) is not None for tag in ("failure", "error", "skipped"))):
+        bad.append(c.get("name"))
+if bad:
+    raise SystemExit("Required tests missing, duplicated, skipped or failed: " + ", ".join(sorted(set(bad))))
+print(f"Required CTest cases passed: {len(expected)}/{len(expected)}")
+PY
+if [[ "$platform" == Darwin ]]; then
+  grep -Fq '[hybrid-ao-studio] admission, consumption, revocation and off PASS' "$run/ctest.log"
+fi
+echo "Scene-host integration checks PASS: $run"
+ 2>&1 | tee "$run/header-guard-ctest.log"
 cmake --build "$build/native" --config Release --target "${targets[@]}" \
   --parallel "$jobs" 2>&1 | tee "$run/build.log"
 regex="$(IFS='|'; echo "${tests[*]}")"
