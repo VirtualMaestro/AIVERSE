@@ -81,6 +81,7 @@ inline constexpr char hybridAoGpuGatherBody[]=R"S(
   if(ids[k]<counts.w||ids[k]>=ranges.z)return;
   uint at=ranges.x+ids[k]*ranges.y;
   vec4 v=vec4(BITS(vertices[at]),BITS(vertices[at+1u]),BITS(vertices[at+2u]),1.0);
+  if(!(abs(v.x)<=1e9&&abs(v.y)<=1e9&&abs(v.z)<=1e9))return;
   vec3 q=vec3(dot(row0,v),dot(row1,v),dot(row2,v))-origin.xyz;
   if(!(abs(q.x)<=1e6&&abs(q.y)<=1e6&&abs(q.z)<=1e6))return;
   p[k]=vec4(q,1.0);
