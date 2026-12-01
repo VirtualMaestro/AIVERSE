@@ -381,6 +381,38 @@ template<class Check>void alphaMaterialRegression(Check&& check){
  mat.team=TeamMode::None;page.certified=false;
  check(!makeHybridAoModelAlphaSource(mat,page,2),"uncertified texture coverage refused");
 }
+template<class Check>void alphaCaptureRegression(Check&& check,gfx::Backend backend){
+ using namespace aiverse::render;
+ RecordingDevice d(backend);HybridAoRendererCapture capture;
+ gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=3*sizeof(ModelVertex);
+ auto vb=d.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=12;auto ib=d.createBuffer(bd);
+ auto atlas=std::make_shared<HybridAoAlphaAtlas>();atlas->revision=1;atlas->certified=true;atlas->texels={0,65535};
+ HybridAoAutomaticCaptureSettings cfg{};cfg.sourceId=1;cfg.arenaTriangles=8;cfg.arenaNodes=16;cfg.arenaInstances=8;
+ cfg.certificate.sceneToken=cfg.certificate.geometryRevision=1;
+ cfg.certificate.snapshotCertified=cfg.certificate.opaqueTwoSided=cfg.certificate.completeCoverage=cfg.certificate.numericsCertified=true;
+ cfg.certificate.alphaCutoutCertified=true;cfg.alphaAtlas=atlas;
+ check(!capture.begin(d,cfg),"automatic cutout capture requires page resolver");
+ cfg.alphaPageResolver=[](const Model&,const Material&)->std::optional<HybridAoAlphaPage>{
+  return HybridAoAlphaPage{0,2,1,kHybridAoAlphaRepeatU,1e-6f,1e-5f,true};
+ };
+ check(capture.begin(d,cfg),"automatic cutout capture begins");
+ int asset=1;RtSourceItem s{};s.owner=&asset;s.ownerRevision=1;s.primitive=1;s.mask=gfx::kAccelMaskAlphaTested;
+ s.geometry.vertexBuffer=vb;s.geometry.vertexStride=sizeof(ModelVertex);s.geometry.vertexCount=3;
+ s.geometry.indexBuffer=ib;s.geometry.indexCount=3;s.geometry.opaque=false;
+ HybridAoAlphaSource a{};a.enabled=a.certified=true;a.width=2;a.height=1;
+ check(capture.beginDraw(1)&&capture.append(d,s,1,true,a),"capture first cutout material");
+ s.world[12]=2;check(capture.beginDraw(2)&&capture.append(d,s,2,true,a),"capture shared cutout material");
+ a.cutoff=.7f;s.world[12]=4;
+ check(capture.beginDraw(3)&&capture.append(d,s,3,true,a),"capture different cutoff on same geometry");
+ HybridAoGpuGeometrySnapshot v{};
+ check(capture.publish(d,1,v)&&v.alphaAtlas==atlas&&v.certificate.alphaCutoutCertified&&
+  v.chunks.size()==2&&v.instances.size()==3&&v.instances[0].geometryId==v.instances[1].geometryId&&
+  v.instances[1].geometryId!=v.instances[2].geometryId&&capture.stats().alphaPrimitives==3,
+  "exact cutout identity shares only matching alpha semantics");
+ d.completed=1;capture.shutdown(d);d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!d.badLifetime&&!d.badBindings,"automatic cutout source lifetime");
+}
+
 template<class Check>void alphaRegionalRegression(Check&& check,gfx::Backend backend,bool spatial,bool instanced){
  RecordingDevice d(backend);HybridAoRegionalOwner owner;
  gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.size=3*60;
@@ -909,6 +941,7 @@ int main(){
  mortonScratchRegression(check,aiverse::gfx::Backend::Vulkan);
  alphaMaterialRegression(check);
  for(auto backend:{aiverse::gfx::Backend::Metal,aiverse::gfx::Backend::Vulkan}){
+  alphaCaptureRegression(check,backend);
   alphaRegionalRegression(check,backend,false,false);
   alphaRegionalRegression(check,backend,true,false);
   alphaRegionalRegression(check,backend,true,true);
