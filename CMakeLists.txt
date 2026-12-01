@@ -5739,10 +5739,11 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux")
         SKIP_RETURN_CODE 77 LABELS "Lighting;LumaWeave;HybridTracing;GLES;GPU" TIMEOUT 90
         ENVIRONMENT "EGL_PLATFORM=surfaceless")
 
-    add_executable(aiverse_lumaweave_gles_pbr_test
-        tests/render/lumaweave_gles_pbr.cpp engine/gfx/gl/GfxGL.cpp)
+    # AO-only host owns the actual Renderer/PostProcess vtable. Use the
+    # packaged runtime archive (not the platform-main OBJECT list).
+    add_executable(aiverse_lumaweave_gles_pbr_test tests/render/lumaweave_gles_pbr.cpp)
     target_include_directories(aiverse_lumaweave_gles_pbr_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(aiverse_lumaweave_gles_pbr_test PRIVATE aiverse_engine EGL GLESv2)
+    target_link_libraries(aiverse_lumaweave_gles_pbr_test PRIVATE aiverse_client_runtime EGL GLESv2)
     target_compile_features(aiverse_lumaweave_gles_pbr_test PRIVATE cxx_std_20)
     add_test(NAME lumaweave_gles_pbr COMMAND aiverse_lumaweave_gles_pbr_test)
     set_tests_properties(lumaweave_gles_pbr PROPERTIES
