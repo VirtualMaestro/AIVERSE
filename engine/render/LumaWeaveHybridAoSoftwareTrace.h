@@ -69,6 +69,16 @@ static_assert(sizeof(HybridAoSoftwareTraceParams)==64);
 inline constexpr char hybridAoSoftwareTraceBody[]=R"S(
  if(i>=counts.x)return;
  Evidence e;e.distance=vec4(0.0);e.validity=uvec4(0u);outputs[i]=e;
+#ifdef AO_ALPHA_CUTOUT
+ if(traversal.w!=6u&&traversal.w!=7u)return;
+#else
+ if(traversal.w>=6u)return;
+#endif
+#ifdef AO_INSTANCED
+ if(traversal.w!=5u&&traversal.w!=7u)return;
+#else
+ if(traversal.w==5u||traversal.w==7u)return;
+#endif
  Ray r=rays[i];float l=length(r.directionEpsilon.xyz),start=r.directionEpsilon.w,end=r.originMax.w;
  if(!(l>0.999&&l<1.001&&start>=0.0&&end>start&&end<=1e6))return;
  vec3 o=r.originMax.xyz-originPadding.xyz,d=r.directionEpsilon.xyz;
