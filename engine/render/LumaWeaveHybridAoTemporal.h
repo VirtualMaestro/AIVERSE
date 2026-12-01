@@ -263,7 +263,7 @@ public:
   HybridAoTemporalResult result{};
   const uint64_t n=uint64_t(request.width)*request.height,completed=dev.gpuCompletedFence(),fence=dev.gpuSubmissionFence();
   if(busy_||quarantined_||(device_&&device_!=&dev))return result;
-  if(!settings.valid()||!request.baseValid()||!request.completeCoverage||!tableRevision||traceSource>5||
+  if(!settings.valid()||!request.baseValid()||!request.completeCoverage||!tableRevision||traceSource>7||
    !fence||fence<=completed||!dev.gpuHealthy()||!n||n>SIZE_MAX/80||n>settings.memoryBudget/(3*80)||
    (settings.motionGeometryCertified&&!motion.matches(settings,request.width,request.height,receiver.dimensions[2],receiver.dimensions[3]))||
    n>settings.workBudget/10||request.width!=receiver.dimensions[0]||request.height!=receiver.dimensions[1]||
