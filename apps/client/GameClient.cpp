@@ -39,6 +39,8 @@
 #include "ClientSplash.h"
 #include "NoticeEvents.h"
 #include "GameClient.h"
+#include "engine/render/HybridAoSceneHost.h"
+#include "engine/render/RenderLightingSettings.h"
 #include "StartPlayers.h"
 #include "engine/view/game/EncounterDecals.h"   // boss encounters: ground marks
 #include "engine/platform/ContentReader.h"
@@ -540,6 +542,12 @@ void GameClient::shutdown() {
     selectionPortrait_.shutdown();
     portraitModel_.shutdown(*dev_);
     view_.shutdown(*dev_);
+    if(hybridAoHost_&&!hybridAoHost_->shutdown(*dev_)){
+        // Cannot release in-flight resources on a borrowed editor device.
+        std::fprintf(stderr,"[hybrid-ao] GPU idle unavailable; owner quarantined\n");
+        (void)hybridAoHost_.release();
+    }
+    hybridAoHost_.reset();hybridAoController_.reset();hybridAoLastStatus_.clear();
     prisma_.shutdown();
     r3d_.setBakedLighting(nullptr);
     baked_.release();
@@ -595,8 +603,45 @@ void GameClient::natureUpdate(float dt) {
 
 void GameClient::natureStop() { nature_.stop(natureTargets()); }
 
+void GameClient::configureHybridAo(const Json& map) {
+    // Map settings override the project default. Invalid optional
+    // presentation settings do not prevent loading an otherwise valid map.
+    render::hybrid::SceneAoPolicy policy{};
+    try {
+        const auto& local=map["renderLighting"];
+        const auto& project=manifest_["renderLighting"];
+        policy=render::sceneAoPolicy(local.has("hybridAo")?local["hybridAo"]:project["hybridAo"]);
+    }catch(const std::exception& e){std::fprintf(stderr,"[hybrid-ao] %s\n",e.what());}
+    if(!hybridAoController_)hybridAoController_=std::make_unique<render::hybrid::SceneAoController>();
+    hybridAoController_->configure(policy);
+    hybridAoLastStatus_.clear();
+}
+
+render::PostProcess* GameClient::beginHybridAo(uint32_t width,uint32_t height,bool coverageReady){
+    if(!hybridAoController_||!hybridAoController_->requested())return &prisma_;
+    if(!hybridAoHost_)hybridAoHost_=std::make_unique<render::LumaHost>();
+    // Count before disabling the producer's early camera culling. Oversized
+    // scenes keep their ordinary rendering policy instead of drawing an
+    // unbounded full world merely to reject the geometry budget later.
+    coverageReady=coverageReady&&scene_.objects.size()<=hybridAoController_->policy().maxPrimitives;
+    if(hybridAoController_->begin(*hybridAoHost_,*dev_,r3d_,prisma_,width,height,coverageReady))
+        return hybridAoHost_->pipeline.get();
+    return &prisma_;
+}
+
+void GameClient::finishHybridAo(){
+    if(!hybridAoController_||!hybridAoController_->requested()||!hybridAoHost_)return;
+    hybridAoController_->finish(*hybridAoHost_,r3d_);
+    const auto& status=hybridAoController_->status();
+    if(status!=hybridAoLastStatus_){
+        hybridAoLastStatus_=status;
+        std::fprintf(stderr,"[hybrid-ao] %s\n",status.c_str());
+    }
+}
+
 void GameClient::configurePrisma(const Json& map) {
     prisma_.configure(manifest_["postfx"], map["postfx"]);
+    configureHybridAo(map);
     std::vector<std::string> prismaWarnings;
     prismaVolumes_ = render::parsePrismaVolumes(manifest_["prismaVolumes"], map["prismaVolumes"], &prismaWarnings);
     for (const auto& issue : prismaWarnings)
@@ -2081,6 +2126,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
         }
         r3d_.beginScene(renderCam,renderW,renderH);
+        // Initial primary-camera integration: bounded finite presentation
+        // domain, not a proof of streamed/planet/cavern world completeness.
+        auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),
+                                     !worldScene_&&!cavernsVisual_&&!planet());
         if (worldScene_ && !planet()) worldScene_->draw(r3d_, world::Cell{0, 0, 0}, 1);
         if (cavernsVisual_ && !planet()) cavernsVisual_->draw(r3d_);
         auto& gs = mod().state(*sim_);
@@ -2175,7 +2224,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             r3d_.lighting.fogDensity = 0;
         }
         fx_.contributeVolumes(prisma_);
-        r3d_.render(pass, &prisma_);
+        r3d_.render(pass, mainPost);
         view_.noteRenderedFrame(r3d_.profile().cameraModelTriangles, r3d_.profile().triangles[0], r3d_.drawCalls());
         fx_.render(r3d_.lighting,&r3d_);
         // GPU billboards share this scene depth/pass; no separate pass and no
@@ -2191,6 +2240,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             });
         r3d_.lighting.fogDensity = fogBase;
         r3d_.resolvePrisma();   // post effects (if any) under the HUD
+        finishHybridAo();
         g_stages.lap(5);   // render
         prisma_.clearCameraVolumes();
         if (!geometryOnly) {
