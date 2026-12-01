@@ -160,7 +160,10 @@ public:
    if(renderer.automaticOpaqueAoReceiverRegion().enabled)status_+=" · regional";
    if(policy_.temporal){
     const auto t=post.hybridNativeAoTemporalStats();
-    if(t.consumed)status_+=t.historyUsed?" · history available":" · history seeded";
+    if(t.consumed){
+     status_+=t.historyUsed?" · history available":" · history seeded";
+     if(capture.reactiveHistoryRevision)status_+=" · reactive boxes="+std::to_string(capture.reactiveBoxes);
+    }
     else status_+=" · raw AO (history unavailable)";
    }
   }else if(capture.rejected){

@@ -206,6 +206,8 @@ public:
         bool encoded{},consumed{},fenced{},software{},legacyDirect{true};
         uint64_t staticSceneRevision{};
         bool reusedStaticRevision{},temporalRequested{},temporalConsumed{},historyAvailable{};
+        uint64_t reactiveHistoryRevision{};
+        uint32_t reactiveBoxes{};
         bool regionalCoverage{},planetaryCoverage{};
         std::array<float,4> receiverRegion{};
         bool receiverYBounded{};

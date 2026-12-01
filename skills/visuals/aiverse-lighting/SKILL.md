@@ -146,3 +146,15 @@ It warms the actual six-face finest leaf VB/IB stream under the same geometry
 limits, disables CDLOD morph for admitted views and uses its native
 depth-equal HDR diffuse sideband. Never certify a collision mesh or an
 arbitrary custom callback. See `docs/LumaWeaveMobileHybridAoPlanet.md`.
+
+### Reactive temporal history
+Enable temporal=true and reactiveTemporal=true for bounded complete opaque
+presentations. The exact ordered rigid capture supplies old/new source bounds
+expanded by AO ray support and correspondence/numerical slack. The temporal
+compute stage resets affected world-space receivers and retains history only
+outside that support. At most eight reactive boxes; overflow merges instead
+of dropping a changed source. Do not equate receiver motion vectors or an
+approximate skinned bound with unchanged AO transport. Deformed, alpha,
+custom and partial-region domains retain raw AO or the existing exact static
+route until their respective proof is available. See
+`docs/LumaWeaveMobileHybridAoReactiveHistory.md`.

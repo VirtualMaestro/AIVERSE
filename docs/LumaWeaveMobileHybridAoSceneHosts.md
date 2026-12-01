@@ -105,3 +105,5 @@ These stages are implemented in source, not a new tested acceptance baseline.
   current 3D lattice and active GPU shard proof, combined world/cave budget.
 - [Exact planetary terrain](LumaWeaveMobileHybridAoPlanet.md):
   bounded full cube-sphere visual leaves and native HDR diffuse replay.
+- [Reactive temporal history](LumaWeaveMobileHybridAoReactiveHistory.md):
+  independent history revision with conservative old/new rigid occluder bounds and local rejection.

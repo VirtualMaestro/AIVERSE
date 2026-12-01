@@ -13,3 +13,18 @@ The existing temporal compute uniform ABI is extended from 112 to 368 bytes (eig
 ## Native scene host
 
 The deferred renderer snapshot must match the pending renderer world/sequence and halo (including finite AO ray support, bias/epsilon, numerical padding, boundary slack and temporal position tolerance). The new independent history revision is used only for the temporal comparison, never for geometry cache reuse. A missing reactive proof falls back to the existing exact static proof or raw AO. SceneAoController creates a provisional reactive request only when temporal is admitted and reactiveTemporal is set; default remains false. LumaHost verifies that the request and actual capture tracking agree. The current-view software BVH still has to publish successfully; no bypass of trace coverage or geometry revision checks. Schema/Studio authoring and diagnostics follow. No tests run.
+
+## Authoring and diagnostics
+
+The normalized renderLighting.hybridAo schema, Studio web controls and native
+host expose reactiveTemporal=false by default, effective only with temporal
+enabled. No existing project changes mode automatically. Primary GameClient
+diagnostics expose reactiveHistoryRevision and reactiveBoxes; the Studio
+status reports the number of submitted boxes when temporal is consumed. The
+box count is a proof workload, not a measured number of filtered pixels.
+The existing lighting skill and stage index document the new limits. This
+stage did not execute compiler, shader, CPU or real-device tests. The
+remaining feature work is authoritative bounds/motion for arbitrary GPU
+deformations and automatic hardware ray-query parity, plus wider planetary
+producer domains. Final feature acceptance must compile all accumulated
+changes and exercise these separate gates before main merge.

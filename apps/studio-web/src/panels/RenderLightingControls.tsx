@@ -155,7 +155,14 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
             </StudioSelect>
           </StudioField>
           {ao.temporal && <>
-            <StudioAlert>History is optional. Moving or unsupported sources, missing proof, camera jumps and exhausted budgets use raw AO instead.</StudioAlert>
+            <StudioField label="Reactive history" htmlFor="hybrid-ao-reactive">
+              <StudioSelect id="hybrid-ao-reactive" value={ao.reactiveTemporal ? 'on' : 'off'} disabled={busy}
+                onChange={event => updateAo({ reactiveTemporal: event.target.value === 'on' })}>
+                <option value="off">Unchanged opaque scene only</option>
+                <option value="on">Keep history outside moving occluders</option>
+              </StudioSelect>
+            </StudioField>
+            <StudioAlert>Reactive history resets around old and new bounds of moving rigid geometry. Deformed or unproved sources, missing coverage, camera jumps and exhausted budgets use raw AO or exact static history.</StudioAlert>
             {([['historyMiB','History memory (MiB)',1,512,1],['historyMegaWork','History work (million units)',1,4096,1],
                ['historyFrames','Maximum history frames',1,64,1],['historyWeight','History blend',0,.99,.01]] as const).map(([key,label,min,max,step]) =>
               <StudioField key={key} label={label} htmlFor={'hybrid-ao-'+key}>
