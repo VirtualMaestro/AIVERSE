@@ -22,10 +22,10 @@ struct HybridAoViewRequest {
   const uint64_t n=uint64_t(width)*height;
   return baseValid()&&n<=memoryBudget/(96+256ull*samples)&&n<=workBudget/(1+12ull*samples);
  }
- bool validForSoftware(uint32_t visits,bool instanced=false,bool cutout=false)const{
+ bool validForSoftware(uint32_t visits,bool instanced=false,bool cutout=false,bool transmission=false)const{
   const uint64_t n=uint64_t(width)*height;
-  return baseValid()&&completeCoverage&&visits&&visits<=65536&&
-   n<=memoryBudget/(96+64ull*samples)&&n<=workBudget/(1+(3+(cutout?kHybridAoAlphaVisitWork:instanced?24ull:10ull)*visits)*samples);
+  return baseValid()&&completeCoverage&&(!transmission||cutout)&&visits&&visits<=65536&&
+   n<=memoryBudget/(96+64ull*samples)&&n<=workBudget/(1+(3+(transmission?kHybridAoTransmissionVisitWork:cutout?kHybridAoAlphaVisitWork:instanced?24ull:10ull)*visits)*samples);
  }
 };
 struct HybridAoFrameResult {bool encoded{},consumed{},fenced{};};
