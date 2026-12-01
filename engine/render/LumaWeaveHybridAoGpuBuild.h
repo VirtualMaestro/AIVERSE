@@ -50,6 +50,18 @@ struct HybridAoGpuInstance {
  std::array<float,16> world{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
  bool operator==(const HybridAoGpuInstance&)const=default;
 };
+// Advisory quality feedback. No extra GPU work/readback unless enabled.
+// Hard topology and maxRefits rules remain in force without feedback.
+struct HybridAoGpuQualityPolicy {
+ bool enabled{};
+ uint32_t maxProbes{32},minRefits{2};
+ float costGrowth{1.35f},overlapGrowth{0.20f};
+ bool valid()const{
+  return !enabled||(maxProbes>0&&maxProbes<=32&&minRefits>0&&minRefits<=65536&&
+    std::isfinite(costGrowth)&&costGrowth>=1.05f&&costGrowth<=2.0f&&
+    std::isfinite(overlapGrowth)&&overlapGrowth>=0.05f&&overlapGrowth<=1.0f);
+ }
+};
 struct HybridAoGpuGeometrySnapshot {
  std::vector<HybridAoGpuIndexedSource> sources;
  uint64_t sourceId{},submissionFence{};
@@ -67,6 +79,7 @@ struct HybridAoGpuGeometrySnapshot {
  uint32_t arenaTriangles{},arenaNodes{};
  std::vector<HybridAoGpuInstance> instances;
  uint32_t arenaInstances{}; // fixed record capacity including in-flight generations
+ HybridAoGpuQualityPolicy quality{}; // regional Morton only; advisory, bounded
 };
 // A complete balanced binary heap, 1..8 triangles per leaf. No spatial
 // sorting in this baseline; feed spatially ordered source ranges for quality.
