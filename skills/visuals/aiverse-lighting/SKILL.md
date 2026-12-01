@@ -113,3 +113,16 @@ must refuse the view, not trace a reduced set of occluders.
   `docs/LumaWeaveMobileHybridAoLens.md`, and
   `docs/LumaWeaveMobileHybridAoFiniteWorld.md` before extending these contracts.
   Distinguish source implementation from real device acceptance.
+
+### Bounded streamed-world AO
+Use renderLighting.hybridAo.regionalWorld (default false) and regionHalfExtent
+(default 32 m; 1..4096) for the primary GameClient. A partially resident
+WorldScene requires the explicit streamedWorld.regionalAoBoundsCertified
+boolean declaration: every authored cell's rigid render geometry obeys
+its manifest meshOverhang, including still-unloaded assets. The owner checks
+every authored cell overlapping the receiver window plus conservative
+ray halo and overhang; missing cells refuse admission. All resident
+geometry is submitted; only receivers/taps outside the window are masked.
+No temporal reuse, native RT, cutouts, custom/vegetation/water producers or
+partial geometry truncation in this initial regional path. See
+`docs/LumaWeaveMobileHybridAoRegionalCoverage.md`.

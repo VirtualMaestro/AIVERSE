@@ -46,7 +46,9 @@ public:
     // certificate for a partially streamed neighbourhood. No GPU work,
     // residency requests, collision proxy substitution or camera culling.
     // The automatic renderer capture still validates each submitted source.
-    bool completeHybridAoCoverage(uint32_t primitiveBudget) const;
+    bool completeHybridAoCoverage(uint32_t primitiveBudget,
+        const render::hybrid::HybridAoReceiverRegion& region={},
+        Cell origin={},int originCellSize=1) const;
     // Optional universal procedural-building draw owner. Weak ownership
     // ensures WorldScene does not control the authoritative ECS, session
     // or GPU-model lifetime. Attach only after Renderer3D GPU upload.
@@ -302,6 +304,7 @@ private:
     std::shared_ptr<render::ModelTextureCache> textures_;
     std::shared_ptr<ModelCache> cache_;                       // "shareModels": one decoded / uploaded model per file
     bool shareModels_=false;
+    bool regionalAoBoundsCertified_=false; // explicit manifest declaration for unloaded authored assets
     // Null unless the manifest explicitly opts in to procedural forests.
     std::unique_ptr<terraweave::TerraWeaveForestScene> terraForest_;
     std::unique_ptr<terraweave::TerraWeaveHorizonScene> terraHorizon_;

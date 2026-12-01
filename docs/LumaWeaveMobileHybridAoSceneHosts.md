@@ -99,3 +99,5 @@ ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^(hybrid_ao_scene_policy|l
   all-authored-cells residency proof for bounded rigid streamed scenes.
 
 These stages are implemented in source, not a new tested acceptance baseline.
+- [Bounded streamed-world receiver coverage](LumaWeaveMobileHybridAoRegionalCoverage.md):
+  explicit manifest bounds, halo residency and GPU receiver/reconstruction masking.

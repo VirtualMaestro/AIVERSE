@@ -627,12 +627,28 @@ render::PostProcess* GameClient::beginHybridAo(uint32_t width,uint32_t height,bo
     // Count before disabling the producer's early camera culling. Oversized
     // scenes keep their ordinary rendering policy instead of drawing an
     // unbounded full world merely to reject the geometry budget later.
-    const auto primitiveBudget=hybridAoController_->policy().maxPrimitives;
+    const auto& policy=hybridAoController_->policy();
+    const auto primitiveBudget=policy.maxPrimitives;
     coverageReady=coverageReady&&scene_.objects.size()<=primitiveBudget;
-    if(coverageReady&&worldScene_)
-        coverageReady=worldScene_->completeHybridAoCoverage(
-            primitiveBudget-uint32_t(scene_.objects.size()));
-    if(hybridAoController_->begin(*hybridAoHost_,*dev_,r3d_,prisma_,width,height,coverageReady))
+    render::hybrid::HybridAoReceiverRegion region{};
+    if(coverageReady&&worldScene_){
+        const auto remaining=primitiveBudget-uint32_t(scene_.objects.size());
+        coverageReady=worldScene_->completeHybridAoCoverage(remaining);
+        if(!coverageReady&&policy.regionalWorld&&!policy.cutout()&&!policy.customSourcesCertified){
+            // A stable metre-aligned receiver window around the main focus.
+            // Residency is checked for its full halo, not the camera frustum.
+            const auto target=r3d_.camera().target;
+            const float x=std::floor(target.x),z=std::floor(target.z);
+            const float extent=float(policy.regionHalfExtent);
+            region.enabled=true;region.bounds={x-extent,z-extent,x+extent,z+extent};
+            region.halo=std::nextafter(float(render::hybrid::hybridAoRegionMinHalo(
+                policy.radius,policy.bias,policy.epsilon,policy.distanceError,policy.boundsPadding)),
+                1024.f);
+            coverageReady=region.valid()&&worldScene_->completeHybridAoCoverage(remaining,region);
+            if(!coverageReady)region={};
+        }
+    }
+    if(hybridAoController_->begin(*hybridAoHost_,*dev_,r3d_,prisma_,width,height,coverageReady,region))
         return hybridAoHost_->pipeline.get();
     return &prisma_;
 }
@@ -656,6 +672,9 @@ void GameClient::finishHybridAo(){
             report.published=capture.published;report.rejected=capture.rejected;
             report.staticSceneRevision=capture.staticSceneRevision;
             report.reusedStaticRevision=capture.reusedStaticRevision;
+            const auto region=r3d_.automaticOpaqueAoReceiverRegion();
+            report.regionalCoverage=region.enabled;
+            report.receiverRegion=region.bounds;
             if(hybridAoHost_->pipeline){
                 const auto& post=*hybridAoHost_->pipeline;
                 const auto result=post.hybridNativeAoStats();
@@ -2166,9 +2185,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
         }
         r3d_.beginScene(renderCam,renderW,renderH);
-        // A streamed static world is eligible only with complete finite
-        // manifest coverage (checked by its owner in beginHybridAo).
-        // Planets and caverns still require their own geometry proof.
+        // WorldScene proves either all authored cells or a bounded receiver
+        // column and its ray-support halo. Planets/caverns remain separate.
         auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),
                                      !cavernsVisual_&&!planet());
         if (worldScene_ && !planet()) worldScene_->draw(r3d_, world::Cell{0, 0, 0}, 1);

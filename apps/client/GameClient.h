@@ -206,6 +206,8 @@ public:
         bool encoded{},consumed{},fenced{},software{},legacyDirect{true};
         uint64_t staticSceneRevision{};
         bool reusedStaticRevision{},temporalRequested{},temporalConsumed{},historyAvailable{};
+        bool regionalCoverage{};
+        std::array<float,4> receiverRegion{};
         std::string status{"no primary frame"};
     };
     HybridAoFrameDiagnostics hybridAoDiagnostics() const { return hybridAoFrame_; }

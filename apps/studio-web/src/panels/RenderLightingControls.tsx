@@ -78,7 +78,7 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
           </StudioSelect>
         </StudioField>
         {ao.mode !== 'off' && <>
-          <StudioAlert>Requires a complete finite presentation scene and certified material / numerical coverage. Streaming, planet, hidden or unsupported geometry may reject the view. Hardware RT is not automatically substituted.</StudioAlert>
+          <StudioAlert>Requires certified material / numerical coverage. Complete finite scenes or certified streamed receiver regions are supported by the native host. Missing, planet or unsupported geometry may reject the view. Hardware RT is not automatically substituted.</StudioAlert>
           <StudioField label="Coverage declaration" htmlFor="hybrid-ao-certified">
             <StudioSelect id="hybrid-ao-certified" value={ao.certified ? 'yes' : 'no'} disabled={busy}
               onChange={event => updateAo({ certified: event.target.value === 'yes' })}>
@@ -100,6 +100,24 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
               <option value="transmission">Scalar transmission</option>
             </StudioSelect>
           </StudioField>
+          <StudioField label="Streamed receiver region" htmlFor="hybrid-ao-regional">
+            <StudioSelect id="hybrid-ao-regional" value={ao.regionalWorld ? 'on' : 'off'} disabled={busy}
+              onChange={event => updateAo({ regionalWorld: event.target.value === 'on' })}>
+              <option value="off">Complete world only</option>
+              <option value="on">Certified regional opaque AO</option>
+            </StudioSelect>
+          </StudioField>
+          {ao.regionalWorld && <>
+            <StudioAlert>GameClient WorldScene requires regionalAoBoundsCertified in its streamedWorld manifest, and resident cells across the entire ray-support halo. Outside the receiver window, original lighting is preserved.</StudioAlert>
+            <StudioField label="Receiver half extent (m)" htmlFor="hybrid-ao-regionHalfExtent">
+              <StudioInput key={String(ao.regionHalfExtent)} id="hybrid-ao-regionHalfExtent" type="number" defaultValue={ao.regionHalfExtent}
+                min={1} max={4096} step={1} disabled={busy}
+                onBlur={event => {
+                  const value=event.target.valueAsNumber;
+                  if(Number.isInteger(value)&&value>=1&&value<=4096&&value!==ao.regionHalfExtent) updateAo({ regionHalfExtent: value });
+                }} onKeyDown={event => { if(event.key==='Enter')event.currentTarget.blur(); }}/>
+            </StudioField>
+          </>}
           <StudioField label="LENS secondary cameras" htmlFor="hybrid-ao-secondary">
             <StudioSelect id="hybrid-ao-secondary" value={ao.secondaryViews ? 'on' : 'off'} disabled={busy}
               onChange={event => updateAo({ secondaryViews: event.target.value === 'on' })}>
