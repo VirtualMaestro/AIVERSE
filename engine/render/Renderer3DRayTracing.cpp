@@ -556,7 +556,13 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
                             uint32_t(mi),uint32_t(mat.doubleSided),
                             std::bit_cast<uint32_t>(mat.roughness)};
                 }
-                if(capture->failed()||!capture->append(*dev_,s,d.persistentId,true,alpha,stable)){reject();return;}
+                // The actual rigid indexed primitive has immutable bind
+                // bounds. Do not certify a substitution, GPU-authored cut,
+                // mutable vertex stream or approximate skinned/morph bounds.
+                const bool rigidBounds=!substitute&&!s.deforming&&!s.deformable&&
+                    !d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&
+                    !m.geometry&&!deformableStream&&!d.baked&&!alpha.enabled;
+                if(capture->failed()||!capture->append(*dev_,s,d.persistentId,true,alpha,stable,rigidBounds)){reject();return;}
             }else if (transient) rtScene_->addExternal(s); else rtScene_->add(s);
         }
     }

@@ -33,6 +33,8 @@ struct HybridAoAutomaticCaptureSettings {
  std::function<std::optional<HybridAoAlphaPage>(const Model&,const Material&)> alphaPageResolver;
  HybridAoResourceAlphaPolicy resourceAlpha{}; // mutually exclusive with manual atlas/resolver
  bool trackStableSceneRevision{}; // exact immutable opaque source proof
+ bool trackReactiveHistory{};
+ float reactiveHalo{}; // includes finite ray support and correspondence/numerical slack
  HybridAoReceiverRegion receiverRegion{};
 };
 // Preserve the first refusal until begin/reset, without storing borrowed
@@ -75,6 +77,8 @@ struct HybridAoAutomaticCaptureStats {
  HybridAoCaptureRejection rejection{HybridAoCaptureRejection::None};
  uint64_t staticSceneRevision{};
  bool reusedStaticRevision{};
+ uint64_t reactiveHistoryRevision{};
+ uint32_t reactiveBoxes{};
 };
 struct HybridAoStaticMaterialIdentity {
  uint64_t modelRevision{},overrideOwner{},overrideRevision{};
@@ -102,6 +106,7 @@ class HybridAoRendererCapture {
   bool storageBindable{};
   HybridAoAlphaSource alpha{};
   HybridAoStaticMaterialIdentity staticMaterial{};
+  std::optional<HybridAoReactiveBox> reactiveBounds;
  };
  struct StaticEntry {
   uint64_t geometryId{};
@@ -119,8 +124,79 @@ class HybridAoRendererCapture {
  // One shared Renderer3D may submit several ECS cameras in a GPU frame.
  // Retain distinct bounded proofs by source namespace (primary + LENS).
  std::map<uint64_t,StaticScene> staticScenes_;
+ struct ReactiveEntry {
+  uint64_t id{};
+  std::array<float,16> world{};
+  HybridAoStaticMaterialIdentity material{};
+  HybridAoReactiveBox bounds{};
+  bool alwaysChanged{};
+  bool operator==(const ReactiveEntry&)const=default;
+ };
+ struct ReactiveScene {
+  uint64_t revision{},lastToken{},seen{};
+  std::array<float,3> origin{};
+  std::array<float,4> numerics{};
+  uint32_t visits{};
+  float halo{};
+  std::vector<ReactiveEntry> entries;
+ };
+ std::map<uint64_t,ReactiveScene> reactiveScenes_;
  void forgetStatic() noexcept {staticScenes_.erase(config_.sourceId);}
- void forgetAllStatic() noexcept {staticScenes_.clear();}
+ void forgetReactive() noexcept {reactiveScenes_.erase(config_.sourceId);}
+ void forgetAllStatic() noexcept {staticScenes_.clear();reactiveScenes_.clear();}
+ void recordReactiveHistory(HybridAoGpuGeometrySnapshot& next,uint64_t token){
+  // This certificate concerns spatially unchanged AO transport, not a
+  // stable TLAS revision. All sources need proved render-equivalent bounds.
+  // Never trust approximate pose, custom, alpha or partial-scene bounds.
+  if(!config_.trackReactiveHistory||config_.receiverRegion.enabled||
+     config_.customSourcesCertified||config_.includeRegisteredSources||
+     config_.certificate.alphaCutoutCertified||stats_.excluded||items_.empty()){
+   forgetReactive();return;
+  }
+  ReactiveScene current{};
+  current.revision=current.lastToken=token;current.seen=epoch_;current.halo=config_.reactiveHalo;
+  std::copy_n(config_.origin,3,current.origin.begin());
+  const auto& c=config_.certificate;
+  current.numerics={c.boundsPadding,c.distanceError,c.barycentricGuard,c.parallelGuard};
+  current.visits=c.maxVisits;current.entries.reserve(items_.size());
+  for(const auto& item:items_){
+   if(!item.reactiveBounds||item.topology!=1||item.revision!=1||
+      item.job!=UINT32_MAX||item.alpha.enabled){forgetReactive();return;}
+   // Unknown normal/material revision: conservatively reactive on every
+   // view, even when the transform and source buffer did not change.
+   current.entries.push_back({item.id,item.world,item.staticMaterial,*item.reactiveBounds,
+                               !item.staticMaterial.valid()});
+  }
+  HybridAoReactiveHistory proof{};
+  proof.world=config_.sourceId;proof.sequence=token;proof.revision=token;proof.halo=current.halo;
+  auto previous=reactiveScenes_.find(config_.sourceId);
+  if(previous!=reactiveScenes_.end()){
+   const auto& old=previous->second;
+   if(old.revision&&old.lastToken!=UINT64_MAX&&token==old.lastToken+1&&
+      old.origin==current.origin&&old.numerics==current.numerics&&
+      old.visits==current.visits&&old.halo==current.halo){
+    current.revision=proof.revision=old.revision;proof.previousSequence=old.lastToken;
+    const auto common=std::min(old.entries.size(),current.entries.size());
+    // Ordered source comparison is deliberately conservative on reorder,
+    // removal or insertion. Both old and new support are always covered.
+    for(size_t i=0;i<common;++i){
+     const auto& a=old.entries[i];const auto& b=current.entries[i];
+     if(a!=b||a.alwaysChanged||b.alwaysChanged){
+      auto dirty=a.bounds;dirty.merge(b.bounds);proof.add(dirty);
+     }
+    }
+    for(size_t i=common;i<old.entries.size();++i)proof.add(old.entries[i].bounds);
+    for(size_t i=common;i<current.entries.size();++i)proof.add(current.entries[i].bounds);
+   }
+  }else if(reactiveScenes_.size()>=8){
+   auto oldest=std::min_element(reactiveScenes_.begin(),reactiveScenes_.end(),
+    [](const auto& a,const auto& b){return a.second.seen<b.second.seen;});
+   reactiveScenes_.erase(oldest);
+  }
+  if(!proof.valid()){forgetReactive();return;}
+  reactiveScenes_.insert_or_assign(config_.sourceId,std::move(current));
+  next.reactiveHistory=proof;stats_.reactiveHistoryRevision=proof.revision;stats_.reactiveBoxes=proof.count;
+ }
  void recordStaticRevision(HybridAoGpuGeometrySnapshot& next,uint64_t token){
   // Never reuse raw/custom/alpha/deformed sources, excluded depth geometry
   // or unknown material normals. Comparison is exact, not a hash.
@@ -212,7 +288,7 @@ public:
  uint64_t nextPoseKey()const{return uint64_t(items_.size())+1;}
  void reject(HybridAoCaptureRejection reason=HybridAoCaptureRejection::Producer) noexcept {
   if(!stats_.rejected)stats_.rejection=reason;
-  failed_=true;stats_.rejected=true;forgetStatic();
+  failed_=true;stats_.rejected=true;forgetStatic();forgetReactive();
  }
  void excluded(){++stats_.excluded;}
  void resetScene(){
@@ -228,6 +304,10 @@ public:
   auto cert=cfg.certificate;cert.uploadVersion=1;
   if(!cfg.sourceId||cfg.certificate.uploadVersion||!cert.valid()||!cfg.receiverRegion.valid()||
     (cfg.receiverRegion.enabled&&(cfg.customSourcesCertified||cfg.includeRegisteredSources||cert.alphaCutoutCertified))||
+    (cfg.trackReactiveHistory&&(!cfg.trackStableSceneRevision||cfg.receiverRegion.enabled||
+      cfg.customSourcesCertified||cfg.includeRegisteredSources||cert.alphaCutoutCertified||
+      !(cfg.reactiveHalo>0&&cfg.reactiveHalo<=1024)))||
+    (!cfg.trackReactiveHistory&&cfg.reactiveHalo!=0)||
    !cfg.resourceAlpha.valid()||(cfg.resourceAlpha.enabled&&cfg.alphaAtlas)||
    (bool(cfg.alphaAtlas)||cfg.resourceAlpha.enabled)!=cert.alphaCutoutCertified||
    bool(cfg.alphaPageResolver)!=bool(cfg.alphaAtlas)||
@@ -259,7 +339,8 @@ public:
  // modelPrimitive: ownerRevision is the Model::geometryRevision contract;
  // dynamic raw meshes/custom streams are never treated as immutable.
  bool append(gfx::Device& d,const RtSourceItem& s,uint64_t persistentId,bool modelPrimitive,
-             const HybridAoAlphaSource& alpha={},const HybridAoStaticMaterialIdentity& staticMaterial={}){
+             const HybridAoAlphaSource& alpha={},const HybridAoStaticMaterialIdentity& staticMaterial={},
+              bool rigidBoundsCertified=false){
   if(!active()||failed_)return false;
   const bool opacityMatches=alpha.enabled?
    (s.mask==(alpha.fractional()?gfx::kAccelMaskTransparent:gfx::kAccelMaskAlphaTested)&&!s.geometry.opaque):
@@ -322,6 +403,8 @@ public:
   it.topology=modelPrimitive?1:0;
   it.job=posed?s.poseJob:UINT32_MAX;it.storageBindable=storage;it.alpha=alpha;
   it.staticMaterial=staticMaterial;
+  if(config_.trackReactiveHistory&&rigidBoundsCertified&&modelPrimitive&&!posed&&!alpha.enabled&&s.hasBounds)
+   it.reactiveBounds=hybridAoReactiveWorldBox(it.world,s.boundsMin,s.boundsMax,config_.reactiveHalo);
   items_.push_back(it);++stats_.primitives;if(posed)++stats_.deformed;if(alpha.enabled)++stats_.alphaPrimitives;if(alpha.fractional())++stats_.transmissionPrimitives;
   return true;
  }
@@ -386,6 +469,7 @@ public:
   }
   stats_.alphaAtlasTexels=next.alphaAtlas?uint32_t(next.alphaAtlas->texels.size()):0;
   recordStaticRevision(next,token);
+  recordReactiveHistory(next,token);
   stats_.uniqueGeometry=uint32_t(next.chunks.size());stats_.published=true;
   out=std::move(next);return true;
  }

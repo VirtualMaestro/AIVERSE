@@ -2,6 +2,7 @@
 #include "LumaWeaveHybridAoSoftwarePublication.h"
 #include "LumaWeaveHybridAoAlphaAbi.h"
 #include "HybridAoReceiverRegion.h"
+#include "HybridAoReactiveHistory.h"
 #include <array>
 #include <span>
 #include <cstring>
@@ -95,6 +96,7 @@ struct HybridAoGpuGeometrySnapshot {
  // proof. Not a certificate for raw geometry or independent native RT.
  uint64_t staticSceneRevision{};
  HybridAoReceiverRegion receiverRegion{};
+ HybridAoReactiveHistory reactiveHistory{};
 };
 // A complete balanced binary heap, 1..8 triangles per leaf. No spatial
 // sorting in this baseline; feed spatially ordered source ranges for quality.
