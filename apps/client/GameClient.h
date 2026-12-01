@@ -40,6 +40,7 @@
 #include "engine/platform/Platform.h"
 #include "engine/render/ImGuiLayer.h"
 #include "engine/render/Prisma.h"
+#include "engine/render/HybridAoScenePolicy.h"
 #include "engine/render/BakedLighting.h"
 #include "engine/render/QualityGovernor.h"
 #include "engine/render/Renderer3D.h"
@@ -74,6 +75,7 @@ typedef struct lua_State lua_State;
 
 namespace aiverse::terraweave::caverns {class CaveClientVisualHost;}
 
+namespace aiverse::render {struct LumaHost; namespace hybrid {class SceneAoController;}}
 namespace aiverse::client {
 
 using namespace aiverse::render;
@@ -497,6 +499,12 @@ private:
     int worldRadius_ = 2;
     render::PrismaVolumeStack prismaVolumes_; // camera-local PRISMA presentation profiles, nonauthoritative
     render::Prisma prisma_;               // post-processing: game.json / map "postfx" (engine/render/Prisma.h)
+    std::unique_ptr<render::LumaHost> hybridAoHost_;
+    std::unique_ptr<render::hybrid::SceneAoController> hybridAoController_;
+    std::string hybridAoLastStatus_;
+    void configureHybridAo(const Json& map);
+    render::PostProcess* beginHybridAo(uint32_t width,uint32_t height,bool coverageReady);
+    void finishHybridAo();
     std::optional<render::PrismaQuality> hostPostQuality_;
     render::PrismaQuality prismaBase_ = render::PrismaQuality::Medium;   // tier before the governor stepped down
     void configurePrisma(const Json& map);
