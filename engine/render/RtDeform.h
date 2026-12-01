@@ -52,6 +52,7 @@ struct RtDeformJob {
     // Morphs (ModelShaders.h U4 semantics).
     gfx::TextureHandle morphTex;
     uint32_t morphActive = 0, morphTexel = 0, morphFirstVertex = 0, morphVertexCount = 0, morphTargets = 0, morphTexWidth = 0;
+    bool sourceStorageBindable = false; // Vulkan storage path, no device address required
 };
 
 struct RtDeformStats {
@@ -81,7 +82,7 @@ public:
     // Drops pose buffers unused for `frames` frames (retired through the GPU fence).
     void collect(gfx::Device& dev, uint64_t frame, uint32_t frames);
     void releaseAll(gfx::Device& dev);
-    bool supported(const gfx::Device& dev) const;
+    bool supported(const gfx::Device& dev, bool storageSource = false) const;
     const RtDeformStats& stats() const { return stats_; }
     const std::string& lastError() const { return error_; }
     uint64_t frame() const { return frame_; }
@@ -93,7 +94,7 @@ private:
         size_t charged = 0;
         uint64_t lastUsed = 0;
     };
-    bool ensurePipeline(gfx::Device& dev);
+    bool ensurePipeline(gfx::Device& dev, bool storageSource);
     bool uploadParams(gfx::Device& dev);
     void retire(gfx::Device& dev, Pose& p);
     std::vector<RtDeformJob> jobs_;
@@ -101,12 +102,12 @@ private:
     bool paramsUploaded_ = false;
     std::unordered_map<uint64_t, Pose> poses_;
     PrismaGpuRetirementQueue<gfx::BufferHandle> retired_;
-    gfx::ComputeHandle compute_;
+    gfx::ComputeHandle compute_, storageCompute_;
     gfx::BufferHandle paramsBuffer_;
     size_t paramsCapacity_ = 0;
     gfx::TextureHandle dummy_;
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
-    bool pipelineFailed_ = false;
+    bool pipelineFailed_ = false, storagePipelineFailed_ = false;
     uint64_t frame_ = 0;
     RtDeformStats stats_;
     std::string error_;
@@ -115,5 +116,6 @@ private:
 // Shader sources (exposed for the shader compile test).
 const char* rtDeformKernelGlsl();
 const char* rtDeformKernelMsl();
+const char* rtDeformStorageKernelGlsl();
 
 } // namespace aiverse::render
