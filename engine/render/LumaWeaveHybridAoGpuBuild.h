@@ -247,7 +247,7 @@ inline gfx::ComputeHandle createHybridAoGpuBuild(gfx::Device& d,bool gather){
  gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();
  desc.label=gather?"Hybrid AO GPU triangle gather":"Hybrid AO GPU BVH level";
  desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return d.createCompute(desc);
+ desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,gather?7u:3u);
 }
 inline bool encodeHybridAoGpuGather(gfx::Device& d,gfx::ComputeHandle p,
  const HybridAoGpuIndexedSource& src,const float (&origin)[3],
