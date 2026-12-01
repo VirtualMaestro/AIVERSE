@@ -291,7 +291,10 @@ public:
         if(sceneToken_&&sceneToken_!=sceneToken&&nativeAoPending())cancelHybridNativeAo();
         sceneToken_=sceneToken;
         nativeDiagnosticFrame_={};nativeAssistFrame_={};nativeOpaqueCandidate_={};
-        if(dev_)nativeDiagnostic_.collect(dev_->gpuCompletedFence());
+        if(dev_){
+            nativeDiagnostic_.collect(dev_->gpuCompletedFence());
+            nativeAssist_.collect(dev_->gpuCompletedFence());
+        }
         material_={};receiverDepth_={};
         surface_={};surfaceReceiverDepth_={};
         materialToken_=surfaceToken_=0;
@@ -404,7 +407,9 @@ public:
     hybrid::HybridAoNativeDiagnosticReport hybridAoNativeValidationReport()const{
         auto r=nativeDiagnosticFrame_;r.completed=nativeDiagnostic_.latest(r.sourceId);return r;
     }
-    hybrid::HybridAoNativeAssistReport hybridAoNativeAssistReport()const{return nativeAssistFrame_;}
+    hybrid::HybridAoNativeAssistReport hybridAoNativeAssistReport()const{
+        auto r=nativeAssistFrame_;r.completed=nativeAssist_.latest(r.sourceId,r.revision);return r;
+    }
     void invalidateHybridNativeAoHistory(uint64_t world,uint64_t camera){nativeAoTemporalOwner_.invalidate(world,camera);}
     // Host supplies a current-view decomposition texture and independent
     // RGBA16F storage/copy output. No certificate means no HDR modification.
@@ -552,6 +557,8 @@ public:
                                     fits=layout.valid()&&otherBytes<=settings.nativeValidationScratchBytes&&
                                          layout.bytes<=settings.nativeValidationScratchBytes-otherBytes&&layout.work<=settings.nativeValidationWork;
                                 }else if(nativeAssistFrame_.requested){
+                                    nativeAssistFrame_.sourceId=snapshot.sourceId;
+                                    nativeAssistFrame_.revision=snapshot.certificate.geometryRevision;
                                     const auto layout=hybrid::hybridAoNativeAssistLayout(rayCount,scene->maxVisits);
                                     const auto otherBytes=nativeDiagnostic_.bytes();
                                     fits=layout.valid()&&otherBytes<=settings.nativeValidationScratchBytes&&
@@ -716,7 +723,8 @@ public:
             if(otherBytes>=settings.nativeValidationScratchBytes)return false;
             nativeAssistFrame_.encoded=nativeAssist_.run(device,nativeOpaqueCandidate_,settings.software,sceneToken_,
                 rays,evidence,count,std::max(request.distanceError,settings.software.distanceError),
-                request.tolerance,settings.nativeValidationScratchBytes-otherBytes,settings.nativeValidationWork);
+                request.tolerance,settings.nativeValidationScratchBytes-otherBytes,settings.nativeValidationWork,
+                &nativeAssistFrame_.countsSubmitted);
             if(nativeAssistFrame_.encoded){
                 nativeAssistFrame_.view=sceneToken_;nativeAssistFrame_.fence=device.gpuSubmissionFence();
                 nativeAssistFrame_.rays=count;

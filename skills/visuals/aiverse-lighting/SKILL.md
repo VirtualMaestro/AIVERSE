@@ -222,3 +222,10 @@ agreement promotes native-only tracing. Off by default; nativeValidation
 has priority. Existing native experiment budgets bound extra scratch and
 worst-case prefix work. See the NativeOpaque handoff for numerical scope
 and deferred physical acceptance.
+
+Native-assisted AO now records actual fallback decisions on GPU (invalid,
+no-prefix fallback, accepted prefix, attempted-prefix fallback). Dead hit
+and prefix scratch is reused for the decision histogram; 32-byte async
+readback is fence/source/revision checked. These counts do not measure
+speedup. Ordinary software and alpha/transmission shader bindings are
+unchanged.

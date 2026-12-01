@@ -216,6 +216,9 @@ public:
         bool nativeAssistRequested{},nativeAssistSceneReady{},nativeAssistEncoded{};
         uint64_t nativeAssistView{},nativeAssistFence{};
         uint32_t nativeAssistRays{};
+        bool nativeAssistCountsSubmitted{},nativeAssistCountsCompleted{};
+        uint64_t nativeAssistCountsView{},nativeAssistCountsFence{},nativeAssistCountsRevision{};
+        uint32_t nativeAssistCountsRays{},nativeAssistPrefixAccepted{},nativeAssistNoPrefixFallback{},nativeAssistPrefixFallback{},nativeAssistInvalid{};
         bool regionalCoverage{},planetaryCoverage{};
         std::array<float,4> receiverRegion{};
         bool receiverYBounded{};

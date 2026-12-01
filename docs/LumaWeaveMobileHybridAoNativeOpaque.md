@@ -251,3 +251,26 @@ acceptance or main merge. Next: proof/fallback counters, measured device
 cost, adversarial nearest-prefix parity and rejection tests; keep standalone
 native-only promotion gated on an independently established numerical
 certificate, not empirical agreement alone.
+
+## Native-assisted exact GPU decision counters
+
+Follow-up from `772d6f76`. The opaque-only fallback permutation now writes
+an explicit uint decision for every original ray: invalid original (0),
+full software fallback without a usable prefix (1), accepted conservative
+prefix hit (2), or full fallback after a prefix attempt (3). These are actual
+executed branch outcomes, not inferred by comparing distance values or by
+counting hardware hits. A fallback is counted even when its full traversal
+ultimately returns unknown. The native hit buffer is no longer needed at
+this point and holds the decision words. After tracing, the two dead prefix
+buffers serve as ping-pong uint4 histogram storage. No additional persistent
+GPU buffer allocation; one bounded hierarchical reduction and 32-byte async
+readback. Work admission includes the decision write and reduction passes.
+
+The existing three slots retain the mailbox and resources through the
+submission. Only a completed fence and a packet whose four counts sum to
+its exact ray count are published; stale source/revision results are hidden.
+Healthy statistics refusal leaves valid AO evidence intact. Device/fence
+failure still aborts. GameClient and Studio status distinguish current
+submission from the older completed decision sample. No timing/speedup
+claim from counts alone. Changed shared trace permutation, native assist
+owner, post/host/client reports, skill and this handoff. No tests run.

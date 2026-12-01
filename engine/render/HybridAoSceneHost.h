@@ -176,6 +176,10 @@ public:
     const auto assist=post.hybridAoNativeAssistReport();
     status_+=" · native-assisted: ";
     status_+=assist.encoded?"prefix/fallback encoded":assist.sceneReady?"software fallback":assist.requested?"scene unavailable":"unsupported policy/device";
+    const auto& c=assist.completed;
+    if(c.valid)status_+=" · counts view "+std::to_string(c.view)+" fence "+std::to_string(c.fence)+
+       " prefix="+std::to_string(c.accepted)+" fallback="+std::to_string(uint64_t(c.noPrefixFallback)+c.prefixFallback)+
+       " invalid="+std::to_string(c.invalid);
    }
    if(policy_.nativeValidation){
     const auto validation=post.hybridAoNativeValidationReport();
