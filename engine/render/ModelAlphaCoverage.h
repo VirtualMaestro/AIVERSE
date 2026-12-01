@@ -51,17 +51,20 @@ inline std::shared_ptr<const ModelAlphaCoverage> retainModelAlphaCoverage(
  // mip payloads. Extra extrema not covered by that chain disable spatial
  // provenance rather than narrowing an unknown driver-generated level.
  ModelAlphaSpatialCoverage spatial;
- if(hasMips&&!exactMips.empty()){
-  try{
-   if(buildModelAlphaSpatialCoverage({width,height,rgba},exactMips,repeat,spatial)){
-    uint8_t exactLo=lo,exactHi=hi;
-    for(const auto& level:exactMips)for(uint32_t y=0;y<level.height;++y)
-     for(uint32_t x=0;x<level.width;++x){
-      const auto a=level.at(x,y);exactLo=std::min(exactLo,a);exactHi=std::max(exactHi,a);
-     }
-    if(extraLo<exactLo||extraHi>exactHi)spatial={};
-    lo=std::min(lo,exactLo);hi=std::max(hi,exactHi);
+ if(!exactMips.empty()){
+  if(!hasMips||exactMips.size()>12)return {};
+  uint32_t mw=width,mh=height;
+  for(const auto& level:exactMips){
+   if(mw==1&&mh==1)return {};
+   mw=std::max(1u,mw/2);mh=std::max(1u,mh/2);
+   if(!level.valid()||level.width!=mw||level.height!=mh)return {};
+   for(uint32_t y=0;y<level.height;++y)for(uint32_t x=0;x<level.width;++x){
+    const auto a=level.at(x,y);lo=std::min(lo,a);hi=std::max(hi,a);
    }
+  }
+  // Even if spatial allocation fails the exact global extrema survive.
+  if(extraLo>=lo&&extraHi<=hi)try{
+   buildModelAlphaSpatialCoverage({width,height,rgba},exactMips,repeat,spatial);
   }catch(...){spatial={};}
  }
  uint64_t charge=count+sizeof(ModelAlphaCoverage)+spatial.cells.capacity()*sizeof(uint16_t);
