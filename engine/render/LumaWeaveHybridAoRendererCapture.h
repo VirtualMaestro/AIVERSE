@@ -91,7 +91,8 @@ public:
   identities_.clear();if(active_)reject();
  }
  bool begin(gfx::Device& d,const HybridAoAutomaticCaptureSettings& cfg){
-  if(active_||(device_&&device_!=&d)||epoch_==UINT64_MAX)return false;
+  const uint64_t fence=d.gpuSubmissionFence();
+  if(active_||(device_&&device_!=&d)||epoch_==UINT64_MAX||!fence||fence<=d.gpuCompletedFence())return false;
   auto cert=cfg.certificate;cert.uploadVersion=1;
   if(!cfg.sourceId||cfg.certificate.uploadVersion||!cert.valid()||
    !cfg.arenaTriangles||cfg.arenaTriangles>4000000||!cfg.arenaNodes||cfg.arenaNodes>4000000||
@@ -135,8 +136,12 @@ public:
   const uint64_t sourceOffset=posed?job->sourceOffset:g.vertexOffset;
   const uint32_t vertices=posed?job->bufferVertices:g.vertexCount;
   const bool storage=hybridAoStorageBindable(d,source)&&hybridAoStorageBindable(d,g.indexBuffer);
+  gfx::BufferInfo vb{},ib{};
   if(!storage||!source.valid()||!g.indexBuffer.valid()||!vertices||g.vertexStride<12||
-     g.vertexStride%4||sourceOffset%4||g.indexOffset%4){
+     g.vertexStride%4||sourceOffset%4||g.indexOffset%4||
+     !d.bufferInfo(source,vb)||!d.bufferInfo(g.indexBuffer,ib)||
+     sourceOffset>vb.logicalBytes||uint64_t(vertices)*g.vertexStride>vb.logicalBytes-sourceOffset||
+     g.indexOffset>ib.logicalBytes||uint64_t(g.indexCount)*4>ib.logicalBytes-g.indexOffset){
    reject();return false;
   }
   if(posed){
