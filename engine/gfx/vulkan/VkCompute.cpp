@@ -180,8 +180,9 @@ void VulkanDevice::setComputeBuffer(int slot,BufferHandle buffer) {
     const auto* compute=computes_.get(activeComputeId_);
     const auto* source=buffers_.get(buffer.id);
     if (!compute || slot<0 || uint32_t(slot)>=compute->bufferBindings || (compute->storageUniforms&&slot==8)|| !source ||
-        (source->type!=BufferType::Storage &&
-         !((compute->bufferPushConstants||compute->storageUniforms) && source->type==BufferType::Indirect))) {
+        (!(bufferUsage(source->type)&VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)||!source->size||
+         source->size>gpuProps_.limits.maxStorageBufferRange||
+         (source->type==BufferType::Indirect&&!(compute->bufferPushConstants||compute->storageUniforms)))) {
         computeStateValid_=false;
         error_="Vulkan: invalid compute storage buffer binding";
         return;
@@ -354,8 +355,9 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
         const auto h=computeBuffers_[slot];
         if(!h.valid())continue;
         VBuffer* b=buffers_.get(h.id);
-        if (!b || (b->type!=BufferType::Storage &&
-            !((compute->bufferPushConstants||compute->storageUniforms) && b->type==BufferType::Indirect)) || !b->size) {
+        if (!b || (!(bufferUsage(b->type)&VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)||!b->size||
+            b->size>gpuProps_.limits.maxStorageBufferRange||
+            (b->type==BufferType::Indirect&&!(compute->bufferPushConstants||compute->storageUniforms)))) {
             error_="Vulkan: storage buffer was deleted before compute submission";
             vkDestroyDescriptorPool(device_,pool,nullptr);return false;
         }
