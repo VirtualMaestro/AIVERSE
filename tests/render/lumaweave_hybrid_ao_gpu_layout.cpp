@@ -1,5 +1,7 @@
 #include "engine/render/LumaWeaveHybridAoGpuGeometryOwner.h"
 #include "engine/render/LumaWeaveHybridAoGpuSources.h"
+#include "engine/render/LumaWeaveHybridAoRegionalOwner.h"
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <utility>
@@ -42,10 +44,13 @@ class RecordingDevice final : public gfx::Device {
  uint32_t next_{1};gfx::ComputeHandle active_{};
  std::array<gfx::BufferHandle,3> bindings_{};
  std::string error_;
+ std::vector<uint8_t> uniforms_;
 public:
  uint64_t fence{1},completed{};
  bool failNext{},badLifetime{},badBindings{};
  std::vector<std::string> dispatches;
+ std::vector<uint32_t> gatherOffsets,nodeBases;
+ std::vector<HybridAoGpuTopLink> topLinks;
  explicit RecordingDevice(gfx::Backend backend){info_.backend=backend;}
  const gfx::DeviceInfo& info()const override{return info_;}
  const std::string& lastError()const override{return error_;}
@@ -85,15 +90,30 @@ public:
  void destroyCompute(gfx::ComputeHandle h)override{pipelines_.erase(h.id);}
  bool beginCompute(gfx::ComputeHandle h)override{
   if(active_.valid()||!pipelines_.count(h.id))return false;
-  active_=h;bindings_={};return true;
+  active_=h;bindings_={};uniforms_.clear();return true;
  }
  void setComputeBuffer(int slot,gfx::BufferHandle h)override{
   if(slot<0||slot>=int(bindings_.size())){badBindings=true;return;}bindings_[slot]=h;
  }
+ void setComputeUniforms(const void* data,size_t size)override{
+  const auto* p=static_cast<const uint8_t*>(data);uniforms_.assign(p,p+size);
+ }
  bool dispatchChecked(uint32_t x,uint32_t y)override{
   if(!active_.valid()||!x||y!=1)return false;
   const auto& label=pipelines_.at(active_.id);dispatches.push_back(label);
-  const unsigned needed=(label=="Hybrid AO GPU BVH level"||label=="AO Morton merge")?2u:3u;
+  const unsigned needed=label=="Hybrid AO regional TLAS"?1u:
+   (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge")?2u:3u;
+  if(label=="Hybrid AO GPU triangle gather"){
+   HybridAoGpuGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);gatherOffsets.push_back(u.counts[1]);
+  }else if(label=="Hybrid AO GPU BVH level"){
+   HybridAoGpuBuildParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);nodeBases.push_back(u.offsets[1]);
+  }else if(label=="Hybrid AO regional TLAS"){
+   HybridAoGpuTopParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x||x>kHybridAoTopBatch)return false;
+   topLinks.insert(topLinks.end(),u.links,u.links+x);
+  }
   for(unsigned i=0;i<needed;++i){
    auto it=buffers_.find(bindings_[i].id);
    if(it==buffers_.end()){badBindings=true;return false;}
@@ -162,6 +182,102 @@ template<class Check>void ownerRegression(Check&& check,gfx::Backend backend){
  d.completed=d.fence;owner.shutdownAfterGpuIdle();d.destroyBuffer(vb);d.destroyBuffer(ib);
  check(!d.badLifetime&&!d.badBindings,"source-order resources retired safely");
 }
+template<class Check>void regionalRegression(Check&& check,gfx::Backend backend){
+ RecordingDevice d(backend);HybridAoRegionalOwner owner;
+ constexpr uint32_t n=4;
+ const auto tree=hybridAoGpuTreeLayout(n);
+ gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;desc.size=n*3*12;
+ auto vb=d.createBuffer(desc);desc.size=n*3*4;auto ib=d.createBuffer(desc);
+ HybridAoGpuIndexedSource src{};src.vertices={vb,n*3*12};src.indices={ib,n*3*4};
+ src.vertexStrideWords=3;src.vertexCount=n*3;src.indexCount=n*3;src.storageBindable=true;
+ HybridAoGpuGeometrySnapshot v{};v.sourceId=7;v.arenaTriangles=12;v.arenaNodes=5;
+ v.chunks={{10,1,1,n,{src}},{20,1,2,n,{src}}};
+ v.certificate.snapshotCertified=v.certificate.opaqueTwoSided=v.certificate.completeCoverage=v.certificate.numericsCertified=true;
+ auto tick=[&](uint64_t revision,uint64_t token,uint64_t fence,uint64_t completed){
+  d.fence=fence;d.completed=completed;v.submissionFence=fence;
+  v.certificate.sceneToken=token;v.certificate.geometryRevision=revision;
+  for(auto& c:v.chunks)for(auto& s:c.sources)s.submissionFence=fence;
+ };
+ constexpr uint64_t budget=(12+5)*48;
+ const uint64_t fullWork=2*(tree.work+1)+2,dirtyWork=tree.work+1+2;
+ tick(1,1,1,0);
+ check(!owner.publish(d,v,1,budget-1,fullWork)&&!owner.bytes(),"regional memory admission");
+ check(!owner.publish(d,v,1,budget,fullWork-1)&&!owner.bytes(),"regional work admission");
+ auto first=owner.publish(d,v,1,budget,fullWork);
+ check(first&&first->historySource==4&&first->rootIndex==2&&owner.stats().builtChunks==2&&
+  owner.stats().occupiedTriangles==8&&owner.stats().occupiedNodes==3&&
+  d.gatherOffsets==std::vector<uint32_t>{0,4}&&d.nodeBases==std::vector<uint32_t>{0,1},
+  "regional initial disjoint BLAS/TLAS publication");
+ check(d.topLinks.size()==1&&d.topLinks[0].dst==2&&d.topLinks[0].left==0&&d.topLinks[0].right==1,
+  "regional absolute TLAS links");
+ const auto dispatches=d.dispatches.size();
+ for(auto& c:v.chunks)c.sources.clear();
+ tick(1,2,2,0);
+ auto reused=owner.publish(d,v,2,budget,0);
+ check(first&&reused&&reused->revision==first->revision&&owner.stats().topReused&&
+  owner.stats().reusedChunks==2&&d.dispatches.size()==dispatches,"cached region without source buffers or dispatches");
+ v.chunks[1].geometryRevision=2;v.chunks[1].sources={src};tick(2,3,3,0);
+ auto moved=owner.publish(d,v,3,budget,dirtyWork);
+ check(first&&moved&&moved->nodes.handle==first->nodes.handle&&moved->triangles.handle==first->triangles.handle&&
+  moved->rootIndex==4&&moved->revision!=first->revision&&owner.stats().reusedChunks==1&&owner.stats().builtChunks==1&&
+  d.gatherOffsets.size()==3&&d.gatherOffsets.back()==8&&d.nodeBases.back()==3,
+  "dirty chunk allocated without touching in-flight region");
+ v.chunks[1].geometryRevision=3;tick(3,4,4,0);
+ const auto before=d.dispatches.size();
+ check(!owner.publish(d,v,4,budget,dirtyWork)&&owner.status()==HybridAoPublicationStatus::InFlight&&
+  d.dispatches.size()==before,"arena pressure refuses overwrite of in-flight chunk");
+ tick(3,5,5,2);
+ auto next=owner.publish(d,v,5,budget,dirtyWork);
+ check(next&&next->rootIndex==2&&owner.stats().builtChunks==1&&owner.stats().reusedChunks==1&&
+  d.gatherOffsets.back()==4&&d.nodeBases.back()==1,"completed obsolete BLAS range recycled");
+ v.chunks[1].geometryRevision=2;tick(2,6,6,5);
+ check(!owner.publish(d,v,6,budget,dirtyWork),"cached newer revision prevents stale chunk publication");
+ v.chunks.resize(1);tick(4,7,6,5);
+ auto single=owner.publish(d,v,7,budget,0);
+ check(single&&single->rootIndex==0&&owner.stats().topNodes==0&&owner.stats().reusedChunks==1&&
+  owner.stats().builtChunks==0,"stream-out excludes old chunk and bypasses TLAS");
+ v.chunks.push_back({30,1,3,n,{}});tick(5,8,7,6);
+ check(!owner.publish(d,v,8,budget,dirtyWork),"missing streamed-in chunk cannot become a miss");
+ v.chunks[1].sources={src};tick(5,9,7,6);
+ auto streamed=owner.publish(d,v,9,budget,dirtyWork);
+ check(streamed&&owner.stats().evictedChunks>0&&owner.stats().builtChunks==1&&
+  owner.stats().reusedChunks==1,"stream-in evicts completed inactive chunk");
+ auto prior=v.chunks[1].geometryRevision;v.chunks[1].geometryRevision=prior+1;tick(6,10,8,7);
+ d.failNext=true;
+ check(!owner.publish(d,v,10,budget,dirtyWork)&&owner.status()==HybridAoPublicationStatus::UploadFailed,
+  "partial chunk encoding never publishes stale TLAS");
+ check(!owner.canShutdown(d.fence),"failed regional encoding pins arena");
+ owner.trimCompleted(0,d.fence);
+ check(owner.bytes()==budget&&!d.badLifetime,"regional trim respects actual GPU completion");
+ d.completed=d.fence;owner.shutdownAfterGpuIdle();d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!owner.bytes()&&!d.badBindings&&!d.badLifetime,"regional arena retired safely");
+}
+
+template<class Check>void rangeRegression(Check&& check){
+ HybridAoArenaRanges<8> a;a.reset(20);
+ auto x=a.allocate(4),y=a.allocate(7),z=a.allocate(9);
+ check(x&&y&&z&&a.available()==0&&!a.allocate(1),"range allocator exhaustion");
+ check(y&&a.release(*y)&&!a.release(*y),"reject duplicate release");
+ check(x&&a.release(*x)&&z&&a.release(*z)&&a.available()==20&&a.freeRanges()==1,"coalesce both neighboring ranges");
+ for(uint32_t n=1;n<=1024;++n){
+  std::vector<uint32_t> roots(n);for(uint32_t i=0;i<n;++i)roots[i]=i;
+  auto p=hybridAoGpuTopPlan(roots,{n,n-1},2*n);
+  bool ok=p&&p->links.size()==n-1;
+  std::vector<uint32_t> sizes(2*n);for(uint32_t i=0;i<n;++i)sizes[i]=1;
+  if(p){
+   for(auto l:p->links){
+    if(l.dst>=sizes.size()||l.left>=l.dst||l.right>=l.dst||l.left==l.right||
+       sizes[l.dst]||!sizes[l.left]||!sizes[l.right]){ok=false;break;}
+    sizes[l.dst]=sizes[l.left]+sizes[l.right];
+   }
+   ok=ok&&p->root<sizes.size()&&sizes[p->root]==n;
+  }
+  check(ok,"TLAS covers each BLAS root exactly once");
+ }
+ std::vector<uint32_t> duplicate{1,1},overlap{1,2};
+ check(!hybridAoGpuTopPlan(duplicate,{3,1},4)&&!hybridAoGpuTopPlan(overlap,{2,1},4),
+  "TLAS refuses duplicate or overlapping roots");
+}
 }
 
 int main(){
@@ -196,6 +312,9 @@ int main(){
  check(!hybridAoGpuMortonPlan({}).valid(),"Morton rejects empty tree");
  ownerRegression(check,aiverse::gfx::Backend::Metal);
  ownerRegression(check,aiverse::gfx::Backend::Vulkan);
+ rangeRegression(check);
+ regionalRegression(check,aiverse::gfx::Backend::Metal);
+ regionalRegression(check,aiverse::gfx::Backend::Vulkan);
  const auto large=hybridAoGpuTreeLayout(4000000);
  check(large.valid()&&large.leaves==524288&&large.nodes==1048575,"portable maximum layout");
  const auto g=hybridAoGpuGatherGlsl(),m=hybridAoGpuGatherMsl();
