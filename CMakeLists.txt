@@ -5706,6 +5706,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(aiverse_lumaweave_hybrid_ao_alpha_registry_test PRIVATE cxx_std_20)
     add_test(NAME lumaweave_hybrid_ao_alpha_registry COMMAND aiverse_lumaweave_hybrid_ao_alpha_registry_test)
     set_tests_properties(lumaweave_hybrid_ao_alpha_registry PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
+
+    add_executable(aiverse_lumaweave_hybrid_ao_transmission_math_test tests/render/lumaweave_hybrid_ao_transmission_math.cpp)
+    target_include_directories(aiverse_lumaweave_hybrid_ao_transmission_math_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_lumaweave_hybrid_ao_transmission_math_test PRIVATE cxx_std_20)
+    add_test(NAME lumaweave_hybrid_ao_transmission_math COMMAND aiverse_lumaweave_hybrid_ao_transmission_math_test)
+    set_tests_properties(lumaweave_hybrid_ao_transmission_math PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 endif()
 
 # Exercise the real CPU GI atlas -> PBR receiver, beyond source-string checks.
