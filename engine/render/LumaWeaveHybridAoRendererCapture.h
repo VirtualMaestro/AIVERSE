@@ -4,6 +4,8 @@
 #include <map>
 #include <set>
 #include <limits>
+#include <bit>
+#include <functional>
 
 namespace aiverse::render::hybrid {
 // Host chooses a complete AO region and certifies the numerical/material
@@ -18,11 +20,13 @@ struct HybridAoAutomaticCaptureSettings {
  uint32_t maxRefits{8},maxPrimitives{1024};
  uint64_t poseByteBudget{},poseVertexBudget{}; // per-view requested pose streams / vertices
  bool customSourcesCertified{}; // custom opaque geometry has matching RT source producers
- bool excludeNonOpaque{}; // explicit AO policy: blended/water do not occlude; alpha masks still refuse
+ bool excludeNonOpaque{}; // explicit AO policy: blended/water do not occlude
  HybridAoGpuQualityPolicy quality{}; // optional adaptive regional Morton rebuild
+ std::shared_ptr<const HybridAoAlphaAtlas> alphaAtlas;
+ std::function<std::optional<HybridAoAlphaPage>(const Model&,const Material&)> alphaPageResolver;
 };
 struct HybridAoAutomaticCaptureStats {
- uint32_t primitives{},uniqueGeometry{},deformed{},excluded{};
+ uint32_t primitives{},uniqueGeometry{},deformed{},excluded{},alphaPrimitives{};
  uint64_t poseBytes{},poseVertices{};
  bool rejected{},published{};
 };
@@ -36,7 +40,7 @@ inline bool hybridAoStorageBindable(gfx::Device& d,gfx::BufferHandle h){
 // are dereferenced at publication. Static identities use full ordered keys,
 // not a hash as proof of equality. IDs are never recycled even after eviction.
 class HybridAoRendererCapture {
- using Key=std::array<uint64_t,14>;
+ using Key=std::array<uint64_t,31>;
  struct Identity {uint64_t id{},seen{};};
  struct Item {
   gfx::AccelTriangleGeometry geometry{};
@@ -44,6 +48,7 @@ class HybridAoRendererCapture {
   uint64_t id{},revision{},topology{};
   uint32_t job{UINT32_MAX};
   bool storageBindable{};
+  HybridAoAlphaSource alpha{};
  };
  HybridAoAutomaticCaptureSettings config_{};
  HybridAoAutomaticCaptureStats stats_{};
@@ -87,6 +92,7 @@ public:
  void excluded(){++stats_.excluded;}
  void resetScene(){
   active_=failed_=sealed_=false;items_.clear();drawnIds_.clear();drawOrdinal_=captureFence_=0;stats_={};
+  config_.alphaPageResolver=nullptr;config_.alphaAtlas.reset();
  }
  void invalidateModels(){
   identities_.clear();if(active_)reject();
@@ -96,6 +102,8 @@ public:
   if(active_||(device_&&device_!=&d)||epoch_==UINT64_MAX||!fence||fence<=d.gpuCompletedFence())return false;
   auto cert=cfg.certificate;cert.uploadVersion=1;
   if(!cfg.sourceId||cfg.certificate.uploadVersion||!cert.valid()||
+   bool(cfg.alphaAtlas)!=cert.alphaCutoutCertified||bool(cfg.alphaPageResolver)!=bool(cfg.alphaAtlas)||
+   (cfg.alphaAtlas&&!cfg.alphaAtlas->valid())||
    !cfg.arenaTriangles||cfg.arenaTriangles>4000000||!cfg.arenaNodes||cfg.arenaNodes>4000000||
    !cfg.arenaInstances||cfg.arenaInstances>65536||!cfg.maxPrimitives||cfg.maxPrimitives>1024||
    (cfg.ordering!=HybridAoGpuOrdering::SourceOrder&&cfg.ordering!=HybridAoGpuOrdering::Morton)||
@@ -103,7 +111,7 @@ public:
    !d.supportsCompute()||!d.gpuHealthy()||
    (d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return false;
   for(float x:cfg.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return false;
-  resetScene();device_=&d;config_=cfg;captureFence_=fence;++epoch_;
+  auto next=cfg;resetScene();device_=&d;config_=std::move(next);captureFence_=fence;++epoch_;
   // Bounded identity history. Forgetting an identity allocates a NEW ID,
   // never accidentally hits a previous regional BLAS revision.
   for(auto it=identities_.begin();it!=identities_.end();)
@@ -121,11 +129,17 @@ public:
  bool drawn(uint64_t persistentId)const{return persistentId&&drawnIds_.count(persistentId);}
  // modelPrimitive: ownerRevision is the Model::geometryRevision contract;
  // dynamic raw meshes/custom streams are never treated as immutable.
- bool append(gfx::Device& d,const RtSourceItem& s,uint64_t persistentId,bool modelPrimitive){
+ bool append(gfx::Device& d,const RtSourceItem& s,uint64_t persistentId,bool modelPrimitive,
+             const HybridAoAlphaSource& alpha={}){
   if(!active()||failed_)return false;
+  const bool opacityMatches=alpha.enabled?
+   (s.mask==gfx::kAccelMaskAlphaTested&&!s.geometry.opaque):
+   (s.mask==gfx::kAccelMaskOpaque&&s.geometry.opaque);
   if(device_!=&d||d.gpuSubmissionFence()!=captureFence_||captureFence_<=d.gpuCompletedFence()||
      (modelPrimitive&&(!s.owner||!s.ownerRevision||!s.primitive))||
-     s.mask!=gfx::kAccelMaskOpaque||!s.geometry.opaque||s.deformable||
+     !opacityMatches||s.deformable||
+     (alpha.enabled&&(!modelPrimitive||!config_.alphaAtlas||
+        !alpha.valid(uint32_t(config_.alphaAtlas->texels.size()),s.geometry.vertexStride/4)))||
      s.geometry.indexType!=gfx::IndexType::UInt32||s.geometry.positionFormat!=gfx::VertexFormat::Float3||
      !s.geometry.indexCount||s.geometry.indexCount%3||items_.size()>=config_.maxPrimitives){
    reject();return false;
@@ -166,12 +180,19 @@ public:
    s.primitive,source.id,g.indexBuffer.id,sourceOffset,g.indexOffset,
    (uint64_t(g.vertexStride)<<32)|vertices,g.indexCount,
    posed?persistentId:0,posed?drawOrdinal_:0,posed?uint64_t(uint32_t(s.node))+1:0};
+  if(alpha.enabled){
+   key[14]=1;key[15]=alpha.offset;key[16]=alpha.width;key[17]=alpha.height;
+   key[18]=alpha.uvWord;key[19]=alpha.vertexAlphaWord;key[20]=alpha.flags;
+   for(unsigned i=0;i<6;++i)key[21+i]=std::bit_cast<uint32_t>(alpha.uvTransform[i]);
+   key[27]=std::bit_cast<uint32_t>(alpha.factor);key[28]=std::bit_cast<uint32_t>(alpha.cutoff);
+   key[29]=std::bit_cast<uint32_t>(alpha.uvError);key[30]=std::bit_cast<uint32_t>(alpha.alphaError);
+  }
   it.id=identity(key);
   if(!it.id){reject();return false;}
   it.revision=(posed||!modelPrimitive)?epoch_:1;
   it.topology=modelPrimitive?1:0;
-  it.job=posed?s.poseJob:UINT32_MAX;it.storageBindable=storage;
-  items_.push_back(it);++stats_.primitives;if(posed)++stats_.deformed;
+  it.job=posed?s.poseJob:UINT32_MAX;it.storageBindable=storage;it.alpha=alpha;
+  items_.push_back(it);++stats_.primitives;if(posed)++stats_.deformed;if(alpha.enabled)++stats_.alphaPrimitives;
   return true;
  }
  bool publish(gfx::Device& d,uint64_t token,HybridAoGpuGeometrySnapshot& out){
@@ -184,7 +205,7 @@ public:
   next.sourceId=config_.sourceId;next.submissionFence=fence;next.certificate=config_.certificate;
   std::copy_n(config_.origin,3,next.origin);
   next.arenaTriangles=config_.arenaTriangles;next.arenaNodes=config_.arenaNodes;
-  next.arenaInstances=config_.arenaInstances;next.ordering=config_.ordering;next.maxRefits=config_.maxRefits;next.quality=config_.quality;
+  next.arenaInstances=config_.arenaInstances;next.ordering=config_.ordering;next.maxRefits=config_.maxRefits;next.quality=config_.quality;next.alphaAtlas=config_.alphaAtlas;
   std::map<uint64_t,size_t> unique;
   next.chunks.reserve(items_.size());next.instances.reserve(items_.size());
   const mat4 identityWorld{};
@@ -220,8 +241,8 @@ public:
    if(item.job!=UINT32_MAX){
     src=encodeHybridAoDeformSource(d,deform_,deform_.frame(),item.job,
       item.geometry.indexBuffer,item.geometry.indexOffset,item.geometry.indexCount,
-      identityWorld,item.storageBindable);
-   }else src=makeHybridAoGpuIndexedSource(d,item.geometry,identityWorld.m,item.storageBindable);
+      identityWorld,item.storageBindable,item.alpha);
+   }else src=makeHybridAoGpuIndexedSource(d,item.geometry,identityWorld.m,item.storageBindable,0,item.alpha);
    if(!src){reject();return false;}
    chunk.sources.push_back(*src);
   }
