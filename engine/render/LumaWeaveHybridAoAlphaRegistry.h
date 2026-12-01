@@ -60,9 +60,13 @@ public:
  }
  uint32_t pageCount()const{return uint32_t(pages_.size()+pending_.size());}
  uint32_t spatialPageCount()const{
-  uint32_t n=0;for(const auto* pages:{&pages_,&pending_})for(const auto& [key,page]:*pages){
-   (void)key;if(page.flags&kHybridAoAlphaSpatialCells)++n;
-  }return n;
+  uint32_t n=0;
+  for(const auto* pages:{&pages_,&pending_}){
+   for(const auto& [key,page]:*pages){
+    (void)key;if(page.flags&kHybridAoAlphaSpatialCells)++n;
+   }
+  }
+  return n;
  }
  // Also useful to non-model resource adapters with a certified immutable
  // coverage lease. Caller of this lower-level method owns texture validation.
