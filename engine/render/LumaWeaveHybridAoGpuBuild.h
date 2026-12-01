@@ -32,11 +32,18 @@ struct HybridAoGpuIndexedSource {
    v*4<=vb.logicalBytes&&i*4<=ib.logicalBytes;
  }
 };
+enum class HybridAoGpuOrdering : uint8_t { SourceOrder, Morton };
 struct HybridAoGpuGeometrySnapshot {
  std::vector<HybridAoGpuIndexedSource> sources;
  uint64_t sourceId{},submissionFence{};
  float origin[3]{};
  HybridAoSoftwareCertificate certificate{}; // uploadVersion must be zero
+ // SourceOrder preserves the original low-memory path. Morton mode retains
+ // the source-ordinal permutation for refits. A nonzero topologyRevision
+ // certifies stable source ordering, index mapping and triangle identity.
+ HybridAoGpuOrdering ordering{HybridAoGpuOrdering::SourceOrder};
+ uint64_t topologyRevision{};
+ uint32_t maxRefits{8}; // 0 = rebuild every geometry revision
 };
 // A complete balanced binary heap, 1..8 triangles per leaf. No spatial
 // sorting in this baseline; feed spatially ordered source ranges for quality.
