@@ -480,8 +480,10 @@ public:
                         // the original raw AO request, invalidate history.
                         settings.automaticStaticTemporal=false;
                         const bool reactive=settings.automaticReactiveTemporal;
-                        settings.automaticReactiveTemporal=false;
+                        const bool deformed=settings.automaticDeformedTemporal;
+                        settings.automaticReactiveTemporal=false;settings.automaticDeformedTemporal=false;
                         if(reactive&&snapshotReady&&snapshot.sourceId==settings.temporal.world&&
+                           snapshot.reactiveHistory.gpuBounds==deformed&&
                            snapshot.reactiveHistory.matches(settings.temporal.world,
                                snapshot.reactiveHistory.revision,settings.temporal.sequence)&&
                            !snapshot.certificate.alphaCutoutCertified&&!snapshot.instances.empty()&&
@@ -551,10 +553,20 @@ public:
             // provisional history. Raw AO remains eligible if published.
             if(settings.automaticStaticTemporal){
                 nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
-                settings.automaticStaticTemporal=false;settings.automaticReactiveTemporal=false;settings.temporal={};
+                settings.automaticStaticTemporal=false;settings.automaticReactiveTemporal=false;
+                 settings.automaticDeformedTemporal=false;settings.temporal={};
             }
             // If software is unavailable, the ordinary hardware path may
             // still be admitted, but never a stale software snapshot.
+            // A pose proof is optional, unlike the actual AO geometry. If
+            // the regional publisher could not map every exact TLAS leaf,
+            // disable history rather than reject an otherwise valid raw view.
+            if(settings.reactiveHistory.gpuBounds&&
+               !settings.software.reactiveNodes.matches(settings.reactiveHistory,
+                   dev_->gpuSubmissionFence(),settings.software.nodeCount)){
+                nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
+                settings.temporal={};settings.reactiveHistory={};
+            }
             if(configureHybridNativeAoPbr(pending.request,settings))return;
         }
         if(settings.temporal.enabled)
@@ -620,10 +632,16 @@ public:
                 if(settings.temporal.enabled){
                     auto motion=settings.motion;
                     if(settings.rigidMotion.enabled)motion=nativeAoRigidMotionOwner_.run(device,nativeAoMotionIdentity_,nativeAoMotionRows_,receivers,receiver,settings.temporal,settings.rigidMotion);
+                    hybrid::HybridAoPoseHistoryInput pose{};
+                    if(software&&settings.reactiveHistory.gpuBounds){
+                        pose.nodes=settings.software.nodes;pose.nodeCount=settings.software.nodeCount;
+                        std::copy_n(settings.software.origin,3,pose.origin.begin());
+                        pose.packet=settings.software.reactiveNodes;
+                    }
                     nativeAoTemporalStats_=nativeAoTemporalOwner_.run(device,ao,receivers,request,settings.temporal,
                         receiver,vp.m,revision,[&](hybrid::HybridLightingBuffer filtered){
                             return composeNativeAo(device,filtered,receiver,input,lw,lh,color,depth,surface,true);
-                        },motion,software?settings.software.historySource:0u,settings.reactiveHistory);
+                        },motion,software?settings.software.historySource:0u,settings.reactiveHistory,pose);
                     if(nativeAoTemporalStats_.consumed)return true;
                     // If the consumer was attempted and failed, do not apply
                     // a second HDR correction to a potentially modified scene.

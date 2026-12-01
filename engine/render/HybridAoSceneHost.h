@@ -105,6 +105,7 @@ public:
      t.historyWeight=policy_.historyWeight;t.maxFrames=policy_.historyFrames;
      settings.automaticStaticTemporal=true;
      settings.automaticReactiveTemporal=policy_.reactiveTemporal;
+     settings.automaticDeformedTemporal=settings.automaticReactiveTemporal&&policy_.deformedTemporal;
     }
    }else{
     post.invalidateHybridNativeAoHistory(sourceId_,1);hasCamera_=false;
@@ -118,6 +119,7 @@ public:
    capture.includeRegisteredSources=false;capture.excludePostOpaqueOverlays=true;
    capture.trackStableSceneRevision=!region.enabled;
    capture.trackReactiveHistory=settings.automaticReactiveTemporal;
+   capture.trackDeformedHistory=settings.automaticDeformedTemporal;
    if(capture.trackReactiveHistory)capture.reactiveHalo=std::nextafter(float(
     hybridAoRegionMinHalo(policy_.radius,policy_.bias,policy_.epsilon,policy_.distanceError,policy_.boundsPadding)
       +settings.temporal.worldTolerance),1024.f);

@@ -286,6 +286,7 @@ struct LumaHost {
         if(!mobileAoAvailable()||capture.certificate.sceneToken!=pipeline->currentViewToken()||
            capture.receiverRegion!=settings.receiverRegion||
            capture.trackReactiveHistory!=settings.automaticReactiveTemporal||
+           capture.trackDeformedHistory!=settings.automaticDeformedTemporal||
            (capture.receiverRegion.enabled&&capture.receiverRegion.halo<hybrid::hybridAoRegionMinHalo(
              request.radius,request.bias,request.epsilon,capture.certificate.distanceError,capture.certificate.boundsPadding))||
            !request.validForSoftware(capture.certificate.maxVisits,true,bool(capture.alphaAtlas)||capture.resourceAlpha.enabled,

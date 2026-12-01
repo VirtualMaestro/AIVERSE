@@ -28,6 +28,7 @@ struct SceneAoPolicy {
  uint32_t secondaryMaxViews{2};
  bool regionalWorld{},planetaryWorld{};
  bool reactiveTemporal{}; // optional local invalidation of moving rigid occluders
+ bool deformedTemporal{}; // actual GPU posed support; effective only with both history switches
  uint32_t regionHalfExtent{32},regionHalfHeight{8};
  bool valid()const{
   return (mode==SceneAoMode::Off||mode==SceneAoMode::Auto||mode==SceneAoMode::Software)&&
@@ -92,7 +93,8 @@ inline SceneAoPlan planSceneAo(const SceneAoPolicy& p,uint32_t width,uint32_t he
    // Optional history never reduces receiver resolution or forces raw AO
    // off. Three 80-byte fenced history slots; independent logical work cap.
    const uint64_t hb=sceneAoMiB(p.historyMiB),hw=uint64_t(p.historyMegaWork)*1000000;
-   if(p.temporal&&!p.cutout()&&!p.customSourcesCertified&&n<=hb/240&&n<=hw/10){
+   const uint64_t records=n+((p.reactiveTemporal&&p.deformedTemporal)?1ull:0ull);
+   if(p.temporal&&!p.cutout()&&!p.customSourcesCertified&&records<=hb/240&&n<=hw/10){
     r.historyBytes=hb;r.historyWork=hw;
    }
    return r;
