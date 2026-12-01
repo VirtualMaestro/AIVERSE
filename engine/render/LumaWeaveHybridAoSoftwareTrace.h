@@ -18,14 +18,15 @@ struct HybridAoSoftwareScene {
  float boundsPadding{},distanceError{},barycentricGuard{1e-5f},parallelGuard{1e-6f};
  bool snapshotCertified{},opaqueTwoSided{},completeCoverage{},numericsCertified{};
  uint64_t submissionFence{}; // nonzero for a managed SDF BVH borrow
- uint32_t historySource{1}; // 1 external/shared upload, 2 CPU publication ring, 3 GPU build ring
+ uint32_t historySource{1}; // 1 external/shared upload, 2 CPU publication ring, 3 GPU build ring, 4 regional BLAS/TLAS
+ uint32_t rootIndex{}; // absolute root in the node arena; zero for flat BVH
  bool matchesView(uint64_t token,uint64_t fence)const{
   return valid()&&sceneToken==token&&(!submissionFence||submissionFence==fence);
  }
  bool valid()const{
-  if((historySource<1||historySource>3)||!snapshotCertified||!opaqueTwoSided||!completeCoverage||!numericsCertified||
+  if((historySource<1||historySource>4)||!snapshotCertified||!opaqueTwoSided||!completeCoverage||!numericsCertified||
    !sceneToken||!revision||!nodes.handle.valid()||!triangles.handle.valid()||nodes.handle.id==triangles.handle.id||
-   !nodeCount||!triangleCount||nodeCount>nodes.bytes/sizeof(SdfGpuNode)||triangleCount>triangles.bytes/sizeof(SdfGpuTriangle)||
+   !nodeCount||!triangleCount||rootIndex>=nodeCount||nodeCount>nodes.bytes/sizeof(SdfGpuNode)||triangleCount>triangles.bytes/sizeof(SdfGpuTriangle)||
    !maxVisits||maxVisits>65536)return false;
   for(float v:origin)if(!std::isfinite(v)||std::abs(v)>1e6f)return false;
   return boundsPadding>=0&&boundsPadding<=1e6f&&distanceError>=0&&distanceError<=1e6f&&
@@ -36,8 +37,9 @@ struct alignas(16) HybridAoSoftwareTraceParams {
  uint32_t counts[4]; // rays, triangles, nodes, max visits
  float originPadding[4]; // BVH local origin xyz; conservative AABB padding
  float settings[4]; // absolute distance error, max interval width, barycentric guard, parallel guard
+ uint32_t traversal[4]; // absolute root node, reserved
 };
-static_assert(sizeof(HybridAoSoftwareTraceParams)==48);
+static_assert(sizeof(HybridAoSoftwareTraceParams)==64);
 // Existing SDF BVH node/triangle ABI; AO uses a bounded segment traversal,
 // not nearest-point distance generation. Keep unknown on exhausted/invalid
 // traversal, on uncertain edges/grazing intersections and at segment ends.
@@ -48,7 +50,7 @@ inline constexpr char hybridAoSoftwareTraceBody[]=R"S(
  if(!(l>0.999&&l<1.001&&start>=0.0&&end>start&&end<=1e6))return;
  vec3 o=r.originMax.xyz-originPadding.xyz,d=r.directionEpsilon.xyz;
  if(!(abs(o.x)<=1e6&&abs(o.y)<=1e6&&abs(o.z)<=1e6))return;
- uint stack[64];uint top=1u,visits=0u;stack[0]=0u;
+ uint stack[64];uint top=1u,visits=0u;stack[0]=traversal.x;
  bool found=false,uncertain=false;float best=end;
  while(top>0u){
   if(visits++>=counts.w)return;
@@ -106,7 +108,7 @@ layout(std430,binding=0) readonly buffer A{Triangle triangles[];};
 layout(std430,binding=1) readonly buffer B{Node nodes[];};
 layout(std430,binding=2) readonly buffer C{Ray rays[];};
 layout(std430,binding=3) writeonly buffer D{Evidence outputs[];};
-layout(std140,binding=8) uniform Params{uvec4 counts;vec4 originPadding,settings;};
+layout(std140,binding=8) uniform Params{uvec4 counts;vec4 originPadding,settings;uvec4 traversal;};
 void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAoSoftwareTraceBody+"}";
 }
@@ -118,10 +120,10 @@ using namespace metal;
 #define uvec4 uint4
 struct Triangle{float4 a,b,c;};struct Node{float4 lo,hi;uint4 links;};
 struct Ray{float4 originMax,directionEpsilon;};struct Evidence{float4 distance;uint4 validity;};
-struct Params{uint4 counts;float4 originPadding,settings;};
+struct Params{uint4 counts;float4 originPadding,settings;uint4 traversal;};
 kernel void aoSoftwareTrace(const device Triangle* triangles [[buffer(0)]],const device Node* nodes [[buffer(1)]],
  const device Ray* rays [[buffer(2)]],device Evidence* outputs [[buffer(3)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
- uint4 counts=p.counts;float4 originPadding=p.originPadding,settings=p.settings;
+ uint4 counts=p.counts,traversal=p.traversal;float4 originPadding=p.originPadding,settings=p.settings;
 )S")+hybridAoSoftwareTraceBody+"}";
 }
 inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev){
@@ -143,7 +145,7 @@ inline bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,
   for(unsigned j=0;j<i;++j)if(b[i].handle.id==b[j].handle.id)return false;
  }
  HybridAoSoftwareTraceParams u{{count,s.triangleCount,s.nodeCount,s.maxVisits},
-  {s.origin[0],s.origin[1],s.origin[2],s.boundsPadding},{error,tolerance,s.barycentricGuard,s.parallelGuard}};
+  {s.origin[0],s.origin[1],s.origin[2],s.boundsPadding},{error,tolerance,s.barycentricGuard,s.parallelGuard},{s.rootIndex,0,0,0}};
  if(!dev.beginCompute(p))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
  for(unsigned i=0;i<4;++i)dev.setComputeBuffer(i,b[i].handle);
