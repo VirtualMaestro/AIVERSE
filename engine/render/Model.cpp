@@ -627,6 +627,7 @@ void uploadImage(gfx::Device& dev, Image& img) {
         // Preserve the exact source alpha at full resolution. A single R8
         // channel is enough for cutout coverage in colour, shadow, selection
         // and feedback passes. Filtering and address mode match the source.
+        std::vector<ModelAlphaR8Mip> exactAlphaMips;
         if (img.virtualFallbackPreserveAlpha) {
             if (!dev.supports(gfx::PixelFormat::R8)) return;
             std::vector<uint8_t> alpha(w0*h0);
@@ -640,7 +641,32 @@ void uploadImage(gfx::Device& dev, Image& img) {
             ad.mipmaps=!img.nearest;
             ad.data=alpha.data();
             ad.label="VT full-resolution alpha coverage";
-            img.virtualAlphaMask=dev.createTexture(ad);
+            // Optional exact R8 chain. Fall back to the existing driver
+            // mip generator if the explicit allocation/upload is rejected.
+            if(img.virtualAlphaExplicitMips&&!img.nearest){
+                bool built=false;
+                try{built=buildModelAlphaR8Mips(uint32_t(img.width),uint32_t(img.height),alpha,exactAlphaMips);}
+                catch(...){exactAlphaMips.clear();}
+                if(built&&!exactAlphaMips.empty()){
+                    auto explicitDesc=ad;explicitDesc.mipmaps=false;
+                    explicitDesc.mipLevels=int(exactAlphaMips.size()+1);
+                    const auto texture=dev.createTexture(explicitDesc);
+                    bool complete=texture.valid();
+                    for(size_t i=0;complete&&i<exactAlphaMips.size();++i){
+                        const auto& level=exactAlphaMips[i];
+                        gfx::TextureUploadDesc upload;upload.mipLevel=int(i+1);
+                        upload.width=int(level.width);upload.height=int(level.height);
+                        upload.rowPitchBytes=int(level.width);upload.data=level.pixels.data();
+                        complete=dev.updateTextureRegion(texture,upload);
+                    }
+                    if(complete)img.virtualAlphaMask=texture;
+                    else if(texture.valid())dev.destroyTexture(texture);
+                }
+            }
+            if(!img.virtualAlphaMask.valid()){
+                exactAlphaMips.clear();
+                img.virtualAlphaMask=dev.createTexture(ad);
+            }
             if (!img.virtualAlphaMask.valid()) return;
         }
         std::vector<uint8_t> coarse(pixels.begin(),pixels.end());
@@ -682,8 +708,17 @@ void uploadImage(gfx::Device& dev, Image& img) {
             img.virtualAlphaMask={};
         }
         img.gpuCompressed = false;
-        if(img.tex.valid()&&img.virtualAlphaMask.valid())
-            retainUploadedAlpha(img,img.virtualAlphaMask,pixels,!img.nearest);
+        if(img.tex.valid()&&img.virtualAlphaMask.valid()){
+            std::array<ModelAlphaMipView,12> mipViews{};
+            uint8_t lo=255,hi=0;
+            for(size_t i=0;i<exactAlphaMips.size();++i){
+                const auto& level=exactAlphaMips[i];
+                for(uint8_t a:level.pixels){lo=std::min(lo,a);hi=std::max(hi,a);}
+                mipViews[i]={level.width,level.height,level.pixels,1,0};
+            }
+            retainUploadedAlpha(img,img.virtualAlphaMask,pixels,!img.nearest,lo,hi,
+                std::span<const ModelAlphaMipView>(mipViews.data(),exactAlphaMips.size()));
+        }
         return;
     }
     if (img.compressed && !img.compressed->levels.empty()) {
