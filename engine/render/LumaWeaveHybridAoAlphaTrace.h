@@ -33,6 +33,13 @@ inline constexpr char hybridAoAlphaTraceHit[]=R"S(
     float cut=am.alpha2CutoffError.y,uvError=am.alpha2CutoffError.z,alphaError=am.alpha2CutoffError.w;
     if(!(a0>=0.0&&a0<=1.0&&a1>=0.0&&a1<=1.0&&a2>=0.0&&a2<=1.0&&
          cut>=0.0&&cut<=1.0&&uvError>=0.0&&uvError<=0.25&&alphaError>=0.0&&alphaError<=1.0))return;
+    // A one-texel interval is invariant under every supported address
+    // and filter mode. No UV seam can change this coverage.
+    vec2 interval;
+    if(aw==1u&&ah==1u){
+     interval=alphaInterval(alphaTexels[page]);
+     if(interval.x<0.0)return;
+    }else{
     vec2 uv=uv0*w+uv1*u+uv2*v;
     // g bounds the barycentric error; the producer's UV error also covers
     // vertex transform/interpolation and sampler-coordinate arithmetic.
@@ -50,7 +57,7 @@ inline constexpr char hybridAoAlphaTraceHit[]=R"S(
     int ix=int(cell.x),iy=int(cell.y);
     int x0=alphaAddress(ix,int(aw),(af&2u)!=0u);
     int y0=alphaAddress(iy,int(ah),(af&4u)!=0u);
-    vec2 interval=alphaInterval(alphaTexels[page+uint(y0)*aw+uint(x0)]);
+    interval=alphaInterval(alphaTexels[page+uint(y0)*aw+uint(x0)]);
     if(interval.x<0.0)return;
     if(!nearest){
      int x1=alphaAddress(ix+1,int(aw),(af&2u)!=0u);
@@ -67,6 +74,7 @@ inline constexpr char hybridAoAlphaTraceHit[]=R"S(
      vec2 s2=alphaLinear(interval,b1,c1,d1,fLo.x,fHi.y);
      vec2 s3=alphaLinear(interval,b1,c1,d1,fHi.x,fHi.y);
      interval=vec2(min(min(s0.x,s1.x),min(s2.x,s3.x)),max(max(s0.y,s1.y),max(s2.y,s3.y)));
+    }
     }
     float va=a0*w+a1*u+a2*v,vaGuard=g*(abs(a1-a0)+abs(a2-a0));
     float low=max(0.0,interval.x*clamp(va-vaGuard,0.0,1.0)-alphaError);
