@@ -51,7 +51,7 @@
 namespace aiverse::render {
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 class Renderer3D;
-namespace hybrid { struct HybridAoGeometrySnapshot; }
+namespace hybrid { struct HybridAoGeometrySnapshot; struct HybridAoGpuGeometrySnapshot; }
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
 namespace strata {
     struct ModelAsset;
@@ -646,10 +646,20 @@ public:
     // immutable current-world geometry, including all relevant offscreen
     // occluders and evaluated deformation. No certification from draw lists.
     using OpaqueAoGeometryProvider=std::function<bool(uint64_t,hybrid::HybridAoGeometrySnapshot&)>;
-    void setOpaqueAoGeometryProvider(OpaqueAoGeometryProvider source){opaqueAoGeometryProvider_=std::move(source);}
+    void setOpaqueAoGeometryProvider(OpaqueAoGeometryProvider source){opaqueAoGpuGeometryProvider_={};opaqueAoGeometryProvider_=std::move(source);}
     bool queryOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGeometrySnapshot& out)const{
         return token&&opaqueAoGeometryProvider_&&opaqueAoGeometryProvider_(token,out);
     }
+    // Mutually exclusive GPU geometry provider: returns current-submission
+    // indexed streams after their deformation/streaming writes are encoded.
+    using OpaqueAoGpuGeometryProvider=std::function<bool(uint64_t,hybrid::HybridAoGpuGeometrySnapshot&)>;
+    void setOpaqueAoGpuGeometryProvider(OpaqueAoGpuGeometryProvider source){
+        opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_=std::move(source);
+    }
+    bool queryOpaqueAoGpuGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out)const{
+        return token&&opaqueAoGpuGeometryProvider_&&opaqueAoGpuGeometryProvider_(token,out);
+    }
+    bool hasOpaqueAoGpuGeometryProvider()const{return bool(opaqueAoGpuGeometryProvider_);}
     // Camera layer mask for model draws of the current view (LENS
     // CameraComponent::visibilityMask). beginScene resets it to all layers;
     // set it after beginScene. Meshes, sprites and terrain ignore it.
@@ -2459,6 +2469,7 @@ private:
     std::vector<MotionReactiveDraw> motionReactiveDraws_;
     std::vector<DisplayDraw> displayDraws_;
     OpaqueAoGeometryProvider opaqueAoGeometryProvider_{};
+    OpaqueAoGpuGeometryProvider opaqueAoGpuGeometryProvider_{};
     // Opt-in ray tracing scene (RtScene.cpp); null = off, zero cost.
     std::shared_ptr<RtScene> rtScene_;
     RtDebugView rtDebugView_{};
