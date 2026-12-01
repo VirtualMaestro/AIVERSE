@@ -60,11 +60,11 @@ public:
                                              uint64_t token,uint64_t budget){
   status_=HybridAoPublicationStatus::InvalidSnapshot;
   auto cert=v.certificate;cert.uploadVersion=1; // validate other fields before allocating
-  const auto backend=d.info().backend;
+
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if((device_&&device_!=&d)||!v.packet||!v.sourceId||v.certificate.uploadVersion||
    !cert.valid()||cert.alphaCutoutCertified||cert.transmissionCertified||cert.sceneToken!=token||!d.gpuHealthy()||!d.supportsCompute()||
-   !fence||fence<=completed||(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan))return std::nullopt;
+   !fence||fence<=completed||!hybridAoTraceBackend(d))return std::nullopt;
   const auto& p=*v.packet;
   if(!p.originKnown||!p.origin.finite()||!std::isfinite(p.coordinateError)||p.coordinateError<0||
    p.coordinateError>double(cert.distanceError)||p.coordinateError>double(cert.boundsPadding)||
