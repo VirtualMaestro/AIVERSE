@@ -624,6 +624,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     ssrThisFrame_ = false;
     reflectionPlaneValid_ = false;
     reflectionPlaneY_ = 0.f;
+    opaqueAoGeometryProvider_={};
     items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
@@ -667,6 +668,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 }
 
 void Renderer3D::discardSceneSubmission() noexcept {
+    opaqueAoGeometryProvider_={};
     dynamicGiAtlas_={};
     heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
@@ -2294,6 +2296,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     updateActiveReflectionProbes();
     // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
     // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
+    if(post&&post->active())post->prepareOpaqueAoGeometry(*this);
     const bool rtRequested = prepareRayTracedReflections(post);
     updateRayTracingScene();
     const bool rtPublished = rtRequested && publishRayTracedReflections(post);
