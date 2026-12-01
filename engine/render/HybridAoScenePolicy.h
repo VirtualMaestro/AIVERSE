@@ -27,6 +27,7 @@ struct SceneAoPolicy {
  bool secondaryViews{};
  uint32_t secondaryMaxViews{2};
  bool regionalWorld{},planetaryWorld{};
+ bool reactiveTemporal{}; // optional local invalidation of moving rigid occluders
  uint32_t regionHalfExtent{32},regionHalfHeight{8};
  bool valid()const{
   return (mode==SceneAoMode::Off||mode==SceneAoMode::Auto||mode==SceneAoMode::Software)&&

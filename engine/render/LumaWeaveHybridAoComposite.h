@@ -43,9 +43,14 @@ struct HybridAoPbrSettings {
  // Deferred automatic static history needs a current renderer proof.
  // It cannot enter direct PBR configuration with a provisional revision.
  bool automaticStaticTemporal{};
+ bool automaticReactiveTemporal{};
  HybridAoReceiverRegion receiverRegion{};
+ HybridAoReactiveHistory reactiveHistory{};
  bool valid() const {return !automaticStaticTemporal&&(!softwareOnly||software.valid())&&baseValid();}
  bool baseValid() const {
+  if(!reactiveHistory.valid()||(automaticReactiveTemporal&&!automaticStaticTemporal)||
+     temporal.reactiveGeometryCertified!=reactiveHistory.enabled()||
+     (reactiveHistory.enabled()&&(!softwareOnly||!reactiveHistory.matches(temporal.world,temporal.sceneRevision,temporal.sequence))))return false;
   if(!receiverRegion.valid()||(receiverRegion.enabled&&(!softwareOnly||temporal.enabled||rigidMotion.enabled||motion.certified)))return false;
   if(automaticStaticTemporal&&(!softwareOnly||!temporal.valid()||
      !temporal.staticGeometryCertified||rigidMotion.enabled||motion.certified))return false;

@@ -104,6 +104,7 @@ public:
      t.sceneRevision=token;t.memoryBudget=plan_.historyBytes;t.workBudget=plan_.historyWork;
      t.historyWeight=policy_.historyWeight;t.maxFrames=policy_.historyFrames;
      settings.automaticStaticTemporal=true;
+     settings.automaticReactiveTemporal=policy_.reactiveTemporal;
     }
    }else{
     post.invalidateHybridNativeAoHistory(sourceId_,1);hasCamera_=false;
@@ -116,6 +117,10 @@ public:
    capture.customSourcesCertified=policy_.customSourcesCertified;
    capture.includeRegisteredSources=false;capture.excludePostOpaqueOverlays=true;
    capture.trackStableSceneRevision=!region.enabled;
+   capture.trackReactiveHistory=settings.automaticReactiveTemporal;
+   if(capture.trackReactiveHistory)capture.reactiveHalo=std::nextafter(float(
+    hybridAoRegionMinHalo(policy_.radius,policy_.bias,policy_.epsilon,policy_.distanceError,policy_.boundsPadding)
+      +settings.temporal.worldTolerance),1024.f);
    capture.receiverRegion=region;
    capture.excludeNonOpaque=true;
    auto& cert=capture.certificate;

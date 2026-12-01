@@ -412,6 +412,9 @@ public:
         if(!aoReady()||nativeAoPending()||!settings.valid()||request.clearDepth!=1.f||
            (dev_->info().backend==gfx::Backend::GLES3&&settings.rigidMotion.enabled)||
            !dev_->supportsCompute()||!dev_->gpuHealthy())return false;
+        if(settings.reactiveHistory.enabled()&&settings.reactiveHistory.halo<
+           hybrid::hybridAoRegionMinHalo(request.radius,request.bias,request.epsilon,
+               std::max(request.distanceError,settings.software.distanceError),settings.software.boundsPadding)+settings.temporal.worldTolerance)return false;
         if(settings.receiverRegion.enabled&&settings.receiverRegion.halo<
            hybrid::hybridAoRegionMinHalo(request.radius,request.bias,request.epsilon,
                                         settings.software.distanceError,settings.software.boundsPadding))return false;
@@ -476,7 +479,21 @@ public:
                         // replace the provisional revision. Otherwise keep
                         // the original raw AO request, invalidate history.
                         settings.automaticStaticTemporal=false;
-                        if(snapshotReady&&snapshot.sourceId==settings.temporal.world&&
+                        const bool reactive=settings.automaticReactiveTemporal;
+                        settings.automaticReactiveTemporal=false;
+                        if(reactive&&snapshotReady&&snapshot.sourceId==settings.temporal.world&&
+                           snapshot.reactiveHistory.matches(settings.temporal.world,
+                               snapshot.reactiveHistory.revision,settings.temporal.sequence)&&
+                           !snapshot.certificate.alphaCutoutCertified&&!snapshot.instances.empty()&&
+                           snapshot.reactiveHistory.halo>=hybrid::hybridAoRegionMinHalo(
+                             pending.request.radius,pending.request.bias,pending.request.epsilon,
+                             std::max(pending.request.distanceError,snapshot.certificate.distanceError),
+                             snapshot.certificate.boundsPadding)+settings.temporal.worldTolerance){
+                            settings.reactiveHistory=snapshot.reactiveHistory;
+                            settings.temporal.staticGeometryCertified=false;
+                            settings.temporal.reactiveGeometryCertified=true;
+                            settings.temporal.sceneRevision=snapshot.reactiveHistory.revision;
+                        }else if(snapshotReady&&snapshot.sourceId==settings.temporal.world&&
                            snapshot.staticSceneRevision&&
                            snapshot.staticSceneRevision==snapshot.certificate.geometryRevision&&
                            !snapshot.certificate.alphaCutoutCertified&&!snapshot.instances.empty()){
@@ -534,7 +551,7 @@ public:
             // provisional history. Raw AO remains eligible if published.
             if(settings.automaticStaticTemporal){
                 nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
-                settings.automaticStaticTemporal=false;settings.temporal={};
+                settings.automaticStaticTemporal=false;settings.automaticReactiveTemporal=false;settings.temporal={};
             }
             // If software is unavailable, the ordinary hardware path may
             // still be admitted, but never a stale software snapshot.
@@ -593,7 +610,10 @@ public:
             hybrid::hybridAoTraceBackend(d,settings.software.instanced(),settings.software.cutout());
         aoBackend_=hybrid::selectHybridBackend(d,backendRequest,resources);
         const bool software=aoBackend_==hybrid::HybridTraceBackend::SoftwareCompute;
-        const uint64_t revision=software?settings.software.revision:hybridNativeScene_.tableRevision;
+        // Reactive transport revision is independent of the rebuilt TLAS.
+        // Backend/source ABI and all current-view geometry checks remain
+        // mandatory; only explicitly proven unaffected history survives.
+        const uint64_t revision=software?(settings.reactiveHistory.enabled()?settings.reactiveHistory.revision:settings.software.revision):hybridNativeScene_.tableRevision;
         const uint32_t frame=++nativeAoFrame_;
         auto consumer=[&](gfx::Device& device,hybrid::HybridLightingBuffer ao,
                                   hybrid::HybridLightingBuffer receivers,uint32_t lw,uint32_t lh){
@@ -603,7 +623,7 @@ public:
                     nativeAoTemporalStats_=nativeAoTemporalOwner_.run(device,ao,receivers,request,settings.temporal,
                         receiver,vp.m,revision,[&](hybrid::HybridLightingBuffer filtered){
                             return composeNativeAo(device,filtered,receiver,input,lw,lh,color,depth,surface,true);
-                        },motion,software?settings.software.historySource:0u);
+                        },motion,software?settings.software.historySource:0u,settings.reactiveHistory);
                     if(nativeAoTemporalStats_.consumed)return true;
                     // If the consumer was attempted and failed, do not apply
                     // a second HDR correction to a potentially modified scene.
