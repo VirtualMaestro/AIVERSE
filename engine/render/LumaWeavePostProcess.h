@@ -382,10 +382,12 @@ public:
                                     const hybrid::HybridAoPbrSettings& settings) {
         if(!ready()||nativeAoPending()||!settings.valid()||request.clearDepth!=1.f||
            !dev_->supportsCompute()||!dev_->gpuHealthy())return false;
-        const bool native=!settings.softwareOnly&&dev_->info().rayTracingHardware&&dev_->info().rayTracing&&request.valid();
-        const bool software=settings.software.matchesView(sceneToken_,dev_->gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced(),settings.software.cutout());
+        const bool native=!settings.softwareOnly&&!settings.software.transmission()&&dev_->info().rayTracingHardware&&dev_->info().rayTracing&&request.valid();
+        const bool software=settings.software.matchesView(sceneToken_,dev_->gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced(),settings.software.cutout(),settings.software.transmission());
         if(!native&&!software)return false;
-        nativeAoRequest_=request;nativeAoPbr_=settings;nativeAoStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;return true;
+        nativeAoRequest_=request;nativeAoPbr_=settings;
+        if(settings.software.transmission())nativeAoPbr_.softwareOnly=true;
+        nativeAoStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;return true;
     }
     // Share a producer-owned BVH, pinning its exact published content through
     // this submission. Hardware remains preferred unless softwareOnly is set.
@@ -433,8 +435,12 @@ public:
                 const uint64_t completed=dev_->gpuCompletedFence();
                 if(pending.buildWork){
                     hybrid::HybridAoGpuGeometrySnapshot snapshot{};
-                    if(renderer.queryOpaqueAoGpuGeometry(sceneToken_,snapshot)&&
-                       pending.request.validForSoftware(snapshot.certificate.maxVisits,!snapshot.instances.empty(),bool(snapshot.alphaAtlas))){
+                    const bool snapshotReady=renderer.queryOpaqueAoGpuGeometry(sceneToken_,snapshot);
+                    // Fractional evidence has no equivalent native AO path.
+                    // Do not silently downgrade an admitted transmission request.
+                    if(snapshotReady&&snapshot.certificate.transmissionCertified)settings.softwareOnly=true;
+                    if(snapshotReady&&pending.request.validForSoftware(snapshot.certificate.maxVisits,
+                       !snapshot.instances.empty(),bool(snapshot.alphaAtlas),snapshot.certificate.transmissionCertified)){
                         aoGeometryRing_.trimCompleted(0,completed);
                         const bool regional=!snapshot.chunks.empty()||!snapshot.instances.empty()||snapshot.arenaTriangles||snapshot.arenaNodes||snapshot.arenaInstances;
                         if(regional)aoGpuGeometryOwner_.trimCompleted(0,completed);
@@ -525,7 +531,7 @@ public:
         hybrid::HybridBackendResources resources{};
         resources.nativeSceneReady=hybridNativeScene_.available&&hybridNativeScene_.textureCapacity&&d.textureTableCaps().supported;
         resources.nativeKernelReady=true; // owner creates/validates actual kernels before encoding
-        resources.softwareReady=settings.software.matchesView(sceneToken_,d.gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced(),settings.software.cutout());
+        resources.softwareReady=settings.software.matchesView(sceneToken_,d.gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced(),settings.software.cutout(),settings.software.transmission());
         aoBackend_=hybrid::selectHybridBackend(d,backendRequest,resources);
         const bool software=aoBackend_==hybrid::HybridTraceBackend::SoftwareCompute;
         const uint64_t revision=software?settings.software.revision:hybridNativeScene_.tableRevision;
