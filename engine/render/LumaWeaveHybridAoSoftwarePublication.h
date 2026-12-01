@@ -10,11 +10,14 @@ struct HybridAoSoftwareCertificate {
  uint32_t maxVisits{256};
  float boundsPadding{},distanceError{},barycentricGuard{1e-5f},parallelGuard{1e-6f};
  bool snapshotCertified{},opaqueTwoSided{},completeCoverage{},numericsCertified{};
- // Covered cutouts use two-sided binary opacity, never transmission.
+ // Covered cutouts and optional fractional sheets are explicitly certified.
  bool alphaCutoutCertified{};
+ bool transmissionCertified{}; // independent scalar per-crossing opacity, not refraction/volume
+ float transmissionTolerance{0.02f}; // maximum admitted visibility interval width
  bool valid()const{
   return uploadVersion&&sceneToken&&geometryRevision&&maxVisits&&maxVisits<=65536&&
    snapshotCertified&&opaqueTwoSided&&completeCoverage&&numericsCertified&&
+   (!transmissionCertified||(alphaCutoutCertified&&transmissionTolerance>=0&&transmissionTolerance<=1))&&
    boundsPadding>=0&&boundsPadding<=1e6f&&distanceError>=0&&distanceError<=1e6f&&
    barycentricGuard>=0&&barycentricGuard<=0.01f&&parallelGuard>0&&parallelGuard<=0.01f;
  }
@@ -24,7 +27,7 @@ struct HybridAoSoftwareCertificate {
 inline std::optional<HybridAoSoftwareScene> borrowHybridAoSoftwareScene(
  gfx::Device& dev,SdfBvhUpload& upload,const HybridAoSoftwareCertificate& cert,uint64_t currentView){
  const auto backend=dev.info().backend;
- if(!cert.valid()||cert.alphaCutoutCertified||cert.sceneToken!=currentView||!dev.supportsCompute()||
+ if(!cert.valid()||cert.alphaCutoutCertified||cert.transmissionCertified||cert.sceneToken!=currentView||!dev.supportsCompute()||
   (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan))return std::nullopt;
  auto view=upload.borrowForSubmission(dev,cert.uploadVersion);
  if(!view||view->coordinateError>double(cert.distanceError)||
