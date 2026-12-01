@@ -613,6 +613,9 @@ struct ComputeDesc {
     // SSBOs, one UBO and sampler2D inputs; no implicit Vulkan translation.
     bool glesPortable=false;
     uint32_t glesBufferMask=0,glesSampledMask=0; // logical slots 0..7, compacted by backend
+    // Restricted optional write-only RGBA16F image2D at image binding 0.
+    // Requires an immutable storage texture, never a sampled alias.
+    bool glesRgba16fOutput=false;
 };
 
 // Bindless texture tables. supported=false is a hard "unavailable": RT material shading
