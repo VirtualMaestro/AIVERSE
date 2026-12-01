@@ -234,6 +234,7 @@ void Renderer3D::shutdown() {
     releaseRayTracedReflections();   // RT material tables (deferred buffer destruction)
     rtScene_.reset();   // ray tracing scene: retire BLAS/TLAS before the device idle barrier
     releaseRayTracingDeform();   // RT pose buffers (deferred destruction)
+    releaseAutomaticAoCapture();
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
@@ -386,6 +387,7 @@ void Renderer3D::invalidateSharedMaterialState(
 void Renderer3D::invalidateModelCachesFor(const Model* model) {
     if (!model) return;
     if (rtScene_) rtScene_->invalidateOwner(model);
+    invalidateAutomaticAoModels();
     for (auto it = rtRegistered_.begin(); it != rtRegistered_.end();)
         it = it->second.model == model ? rtRegistered_.erase(it) : std::next(it);
     for(auto it=windDebugMaterials_.begin();it!=windDebugMaterials_.end();){
@@ -625,6 +627,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     reflectionPlaneValid_ = false;
     reflectionPlaneY_ = 0.f;
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
+    resetAutomaticOpaqueAoGeometry();automaticAoCaptureAllowed_=true;
     items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
@@ -669,6 +672,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 
 void Renderer3D::discardSceneSubmission() noexcept {
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
+    resetAutomaticOpaqueAoGeometry();
     dynamicGiAtlas_={};
     heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
@@ -2278,6 +2282,7 @@ float4 Renderer3D::drawCallDebugColor(uint32_t drawId) {
 }
 
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
+    automaticAoCaptureAllowed_=false;
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
     // Synchronize persistent scene staging before any rendering passes.
