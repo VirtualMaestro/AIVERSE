@@ -1491,8 +1491,13 @@ public:
     // Scene of the last render(): TLAS, instance order and stable object ids (null when off).
     const RtScene* rayTracingScene() const { return rtScene_.get(); }
     // Extension point for geometry drawn by custom renderers (terrain chunks, voxel meshes):
-    // frame-scoped, after beginScene and before render(). Ignored while the scene is off.
-    void addRayTracingSource(const RtSourceItem& item);
+    // frame-scoped, after beginScene and before render(). Ignored when both consumers are off.
+    void addRayTracingSource(const RtSourceItem& item,bool includeAutomatic=true);
+    // Custom producers can publish independent full-coverage software geometry
+    // without enabling native RT or changing native reflection LOD policy.
+    bool wantsAutomaticOpaqueAoGeometry()const{return automaticAoCaptureActive();}
+    void addAutomaticOpaqueAoSource(const RtSourceItem& item);
+    void rejectAutomaticOpaqueAoSource() noexcept;
     // RT selection is independent of frustum / shadow culling: every rigid primitive submitted
     // with drawModel (before culling), every drawMesh, every registered object and every
     // addRayTracingSource whose world bounds come within rayDistance of the camera (default 64 m).
