@@ -382,7 +382,7 @@ public:
         if(!ready()||nativeAoPending()||!settings.valid()||request.clearDepth!=1.f||
            !dev_->supportsCompute()||!dev_->gpuHealthy())return false;
         const bool native=!settings.softwareOnly&&dev_->info().rayTracingHardware&&dev_->info().rayTracing&&request.valid();
-        const bool software=settings.software.matchesView(sceneToken_,dev_->gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits);
+        const bool software=settings.software.matchesView(sceneToken_,dev_->gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced());
         if(!native&&!software)return false;
         nativeAoRequest_=request;nativeAoPbr_=settings;nativeAoStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;return true;
     }
@@ -433,9 +433,9 @@ public:
                 if(pending.buildWork){
                     hybrid::HybridAoGpuGeometrySnapshot snapshot{};
                     if(renderer.queryOpaqueAoGpuGeometry(sceneToken_,snapshot)&&
-                       pending.request.validForSoftware(snapshot.certificate.maxVisits)){
+                       pending.request.validForSoftware(snapshot.certificate.maxVisits,!snapshot.instances.empty())){
                         aoGeometryRing_.trimCompleted(0,completed);
-                        const bool regional=!snapshot.chunks.empty()||snapshot.arenaTriangles||snapshot.arenaNodes;
+                        const bool regional=!snapshot.chunks.empty()||!snapshot.instances.empty()||snapshot.arenaTriangles||snapshot.arenaNodes||snapshot.arenaInstances;
                         if(regional)aoGpuGeometryOwner_.trimCompleted(0,completed);
                         else aoRegionalOwner_.trimCompleted(0,completed);
                         const uint64_t other=aoGeometryRing_.bytes()+
@@ -524,7 +524,7 @@ public:
         hybrid::HybridBackendResources resources{};
         resources.nativeSceneReady=hybridNativeScene_.available&&hybridNativeScene_.textureCapacity&&d.textureTableCaps().supported;
         resources.nativeKernelReady=true; // owner creates/validates actual kernels before encoding
-        resources.softwareReady=settings.software.matchesView(sceneToken_,d.gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits);
+        resources.softwareReady=settings.software.matchesView(sceneToken_,d.gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced());
         aoBackend_=hybrid::selectHybridBackend(d,backendRequest,resources);
         const bool software=aoBackend_==hybrid::HybridTraceBackend::SoftwareCompute;
         const uint64_t revision=software?settings.software.revision:hybridNativeScene_.tableRevision;
