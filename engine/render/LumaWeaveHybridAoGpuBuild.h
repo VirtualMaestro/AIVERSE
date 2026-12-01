@@ -40,6 +40,13 @@ struct HybridAoGpuChunk {
  uint32_t triangleCount{};
  std::vector<HybridAoGpuIndexedSource> sources;
 };
+// Instanced regional mode: chunks describe UNIQUE object-local geometry.
+// Each instance references a chunk ID in the current snapshot.
+struct HybridAoGpuInstance {
+ uint64_t id{},geometryId{},spatialKey{};
+ std::array<float,16> world{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+ bool operator==(const HybridAoGpuInstance&)const=default;
+};
 struct HybridAoGpuGeometrySnapshot {
  std::vector<HybridAoGpuIndexedSource> sources;
  uint64_t sourceId{},submissionFence{};
@@ -55,6 +62,8 @@ struct HybridAoGpuGeometrySnapshot {
  // bound the persistent arenas (including all in-flight versions and TLAS).
  std::vector<HybridAoGpuChunk> chunks;
  uint32_t arenaTriangles{},arenaNodes{};
+ std::vector<HybridAoGpuInstance> instances;
+ uint32_t arenaInstances{}; // fixed record capacity including in-flight generations
 };
 // A complete balanced binary heap, 1..8 triangles per leaf. No spatial
 // sorting in this baseline; feed spatially ordered source ranges for quality.
