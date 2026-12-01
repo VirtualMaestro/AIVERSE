@@ -586,8 +586,18 @@ gfx::PixelFormat gpuFormat(const CompressedImage& c) {
     }
 }
 
+// Record alpha only after the actual upload succeeded. The retained object
+// is immutable and shared with borrowers of precisely this texture handle.
+void retainUploadedAlpha(Image& img,gfx::TextureHandle texture,std::span<const uint8_t> pixels,
+                         bool hasMips,uint8_t extraLo=255,uint8_t extraHi=0) noexcept {
+    img.invalidateRayAlphaCoverage();
+    if(!texture.valid()||runtimeGraphImage(img))return;
+    img.rayAlphaCoverage=retainModelAlphaCoverage(img.width,img.height,pixels,img.nearest,img.repeat,hasMips,extraLo,extraHi);
+    if(img.rayAlphaCoverage)img.rayAlphaTexture=texture;
+}
 void uploadImage(gfx::Device& dev, Image& img) {
     if (img.tex.valid()) return;
+    img.invalidateRayAlphaCoverage();
     if(img.importedLinearRadiance&&!img.compressed){
         if(!img.sharedRadiance16f||img.width<=0||img.height<=0||
            img.sharedRadiance16f->size()!=size_t(img.width)*size_t(img.height)*4u||
@@ -671,6 +681,8 @@ void uploadImage(gfx::Device& dev, Image& img) {
             img.virtualAlphaMask={};
         }
         img.gpuCompressed = false;
+        if(img.tex.valid()&&img.virtualAlphaMask.valid())
+            retainUploadedAlpha(img,img.virtualAlphaMask,pixels,!img.nearest);
         return;
     }
     if (img.compressed && !img.compressed->levels.empty()) {
@@ -721,7 +733,14 @@ void uploadImage(gfx::Device& dev, Image& img) {
         if(complete){
             gfx::TextureDesc td;td.width=c.width;td.height=c.height;td.format=gfx::PixelFormat::RGBA8;
             td.filter=gfx::Filter::Linear;td.repeat=img.repeat;td.levelCount=int(data.size());td.levelData=data.data();td.levelSize=sizes.data();td.label=img.name.c_str();
-            img.tex=dev.createTexture(td);if(img.tex.valid()){img.gpuCompressed=false;return;}
+            img.tex=dev.createTexture(td);
+            if(img.tex.valid()){
+                img.gpuCompressed=false;
+                uint8_t lo=255,hi=0;
+                for(size_t i=1;i<decoded.size();++i)extendModelAlphaEnvelope(decoded[i],lo,hi);
+                retainUploadedAlpha(img,img.tex,decoded[0],decoded.size()>1,lo,hi);
+                return;
+            }
         }
     }
     const auto& pixels = img.sharedRgba ? *img.sharedRgba : img.rgba;
@@ -746,12 +765,19 @@ void uploadImage(gfx::Device& dev, Image& img) {
                 upload.rowPitchBytes=level.width*4;upload.data=level.rgba.data();
                 complete=dev.updateTextureRegion(texture,upload);
             }
-            if(complete){img.tex=texture;img.alphaCoverageMipmaps=true;return;}
+            if(complete){
+                img.tex=texture;img.alphaCoverageMipmaps=true;
+                uint8_t lo=255,hi=0;
+                for(const auto& level:levels)extendModelAlphaEnvelope(level.rgba,lo,hi);
+                retainUploadedAlpha(img,img.tex,pixels,!levels.empty(),lo,hi);
+                return;
+            }
             if(texture.valid())dev.destroyTexture(texture);
             td.mipmaps=true;td.mipLevels=0;
         }
     }
     img.tex = dev.createTexture(td);
+    if(img.tex.valid())retainUploadedAlpha(img,img.tex,pixels,td.mipmaps);
 }
 } // namespace
 
@@ -812,6 +838,7 @@ bool ModelTextureCache::borrowResident(Image& image) const {
     image.borrowedTexture=true;
     image.gpuCompressed=it->second.gpuCompressed;image.gpuNormalXY=it->second.gpuNormalXY;
     image.alphaCoverageMipmaps=it->second.alphaCoverageMipmaps;
+    image.rayAlphaCoverage=it->second.rayAlphaCoverage;image.rayAlphaTexture=it->second.rayAlphaTexture;
     return true;
 }
 
@@ -852,6 +879,7 @@ void ModelTextureCache::upload(gfx::Device& dev, Image& image) {
         }
     }
     image.textureLease = it->second.textureLease; image.tex = it->second.tex; image.gpuCompressed = it->second.gpuCompressed; image.gpuNormalXY=it->second.gpuNormalXY; image.borrowedTexture = true; image.alphaCoverageMipmaps=it->second.alphaCoverageMipmaps;
+    image.rayAlphaCoverage=it->second.rayAlphaCoverage;image.rayAlphaTexture=it->second.rayAlphaTexture;
 }
 ModelTextureCache::PreparedGpuPromotion
 ModelTextureCache::prepareGpuPromotion(
@@ -937,6 +965,8 @@ std::vector<Image> ModelTextureCache::PreparedGpuPromotion::commit() {
         image.textureLease=owner.textureLease;
         image.borrowedTexture=true;
         image.gpuCompressed=owner.gpuCompressed;image.gpuNormalXY=owner.gpuNormalXY;
+        image.alphaCoverageMipmaps=owner.alphaCoverageMipmaps;
+        image.rayAlphaCoverage=owner.rayAlphaCoverage;image.rayAlphaTexture=owner.rayAlphaTexture;
     }
     committed_=true;
     return std::move(redundant_);
@@ -1314,6 +1344,7 @@ void releaseModel(gfx::Device& dev, Model& m) {
             dev.destroyTexture(img.virtualAlphaMask);
         img.virtualAlphaMask={};
         img.tex = {};
+        img.invalidateRayAlphaCoverage();
         // Drop the shared cache lease at explicit release, not only when the
         // Model object itself happens to be destroyed. The texture cache's
         // trim() can then free images no remaining model references.
