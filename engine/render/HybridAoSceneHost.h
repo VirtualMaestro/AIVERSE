@@ -1,0 +1,114 @@
+#pragma once
+#include "HybridAoScenePolicy.h"
+#include "LumaHost.h"
+#include <atomic>
+#include <limits>
+#include <string>
+
+namespace aiverse::render::hybrid {
+// One controller per primary presentation renderer. No simulation state,
+// no camera re-entry, no additional animation tick. Call after beginScene
+// and before any geometry submission, then finish after post resolve.
+class SceneAoController {
+ SceneAoPolicy policy_{};
+ SceneAoPlan plan_{};
+ uint64_t sourceId_{},sequence_{};
+ bool admitted_{};
+ std::string status_{"off"};
+ // High namespace reserved for automatic presentation hosts. Monotonic
+ // across map/doc reloads and independently owned controllers.
+ inline static std::atomic<uint64_t> nextDomain_{uint64_t(1)<<63};
+ static uint64_t newDomain(){
+  auto n=nextDomain_.load(std::memory_order_relaxed);
+  while(n!=UINT64_MAX){
+   if(nextDomain_.compare_exchange_weak(n,n+1,std::memory_order_relaxed))return n;
+  }
+  return 0;
+ }
+public:
+ const SceneAoPolicy& policy()const{return policy_;}
+ const SceneAoPlan& plan()const{return plan_;}
+ const std::string& status()const{return status_;}
+ bool requested()const{return policy_.mode!=SceneAoMode::Off;}
+ bool admitted()const{return admitted_;}
+ void configure(const SceneAoPolicy& policy){
+  policy_=policy;sourceId_=newDomain();sequence_=0;admitted_=false;plan_={};
+  status_=requested()?"waiting for view":"off";
+ }
+ bool begin(LumaHost& host,gfx::Device& d,Renderer3D& renderer,PostProcess& downstream,
+            uint32_t width,uint32_t height,bool coverageReady){
+  admitted_=false;
+  const bool replay=downstream.wantsSpecularGBuffer();
+  const bool supported=hybridAoCompositeBackend(d)&&hybridAoTraceBackend(d,true,policy_.cutout())&&
+   (!replay||d.supportsExactDepthReplay());
+  plan_=planSceneAo(policy_,width,height,supported,coverageReady,replay);
+  status_=sceneAoAdmissionName(plan_.status);
+  if(!plan_.ready()||!sourceId_||sequence_==UINT64_MAX)return false;
+  try{
+   if(!host.mobileAoAvailable()&&!host.enableMobileSoftwareAoOnly(d,downstream,renderer.lights)){
+    status_="AO wrapper unavailable";return false;
+   }
+   auto& post=*host.pipeline;
+   const uint64_t token=++sequence_;
+   post.beginView(token);
+   HybridAoViewRequest request{};
+   request.width=plan_.width;request.height=plan_.height;request.samples=policy_.samples;
+   request.memoryBudget=plan_.scratchBytes;request.workBudget=plan_.traceWork;
+   request.radius=policy_.radius;request.bias=policy_.bias;request.epsilon=policy_.epsilon;
+   request.distanceError=policy_.distanceError;request.certifiedMaterialRecords=request.completeCoverage=true;
+   HybridAoPbrSettings settings{};
+   settings.targetBudget=plan_.targetBytes;settings.workBudget=plan_.traceWork;
+   settings.strength=policy_.strength;settings.allowReflectionReplay=d.supportsExactDepthReplay();
+   settings.softwareOnly=policy_.mode==SceneAoMode::Software||policy_.transmission()||host.softwareAoOnlyEnabled;
+   // The current host has no authoritative stable geometry revision across
+   // all its animated objects yet. Keep temporal disabled; never blend a
+   // changed presentation scene with stale history.
+   HybridAoAutomaticCaptureSettings capture{};
+   capture.sourceId=sourceId_;capture.arenaTriangles=policy_.triangles;
+   capture.arenaNodes=policy_.nodes;capture.arenaInstances=policy_.instances;
+   capture.maxPrimitives=policy_.maxPrimitives;capture.poseByteBudget=plan_.poseBytes;
+   capture.poseVertexBudget=plan_.poseBytes/sizeof(ModelVertex);
+   capture.customSourcesCertified=policy_.customSourcesCertified;
+   capture.includeRegisteredSources=false;capture.excludePostOpaqueOverlays=true;
+   capture.excludeNonOpaque=true;
+   auto& cert=capture.certificate;
+   cert.sceneToken=token;cert.geometryRevision=token;cert.maxVisits=policy_.maxVisits;
+   cert.boundsPadding=policy_.boundsPadding;cert.distanceError=policy_.distanceError;
+   cert.barycentricGuard=policy_.barycentricGuard;cert.parallelGuard=policy_.parallelGuard;
+   cert.snapshotCertified=cert.opaqueTwoSided=cert.completeCoverage=cert.numericsCertified=true;
+   cert.alphaCutoutCertified=policy_.cutout();cert.transmissionCertified=policy_.transmission();
+   if(policy_.cutout()){
+    capture.resourceAlpha.enabled=true;
+    capture.resourceAlpha.mode=HybridAoResourceAlphaMode::SpatialMipEnvelope;
+   }
+   if(!host.configureMobileAutomaticAoPbr(renderer,request,settings,capture,plan_.geometryBytes,plan_.buildWork)){
+    post.cancelHybridNativeAo();renderer.cancelAutomaticOpaqueAoGeometry();
+    status_="view request rejected";return false;
+   }
+   admitted_=true;status_="pending";return true;
+  }catch(...){
+   renderer.cancelAutomaticOpaqueAoGeometry();
+   if(host.pipeline)host.pipeline->cancelHybridNativeAo();
+   status_="view setup failed";return false;
+  }
+ }
+ void finish(LumaHost& host,Renderer3D& renderer){
+  if(!admitted_)return;
+  admitted_=false;
+  const auto capture=renderer.automaticOpaqueAoStats();
+  if(!host.pipeline){status_="AO wrapper unavailable";return;}
+  const auto& post=*host.pipeline;
+  const auto stats=post.hybridNativeAoStats();
+  if(stats.consumed){
+   status_=post.hybridAoBackend()==HybridTraceBackend::NativeRayQuery?"native RT":"software compute";
+   status_+=" "+std::to_string(plan_.width)+"x"+std::to_string(plan_.height);
+  }else if(capture.rejected)status_="geometry coverage rejected";
+  else if(!capture.published)status_="geometry publication unavailable";
+  else status_="AO budget, receiver or composite rejected";
+  // A published capture is sealed; a late failure must not survive the
+  // next view. Clear any pending provider without affecting completed GPU
+  // resources, which remain owned by the fence-aware regional owner.
+  renderer.cancelAutomaticOpaqueAoGeometry();
+ }
+};
+}
