@@ -443,6 +443,8 @@ void Renderer3D::retireModelPrograms() {
     // They are never mistaken for completed shader handles.
     pendingModelPipes_.clear();
     surfaceGBufferBroken_ = false;   // new shader generation: retry the MRT permutation
+    indirectDiffuseGBufferBroken_ = false;
+    aoMotionRasterBroken_=false;
     pendingColorWarms_.clear(); // invalidated pipeline handles must not be polled
     failedColorWarms_.clear(); // failures belong to this retired pipeline generation
     modelPipes_.clear();
@@ -489,7 +491,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool giPhase = phase == 1 || phase == 2;
     const bool surfaceCapture=lumaSurfaceCapture_ && giPhase;
     // Surface G-buffer MRT permutation: only inside Renderer3D's split opaque model pass.
-    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : 1) : 0;
+    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : aoMotionRasterPass_ ? (aoMotionDeformedRasterPass_?5:4) : indirectDiffuseGBufferPass_ ? 3 : 1) : 0;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
     const bool lightmap = giPhase && it.gi == 1, probes = giPhase && it.gi == 2;
     // Subsurface block (Subsurface.h): its own permutation, injected into the colour passes only.
@@ -512,6 +514,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const auto* graph=selectedGraph.get();
     const bool alphaR8=sampling.alphaR8,vtSampling=sampling.virtualTexture;
     const bool environment=giPhase&&modelEnvironment_.valid();
+    const bool aoPreviousDeformation=gbufferMrt==5&&(skinned||baked||morph)&&!normalMap&&!graph&&!vtSampling&&!dynamicGi&&!environment&&!lightmap&&!probes&&!subsurface&&!materialPalette;
     if(environment&&(candidateGraph||availableVirtual||dynamicGi||lightmap||probes||materialCapture||matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<14)){
         modelError_="model HDR environment conflicts with graph/VT/GI or material tier";return {};
     }
@@ -538,10 +541,11 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferMrt, subsurface};
+    const uint8_t gbufferKey=gbufferMrt|uint8_t(aoReplayExecuting_&&phase==1?0x80u:0u);
+    const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface};
     const auto blendMode=blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
-    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferMrt, subsurface};
+    const ModelShaderKey pkey{pipeKey, selectedGraph, blendMode, gbufferKey, subsurface};
     for (auto& [k, p] : modelPipes_) if (k == pkey) {
         if(warmingPipelines_ && !p.valid())warmingFailed_=true;
         if(environment&&!p.valid())modelError_="HDR environment model pipeline unavailable";
@@ -755,8 +759,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         }
         // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
         // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
+        const bool certifyDiffuse=!subsurface&&!graph&&!vtSampling&&!lightmap&&!probes;
         if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || !gbuffer::injectModelMsl(msl) ||
-                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))))) {
+                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))) ||
+                            (gbufferMrt >= 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,certifyDiffuse) ||
+                                                !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse))) ||
+                            (gbufferMrt >= 4 && (!gbuffer::injectAoMotionIdentityGlsl(fs)||!gbuffer::injectAoMotionIdentityMsl(msl))) ||
+                            (gbufferMrt == 5 && (!gbuffer::injectAoMotionFloat32Glsl(vs,fs,aoPreviousDeformation)||!gbuffer::injectAoMotionFloat32Msl(msl,aoPreviousDeformation))))) {
             modelError_ = "surface G-buffer model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
@@ -768,7 +777,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
         sd.linearTarget = gbufferMrt;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
         // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
-        sd.uniformSlots = dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment) ? 7 : (shadow ? 5 : 6);
+        sd.uniformSlots = aoPreviousDeformation?8:dynamicGi ? (vtSampling ? 8 : 7) : (vtSampling||environment) ? 7 : (shadow ? 5 : 6);
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :
             (graph && !graph->textures.empty() ?
             graphTextureSlot+int(graph->textures.size()) : shadow ? 9 : 13);
@@ -833,12 +842,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         pd.label = shadow ? "model shadow" : outline ? "model outline" : depthAfter ? "model depth" : "model";
         if (gbufferMrt) {
             pd.colorFormat = gfx::PixelFormat::RGBA16F;
-            pd.colorAttachmentCount = gbufferMrt == 2 ? 4 : 2;
+            pd.colorAttachmentCount = (gbufferMrt == 2 || gbufferMrt >= 4) ? 4 : gbufferMrt == 3 ? 3 : 2;
             pd.additionalColorFormats[0] = gfx::PixelFormat::RGBA16F;
             pd.additionalColorFormats[1] = gfx::PixelFormat::RGBA16F;   // specular weight W (RT composite)
-            pd.additionalColorFormats[2] = gfx::PixelFormat::RGBA16F;   // environment specular E
-            pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : "model + surface G-buffer";
+            pd.additionalColorFormats[2] = gbufferMrt==5?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F; // specular E or AO guide
+            pd.label = gbufferMrt == 2 ? "model + surface + specular G-buffer" : gbufferMrt == 3 ? "model + surface + indirect diffuse" : "model + surface G-buffer";
         }
+        if(aoReplayExecuting_&&phase==1){pd.depthTest=true;pd.depthWrite=false;pd.depthEqualOnly=true;}
         if (warmingPipelines_) {
             auto job=dev_->createPipelineAsync(pd);
             if (!job(ph)) { pendingModelPipes_.push_back({pkey,std::move(job)}); warmingPending_=true; return {}; }
@@ -1275,6 +1285,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         (dev_->info().backend != gfx::Backend::Metal ||
          (d.flags & kDrawStatic) || !m->ib.valid() || d.baked))
         return;
+    if(automaticAoCaptureActive())captureAutomaticAoModel(d,customVertexStream);
     const uint64_t drawInvocation=++modelDrawInvocation_;
     if (customVertexStream && d.persistentId) {
         // A character that switched from a static source VB to a dynamic
@@ -2172,7 +2183,7 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     d[33] = x.lodInvert ? 1.0f : 0.0f;
     // Two spare floats in the existing 144-byte Inst slot (vec4 lod).
     // Per-instance palette mode uses z; normal LOD and GI keep xy/anim.
-    d[34] = float(instanceMaterial);
+    d[34] = float(aoMotionRasterPass_&&phase==1&&x.opaqueAoMotionRow&&!x.paletteMaterials ? x.opaqueAoMotionRow : instanceMaterial);
     d[35] = float(x.flashColor); // RGB8 + 1 is exactly representable in float32.
 }
 
@@ -2210,12 +2221,21 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             }
         }
     }
+    if((aoMotionDeformedRasterPass_||(aoReplayCapture_&&aoReplayDeformed_))&&phase==1&&count>1&&(it.joints>=0||it.baked||it.morph>=0)){
+        if(!submit)return false;
+        bool ok=true;for(uint32_t i=0;i<count;++i)ok=drawModelBatch(items+i,1,phase)&&ok;
+        return ok;
+    }
     const bool instanced = count > 1;
     gfx::PipelineHandle ph = modelPipeline(it, phase, instanced, gpuInstances, instancePalette);
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
     // from the next frame on instead of dropping models every frame.
-    if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) surfaceGBufferBroken_ = true;
-    if (!ph.valid()) return false;
+    if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) {
+        if(aoMotionRasterPass_)aoMotionRasterBroken_=true;
+        else if(indirectDiffuseGBufferPass_)indirectDiffuseGBufferBroken_=true;
+        else surfaceGBufferBroken_=true;
+    }
+    if (!ph.valid()){if(aoReplayCapture_&&phase==1)aoReplayComplete_=false;return false;}
     if (!(ph == currentPipe_)) {
         dev_->setPipeline(ph); currentPipe_ = ph;
         // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
@@ -2410,6 +2430,15 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         mo[2*kSlots+5]=morphData_[size_t(it.morph)+2*kSlots];
         dev_->setUniforms(4,mo,sizeof mo);
     }
+    if(aoMotionDeformedRasterPass_&&phase==1&&(it.joints>=0||it.baked||it.morph>=0)&&
+       !dynamicGi&&!modelEnvironment_.valid()&&!activeGraph&&!drawVt&&!it.gi&&!materialPalette&&
+       (it.mat->normalTex<0||matQuality_==MaterialQuality::Low)&&!subsurfaceShaderActive(*it.mat)){
+        const auto row=it.opaqueAoMotionRow;
+        const AoMotionDeformedPose* prior=row&&row<=aoMotionPreviousPoses_.size()?aoMotionPreviousPoses_[row-1].get():nullptr;
+        const hybrid::HybridAoPreviousPose emptyPose{};const hybrid::HybridAoPreviousMorph emptyMorph{};
+        dev_->setUniforms(6,prior?&prior->pose:&emptyPose,sizeof emptyPose);
+        dev_->setUniforms(7,prior?&prior->morph:&emptyMorph,sizeof emptyMorph);
+    }
     dev_->setVertexBuffer(it.vertexOverride.valid() ? it.vertexOverride : it.model->vb);
     dev_->setIndexBuffer(it.model->ib);
     if (!submit) {
@@ -2447,8 +2476,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     else
         dev_->drawIndexed(it.indexCount, it.firstIndex + it.model->gpuFirstIndex,
                           int32_t(it.model->gpuBaseVertex), count);
-    // A real gfx indexed draw was encoded, not merely staged/warmed.
-    for(uint32_t n=0;n<count;++n)
+    // Capture the actual indexed batch and source range for exact replay.
+    if(aoReplayCapture_&&phase==1)recordAoReplay(items,count);
+    // Replay is a separate GPU cost, not a second visible model submission.
+    if(!aoReplayExecuting_)for(uint32_t n=0;n<count;++n)
         recordModelSubmission(modelItems_[items[n]],phase,
                               count==1u?ModelSubmissionKind::Direct:
                                   ModelSubmissionKind::DirectInstanced,ph);
@@ -3741,7 +3772,7 @@ void Renderer3D::renderModels(int phase) {
     }();
     const char* paletteSafe = std::getenv("AIVERSE_RENDER_SAFE");
     const char* paletteIndirectOff = std::getenv("AIVERSE_MULTI_DRAW_INDIRECT");
-    const bool paletteSort = instancePaletteRequested && phase == 1 &&
+    const bool paletteSort = instancePaletteRequested && phase == 1 && !aoMotionRasterPass_ && !aoReplayCapture_ &&
         modelMultiDrawEnabled_ && dev_->supportsMultiDrawIndirect() &&
         !gpuAdaptiveInstancingFallback_ &&
         !(paletteSafe && std::strcmp(paletteSafe, "1") == 0) &&
@@ -4039,7 +4070,7 @@ void Renderer3D::renderModels(int phase) {
     ProfileTimer timer(profiling_?&profile_.drawMs[size_t(phase)]:nullptr);
     currentPipe_ = {};
     lastItem_ = nullptr;
-    auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0; };
+    auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0 && !((aoMotionDeformedRasterPass_||(aoReplayCapture_&&aoReplayDeformed_))&&x.baked); };
     auto sameBatch = [&](uint32_t xIndex, uint32_t yIndex) {
         const ModelItem& x = modelItems_[xIndex];
         const ModelItem& y = modelItems_[yIndex];
@@ -4088,7 +4119,7 @@ void Renderer3D::renderModels(int phase) {
     const bool autoCpuPermit = autoCpuMdiPermit(autoCpuBatch_, autoBatchCpu,
         autoCpuLearn, size_t(phase), order_.size(), autoCpuMdiMinimum);
     const uint64_t cpuMdiBefore = modelStats_.multiDrawSubmissions;
-    const bool allowIndirect = autoCpuPermit && modelMultiDrawEnabled_ &&
+    const bool allowIndirect = autoCpuPermit && modelMultiDrawEnabled_ && !aoMotionRasterPass_ && !aoReplayCapture_ &&
         (!gpuAdaptiveInstancingFallback_ || groupAdaptive) &&
         !(renderSafe && std::strcmp(renderSafe, "1") == 0) &&
         !(indirectToggle && std::strcmp(indirectToggle, "off") == 0) &&
@@ -4245,7 +4276,7 @@ void Renderer3D::renderModels(int phase) {
         }
     }
     for (size_t i = 0; i < order_.size();) {
-        if (phase == 1 && !gpuEncodedCovered_.empty() &&
+        if (phase == 1 && !aoReplayCapture_ && !gpuEncodedCovered_.empty() &&
             gpuEncodedCovered_[order_[i]]) { ++i; continue; }
         // STRATA Stage 16.3: the ONLY production source of Vulkan GPU
         // indexed cluster draws is Renderer3D, after its own model pipeline,
@@ -4259,7 +4290,7 @@ void Renderer3D::renderModels(int phase) {
             : ((phase==1 && !geometryMainView_)
                 ? strataItem.gpuReflectionIndexed
                 : strataItem.gpuIndexed);
-        if(packet.valid()){
+        if(packet.valid()&&!aoReplayCapture_){
             ++modelStats_.strataGpuCandidates;
             const bool correctMain=phase==1 && geometryMainView_ &&
                 !auxiliaryModelPass_ &&
@@ -4368,7 +4399,7 @@ void Renderer3D::renderModels(int phase) {
             return (flag && std::strcmp(flag, "1") == 0) ||
                    (autoFlag && std::strcmp(autoFlag, "1") == 0);
         }();
-        if (!adaptiveGpuIcbFallback &&
+        if (!adaptiveGpuIcbFallback && !aoMotionRasterPass_ && !aoReplayCapture_ &&
             phase == 1 && modelMultiDrawEnabled_ && geometryMainView_ &&
             !auxiliaryModelPass_ && gpuModelCommandsReady_ && !drawCallDebug_ &&
             modelIndex < gpuModelSlots_.size() &&

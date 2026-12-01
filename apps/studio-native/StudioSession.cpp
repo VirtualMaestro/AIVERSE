@@ -4078,8 +4078,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 const Json& patch=params["patch"];
                 if(!patch.isObject() || patch.size()==0 || patch.size()>10)
                     throw std::runtime_error("Lighting patch requires 1..10 settings");
-                for(const auto& [key,value]:patch.members())settings.set(key,value);
-                settings=render::renderLightingSettings(settings); // validate BEFORE beginEdit
+                settings=render::patchRenderLightingSettings(settings,patch); // validate BEFORE beginEdit
                 if(!(settings==current["renderLighting"])) {
                     if(ws_.map.data.worldSpace) {
                         Json next=current;next.set("renderLighting",settings);
