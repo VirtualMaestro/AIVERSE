@@ -64,14 +64,14 @@ inline constexpr char hybridAoGpuQualityBody[]=R"S(
   float area=boxArea(e/scale);
   if(!(area>1e-20))return; // degenerate sampled parent: advisory data unavailable
   float child=(boxArea((a.hi.xyz-a.lo.xyz)/scale)+boxArea((b.hi.xyz-b.lo.xyz)/scale))/area;
-  vec3 common=min(a.hi.xyz,b.hi.xyz)-max(a.lo.xyz,b.lo.xyz);
+  vec3 overlapExtent=min(a.hi.xyz,b.hi.xyz)-max(a.lo.xyz,b.lo.xyz);
   bool intersects=true;
   // Planar nodes may overlap in their nonzero axes; mere boundary contact
   // on an active parent axis is not counted as spatial overlap.
-  for(uint k=0u;k<3u;++k)if((e[k]>0.0&&common[k]<=0.0)||common[k]<0.0)intersects=false;
-  float shared=intersects?boxArea(max(common,vec3(0.0))/scale)/area:0.0;
-  if(!(child>=0.0&&child<=2.001&&shared>=0.0&&shared<=1.001))return;
-  cost+=child;overlap+=shared;
+  for(uint k=0u;k<3u;++k)if((e[k]>0.0&&overlapExtent[k]<=0.0)||overlapExtent[k]<0.0)intersects=false;
+  float overlapArea=intersects?boxArea(max(overlapExtent,vec3(0.0))/scale)/area:0.0;
+  if(!(child>=0.0&&child<=2.001&&overlapArea>=0.0&&overlapArea<=1.001))return;
+  cost+=child;overlap+=overlapArea;
  }
  results[i]=vec4(cost/float(samples),overlap/float(samples),float(samples),1.0);
 )S";
@@ -181,7 +181,7 @@ public:
              std::span<const HybridAoQualityTicket> tickets,uint64_t budget){
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if(quarantined_||(device_&&device_!=&d)||!fence||fence<=completed||!d.gpuHealthy()||
-     !nodes.handle.valid()||nodes.bytes<uint64_t(capacity)*48||!capacity||
+     !nodes.handle.valid()||nodes.bytes<uint64_t(capacity)*48||!capacity||capacity>4000000||
      tickets.empty()||tickets.size()>kHybridAoQualityProbes)return false;
   HybridAoGpuQualityParams u{};u.counts[0]=uint32_t(tickets.size());u.counts[1]=capacity;
   for(size_t i=0;i<tickets.size();++i){
