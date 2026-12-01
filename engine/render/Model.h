@@ -23,6 +23,7 @@
 #include "GpuOwnedMemory.h"
 #include "graph/ShaderGraph.h"
 #include "graph/TextureGraphImagePins.h"
+#include "ModelAlphaCoverage.h"
 
 namespace aiverse::render {
 
@@ -129,6 +130,10 @@ struct Image {
     bool preserveAlphaCoverage = true;
     uint8_t alphaCoverageThreshold = 0;
     bool alphaCoverageMipmaps = false;
+    // CPU alpha provenance of the actual uploaded colour or VT coverage texture.
+    std::shared_ptr<const ModelAlphaCoverage> rayAlphaCoverage;
+    gfx::TextureHandle rayAlphaTexture;
+    void invalidateRayAlphaCoverage() noexcept {rayAlphaCoverage.reset();rayAlphaTexture={};}
     // Session-only procedural graph provenance. Retired slots remain empty
     // tombstones: never shift indices. Only a certified retired slot may recycle.
     bool proceduralGraphImage = false;
