@@ -232,9 +232,14 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
            (drawn.variant<0&&!drawn.model->materialTechniques.bySource.empty())){
             reject();return;
         }
-        if((drawn.tint.w<.99f||(drawn.flags&(kDrawTransparent|kDrawFadeDepth|kDrawWaterSurface)))&&
-           capture->config().excludeNonOpaque){capture->excluded();return;}
-        if(drawn.tint.w<.99f||(drawn.flags&(kDrawTransparent|kDrawFadeDepth|kDrawWaterSurface))){reject();return;}
+        const bool transmission=capture->config().certificate.transmissionCertified;
+        const bool waterOrFade=(drawn.flags&(kDrawFadeDepth|kDrawWaterSurface))!=0;
+        const bool transparentDraw=drawn.tint.w<.99f||(drawn.flags&kDrawTransparent);
+        if(waterOrFade||(!transmission&&transparentDraw)){
+            if(capture->config().excludeNonOpaque){capture->excluded();return;}
+            reject();return;
+        }
+        if(transmission&&!(drawn.tint.w>=0&&drawn.tint.w<=1)){reject();return;}
         if((drawn.gpuIndexed.valid()||!drawn.gpuIndexedPrimitives.empty())&&!drawn.rayTracingModel){
             reject();return; // do not certify a camera-specific STRATA cut
         }
@@ -263,7 +268,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
     // model's list only when it covers it; a draw faded to zero opacity shows nothing.
     const std::vector<Material>& mats = d.materials && d.materials->size() >= m.materials.size() ? *d.materials : m.materials;
     if (mats.empty()){reject();return;}
-    if (d.tint.w <= kRtInvisibleAlpha) return;
+    if ((!capture&&d.tint.w<=kRtInvisibleAlpha)||(capture&&d.tint.w==0))return;
     const std::vector<mat4>& nodeWorld = d.nodeWorld && d.nodeWorld->size() == m.nodes.size() ? *d.nodeWorld : m.bindWorld;
     if (nodeWorld.size() != m.nodes.size()||(capture&&d.nodeWorld&&d.nodeWorld->size()!=m.nodes.size())||
         (capture&&d.pose&&d.pose->size()!=m.nodes.size())){reject();return;}
@@ -419,10 +424,23 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             if(capture){
                 if(!std::isfinite(mat.baseColor.w)){reject();return;}
                 if(mat.alpha==AlphaMode::Mask){
+                    // Raster cutout ignores draw tint at cutoff; a faded
+                    // transparent draw is not the certified binary path.
+                    if(transparentDraw){reject();return;}
                     auto desc=capture->resolveAlpha(*dev_,m,mat);
                     if(!desc){reject();return;}
                     alpha=*desc;
+                }else if(capture->config().certificate.transmissionCertified&&mat.alpha==AlphaMode::Blend){
+                    auto desc=capture->resolveAlpha(*dev_,m,mat,true,d.tint.w);
+                    if(!desc){reject();return;}
+                    alpha=*desc;
                 }else{
+                    if(capture->config().certificate.transmissionCertified&&
+                       (transparentDraw||alphaBlended(mat.alpha)||mat.transparent)){
+                        // No silent omission of unsupported fractional
+                        // materials (including additive blending).
+                        reject();return;
+                    }
                     if((alphaBlended(mat.alpha)||mat.transparent)&&capture->config().excludeNonOpaque){capture->excluded();continue;}
                     if(mat.alpha!=AlphaMode::Opaque||mat.transparent||mat.coverageFringe||mat.shaderGraph||
                        mat.thinTransmission!=0||mat.subsurface.thinTransmission!=0||
@@ -431,7 +449,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             }
             // Hidden materials (alpha blended at zero opacity: VIVID / MetaHuman eye shells, saliva, cartilage):
             // the raster shows nothing there, so no glass layer either.
-            if ((alphaBlended(mat.alpha) || mat.transparent) && mat.baseColor.w * d.tint.w <= kRtInvisibleAlpha) continue;
+            if (!capture&&(alphaBlended(mat.alpha) || mat.transparent) && mat.baseColor.w * d.tint.w <= kRtInvisibleAlpha) continue;
             RtSourceItem s;
             s.owner = &m;
             s.ownerRevision = m.geometryRevision;
@@ -456,6 +474,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             const bool alphaTested = mat.alpha == AlphaMode::Mask;
             const bool transparent = transparentDraw || alphaBlended(mat.alpha) || mat.transparent;
             g.opaque = !alphaTested;
+            if(capture&&alpha.fractional())g.opaque=false;
             s.mask = uint8_t(transparent ? gfx::kAccelMaskTransparent : alphaTested ? gfx::kAccelMaskAlphaTested
                                                                                      : gfx::kAccelMaskOpaque);
             s.doubleSided = mat.doubleSided;
