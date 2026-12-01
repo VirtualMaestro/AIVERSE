@@ -1,6 +1,7 @@
 #include "engine/render/LumaWeaveHybridAoGpuGeometryOwner.h"
 #include "engine/render/LumaWeaveHybridAoGpuSources.h"
 #include "engine/render/LumaWeaveHybridAoRegionalOwner.h"
+#include "engine/render/LumaWeaveHybridAoRendererCapture.h"
 #include <cstring>
 #include <iostream>
 #include <map>
@@ -47,7 +48,7 @@ class RecordingDevice final : public gfx::Device {
  std::vector<uint8_t> uniforms_;
 public:
  uint64_t fence{1},completed{};
- bool failNext{},badLifetime{},badBindings{};
+ bool failNext{},badLifetime{},badBindings{},computeReadable{true};
  std::vector<std::string> dispatches;
  std::vector<uint32_t> gatherOffsets,nodeBases;
  std::vector<HybridAoGpuTopLink> topLinks;
@@ -67,9 +68,12 @@ public:
   if(it!=buffers_.end())buffers_.erase(it);
  }
  bool bufferInfo(gfx::BufferHandle h,gfx::BufferInfo& out)const override{
-  auto it=buffers_.find(h.id);if(it==buffers_.end())return false;out.logicalBytes=it->second.size;return true;
+  auto it=buffers_.find(h.id);if(it==buffers_.end())return false;out.logicalBytes=it->second.size;out.computeStorageBindable=computeReadable;return true;
  }
- gfx::TextureHandle createTexture(const gfx::TextureDesc&)override{return {};}
+ bool updateStorageBufferChecked(gfx::BufferHandle h,const void* data,size_t size,size_t offset)override{
+  auto it=buffers_.find(h.id);return data&&it!=buffers_.end()&&offset<=it->second.size&&size<=it->second.size-offset;
+ }
+ gfx::TextureHandle createTexture(const gfx::TextureDesc&)override{return {next_++};}
  void updateTexture(gfx::TextureHandle,int,int,int,int,const void*,int)override{}
  void destroyTexture(gfx::TextureHandle)override{}
  gfx::ShaderHandle createShader(const gfx::ShaderDesc&)override{return {};}
@@ -472,6 +476,97 @@ template<class Check>void affineRegression(Check&& check){
  check(!hybridAoPrepareInstance(extreme,origin),"unbounded scale refused");
 }
 
+template<class Check>void automaticCaptureRegression(Check&& check,gfx::Backend backend){
+ using namespace aiverse::render;
+ RecordingDevice d(backend);HybridAoRendererCapture capture;HybridAoRegionalOwner owner;
+ gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=3*sizeof(ModelVertex);
+ auto vb=d.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=3*sizeof(uint32_t);
+ auto ib=d.createBuffer(bd);
+ int asset=1;
+ RtSourceItem src{};src.owner=&asset;src.ownerRevision=1;src.primitive=1;
+ src.geometry.vertexBuffer=vb;src.geometry.vertexStride=sizeof(ModelVertex);src.geometry.vertexCount=3;
+ src.geometry.indexBuffer=ib;src.geometry.indexType=gfx::IndexType::UInt32;src.geometry.indexCount=3;
+ src.mask=gfx::kAccelMaskOpaque;
+ HybridAoAutomaticCaptureSettings cfg{};cfg.sourceId=73;cfg.arenaTriangles=64;cfg.arenaNodes=64;cfg.arenaInstances=16;
+ cfg.certificate.snapshotCertified=cfg.certificate.opaqueTwoSided=cfg.certificate.completeCoverage=cfg.certificate.numericsCertified=true;
+ cfg.poseByteBudget=6*sizeof(ModelVertex);cfg.poseVertexBudget=6;
+ auto start=[&](uint64_t token){capture.resetScene();cfg.certificate.sceneToken=token;cfg.certificate.geometryRevision=token;
+  return capture.begin(d,cfg);};
+ auto append=[&](uint64_t id,float x,bool model=true){src.world[12]=x;return capture.beginDraw(id)&&capture.append(d,src,id,model);};
+ const uint64_t memory=uint64_t(cfg.arenaTriangles+cfg.arenaNodes)*128+uint64_t(cfg.arenaInstances)*128+65536;
+ check(start(1),"automatic capture begins on active submission");
+ check(!capture.begin(d,cfg),"duplicate capture begin rejected");
+ check(append(100,0)&&append(200,20),"ordinary persistent model instances captured");
+ check(capture.drawn(100)&&capture.drawn(200)&&!capture.drawn(300),"registered object deduplication identity");
+ HybridAoGpuGeometrySnapshot first{};
+ check(capture.publish(d,1,first)&&first.chunks.size()==1&&first.instances.size()==2&&
+  first.instances[0].geometryId==first.instances[1].geometryId&&
+  first.chunks[0].sources.size()==1&&first.chunks[0].sources[0].world[12]==0&&
+  first.instances[1].world[12]==20&&capture.stats().uniqueGeometry==1,
+  "automatic capture shares local BLAS across translated instances");
+ auto scene=owner.publish(d,first,1,memory,1000000);
+ check(bool(scene)&&owner.stats().builtChunks==1&&d.gatherOffsets.size()==1,"captured snapshot builds regional BLAS and TLAS");
+ check(!capture.publish(d,1,first),"capture publication is one-shot");
+ d.completed=1;d.fence=2;
+ check(start(2)&&append(100,2)&&append(200,22),"next view captures moved rigid instances");
+ HybridAoGpuGeometrySnapshot second{};
+ check(capture.publish(d,2,second)&&second.chunks.size()==1&&!first.chunks.empty()&&
+  second.chunks[0].id==first.chunks[0].id&&second.chunks[0].geometryRevision==first.chunks[0].geometryRevision,
+  "rigid asset identity stable across views");
+ const auto gathers=d.gatherOffsets.size();
+ check(bool(owner.publish(d,second,2,memory,1000000))&&owner.stats().builtChunks==0&&
+  owner.stats().reusedChunks==1&&d.gatherOffsets.size()==gathers,"transform-only change reuses captured BLAS");
+ d.completed=2;d.fence=3;src.ownerRevision=2;
+ check(start(3)&&append(100,2),"new immutable model revision captured");
+ HybridAoGpuGeometrySnapshot changed{};
+ check(capture.publish(d,3,changed)&&changed.chunks.size()==1&&!second.chunks.empty()&&
+  changed.chunks[0].id!=second.chunks[0].id,"asset revision cannot alias old immutable BLAS");
+ check(bool(owner.publish(d,changed,3,memory,1000000))&&owner.stats().builtChunks==1,"changed model rebuilds one BLAS");
+ d.completed=3;d.fence=4;
+ check(start(4)&&append(300,0,false),"raw mesh source captured");
+ HybridAoGpuGeometrySnapshot dynamic1{},dynamic2{};
+ check(capture.publish(d,4,dynamic1),"raw mesh snapshot published");
+ d.completed=4;d.fence=5;
+ check(start(5)&&append(300,0,false)&&capture.publish(d,5,dynamic2)&&
+  dynamic1.chunks.size()==1&&dynamic2.chunks.size()==1&&dynamic1.chunks[0].id==dynamic2.chunks[0].id&&
+  dynamic1.chunks[0].geometryRevision<dynamic2.chunks[0].geometryRevision&&dynamic2.chunks[0].topologyRevision==0,
+  "unversioned raw geometry does not reuse stale contents");
+ d.completed=5;d.fence=6;
+ check(start(6),"deformed capture begins");
+ src.deforming=true;
+ auto posed=[&](uint64_t id,float x){
+  if(!capture.beginDraw(id))return false;
+  RtDeformJob job{};job.poseKey=capture.nextPoseKey();job.source=vb;job.sourceStorageBindable=true;
+  job.bufferVertices=3;job.firstVertex=0;job.vertexCount=3;
+  src.poseJob=capture.deform().addJob(job);src.world[12]=x;return capture.append(d,src,id,true);
+ };
+ check(posed(100,0)&&posed(200,20),"two independent pose jobs captured");
+ HybridAoGpuGeometrySnapshot deformed{};
+ check(capture.publish(d,6,deformed)&&deformed.chunks.size()==2&&deformed.instances.size()==2&&
+  deformed.chunks[0].sources[0].vertices.handle!=deformed.chunks[1].sources[0].vertices.handle&&
+  capture.stats().poseVertices==6&&capture.stats().deformed==2&&capture.deform().stats().dispatches==2,
+  "posed instances publish separate freshly evaluated vertex streams");
+ d.completed=6;d.fence=7;cfg.poseVertexBudget=2;
+ check(start(7)&&!posed(100,0)&&capture.stats().rejected,"pose budget rejection");
+ HybridAoGpuGeometrySnapshot invalid{};check(!capture.publish(d,7,invalid),"rejected capture cannot publish");
+ src.deforming=false;cfg.poseVertexBudget=6;
+ d.completed=7;d.fence=8;
+ check(start(8)&&append(100,0),"capture before stale submission");
+ d.fence=9;check(!capture.publish(d,8,invalid)&&capture.stats().rejected,"submission change rejects captured sources");
+ d.completed=8;d.fence=9;src.mask=gfx::kAccelMaskAlphaTested;
+ check(start(9)&&!append(100,0)&&!capture.publish(d,9,invalid),"unsupported alpha-tested geometry fails closed");
+ src.mask=gfx::kAccelMaskOpaque;
+ d.completed=9;d.fence=10;check(start(10)&&append(100,0),"capture before model invalidation");
+ capture.invalidateModels();check(!capture.publish(d,10,invalid),"model invalidation cancels current publication");
+ if(backend==gfx::Backend::Vulkan){
+  d.completed=10;d.fence=11;d.computeReadable=false;
+  check(start(11)&&!append(100,0),"unreadable Vulkan geometry refused");
+  d.computeReadable=true;
+ }
+ d.completed=d.fence;owner.shutdownAfterGpuIdle();capture.shutdown(d);d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!d.badLifetime&&!d.badBindings,"automatic capture resources retired safely");
+}
+
 template<class Check>void rangeRegression(Check&& check){
  HybridAoArenaRanges<8> a;a.reset(20);
  auto x=a.allocate(4),y=a.allocate(7),z=a.allocate(9);
@@ -535,6 +630,8 @@ int main(){
  regionalRegression(check,aiverse::gfx::Backend::Metal);
  regionalRegression(check,aiverse::gfx::Backend::Vulkan);
  affineRegression(check);
+ automaticCaptureRegression(check,aiverse::gfx::Backend::Metal);
+ automaticCaptureRegression(check,aiverse::gfx::Backend::Vulkan);
  instanceRegression(check,aiverse::gfx::Backend::Metal);
  instanceRegression(check,aiverse::gfx::Backend::Vulkan);
  regionalMortonRegression(check,aiverse::gfx::Backend::Metal);
