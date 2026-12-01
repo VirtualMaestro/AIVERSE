@@ -33,6 +33,13 @@ struct HybridAoGpuIndexedSource {
  }
 };
 enum class HybridAoGpuOrdering : uint8_t { SourceOrder, Morton };
+// A regional producer enumerates the complete admitted AO region, not only
+// visible draws or dirty chunks. Empty sources request an exact cached BLAS.
+struct HybridAoGpuChunk {
+ uint64_t id{},geometryRevision{},spatialKey{};
+ uint32_t triangleCount{};
+ std::vector<HybridAoGpuIndexedSource> sources;
+};
 struct HybridAoGpuGeometrySnapshot {
  std::vector<HybridAoGpuIndexedSource> sources;
  uint64_t sourceId{},submissionFence{};
@@ -44,6 +51,10 @@ struct HybridAoGpuGeometrySnapshot {
  HybridAoGpuOrdering ordering{HybridAoGpuOrdering::SourceOrder};
  uint64_t topologyRevision{};
  uint32_t maxRefits{8}; // 0 = rebuild every geometry revision
+ // Regional mode is mutually exclusive with flat sources. Stable capacities
+ // bound the persistent arenas (including all in-flight versions and TLAS).
+ std::vector<HybridAoGpuChunk> chunks;
+ uint32_t arenaTriangles{},arenaNodes{};
 };
 // A complete balanced binary heap, 1..8 triangles per leaf. No spatial
 // sorting in this baseline; feed spatially ordered source ranges for quality.
@@ -70,9 +81,10 @@ struct alignas(16) HybridAoGpuGatherParams {
 };
 static_assert(sizeof(HybridAoGpuGatherParams)==96);
 struct alignas(16) HybridAoGpuBuildParams {
- uint32_t counts[4]; // triangles, leaves, first node, dispatch count
+ uint32_t counts[4]; // triangles, leaves, first local node, dispatch count
+ uint32_t offsets[4]; // triangle base, node base, reserved, reserved
 };
-static_assert(sizeof(HybridAoGpuBuildParams)==16);
+static_assert(sizeof(HybridAoGpuBuildParams)==32);
 
 inline constexpr char hybridAoGpuGatherBody[]=R"S(
  if(i>=counts.x)return;
@@ -97,27 +109,27 @@ inline constexpr char hybridAoGpuGatherBody[]=R"S(
 )S";
 inline constexpr char hybridAoGpuBuildBody[]=R"S(
  if(i>=counts.w)return;
- uint id=counts.z+i;
+ uint localId=counts.z+i,id=offsets.y+localId;
  Node n;n.lo=vec4(1.0);n.hi=vec4(-1.0);n.links=uvec4(0u);
  // Invalid bounds propagate to root. The AO tracer validates root bounds
  // before any culling, so malformed GPU input produces unknown for all rays.
  nodes[id]=n;
  uint leafBase=counts.y-1u;
- if(id>=leafBase){
-  uint leaf=id-leafBase;
+ if(localId>=leafBase){
+  uint leaf=localId-leafBase;
   uint q=counts.x/counts.y,r=counts.x%counts.y;
   uint first=leaf*q+min(leaf,r),count=q+(leaf<r?1u:0u);
   if(count==0u||count>8u||first>=counts.x||count>counts.x-first)return;
   vec3 lo=vec3(1e6),hi=vec3(-1e6);
   for(uint j=first;j<first+count;++j){
-   Triangle t=triangles[j];
+   Triangle t=triangles[offsets.x+j];
    if(t.a.w!=1.0||t.b.w!=1.0||t.c.w!=1.0)return;
    lo=min(lo,min(t.a.xyz,min(t.b.xyz,t.c.xyz)));
    hi=max(hi,max(t.a.xyz,max(t.b.xyz,t.c.xyz)));
   }
-  n.lo=vec4(lo,0.0);n.hi=vec4(hi,0.0);n.links=uvec4(first,count,0u,0u);
+  n.lo=vec4(lo,0.0);n.hi=vec4(hi,0.0);n.links=uvec4(offsets.x+first,count,0u,0u);
  }else{
-  uint a=id*2u+1u,b=a+1u;Node x=nodes[a],y=nodes[b];
+  uint a=offsets.y+localId*2u+1u,b=a+1u;Node x=nodes[a],y=nodes[b];
   for(uint k=0u;k<3u;++k)
    if(!(x.lo[k]<=x.hi[k]&&y.lo[k]<=y.hi[k]))return;
   n.lo=min(x.lo,y.lo);n.hi=max(x.hi,y.hi);n.links=uvec4(0u,0u,a,b);
@@ -155,7 +167,7 @@ layout(local_size_x=64) in;
 struct Triangle{vec4 a,b,c;};struct Node{vec4 lo,hi;uvec4 links;};
 layout(std430,binding=0) readonly buffer T{Triangle triangles[];};
 layout(std430,binding=1) buffer N{Node nodes[];};
-layout(std140,binding=8) uniform Params{uvec4 counts;};
+layout(std140,binding=8) uniform Params{uvec4 counts,offsets;};
 void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAoGpuBuildBody+"}";
 }
@@ -166,9 +178,9 @@ using namespace metal;
 #define vec4 float4
 #define uvec4 uint4
 struct Triangle{float4 a,b,c;};struct Node{float4 lo,hi;uint4 links;};
-struct Params{uint4 counts;};
+struct Params{uint4 counts,offsets;};
 kernel void aoBuild(const device Triangle* triangles [[buffer(0)]],device Node* nodes [[buffer(1)]],
- constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){uint4 counts=u.counts;
+ constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){uint4 counts=u.counts,offsets=u.offsets;
 )S")+hybridAoGpuBuildBody+"}";
 }
 inline gfx::ComputeHandle createHybridAoGpuBuild(gfx::Device& d,bool gather){
@@ -195,13 +207,19 @@ inline bool encodeHybridAoGpuGather(gfx::Device& d,gfx::ComputeHandle p,
  return d.dispatchChecked(src.indexCount/3);
 }
 inline bool encodeHybridAoGpuLevels(gfx::Device& d,gfx::ComputeHandle p,
- HybridLightingBuffer triangles,HybridLightingBuffer nodes,const HybridAoGpuTreeLayout& tree){
+ HybridLightingBuffer triangles,HybridLightingBuffer nodes,const HybridAoGpuTreeLayout& tree,
+ uint32_t triangleBase=0,uint32_t nodeBase=0){
  if(!p.valid()||!tree.valid()||!triangles.handle.valid()||!nodes.handle.valid()||
-  triangles.handle.id==nodes.handle.id||triangles.bytes<uint64_t(tree.triangles)*48||
-  nodes.bytes<uint64_t(tree.nodes)*48)return false;
+  triangles.handle.id==nodes.handle.id||uint64_t(triangleBase)+tree.triangles>UINT32_MAX||
+  uint64_t(nodeBase)+tree.nodes>UINT32_MAX||triangles.bytes<(uint64_t(triangleBase)+tree.triangles)*48||
+  nodes.bytes<(uint64_t(nodeBase)+tree.nodes)*48)return false;
+ gfx::BufferInfo tb{},nb{};
+ if(!d.bufferInfo(triangles.handle,tb)||!d.bufferInfo(nodes.handle,nb)||
+  tb.logicalBytes<(uint64_t(triangleBase)+tree.triangles)*48||
+  nb.logicalBytes<(uint64_t(nodeBase)+tree.nodes)*48)return false;
  // Separate compute encoders/dispatch barriers per level, bottom to root.
  for(uint32_t n=tree.leaves;n;n/=2){
-  HybridAoGpuBuildParams u{{tree.triangles,tree.leaves,n-1,n}};
+  HybridAoGpuBuildParams u{{tree.triangles,tree.leaves,n-1,n},{triangleBase,nodeBase,0,0}};
   if(!d.beginCompute(p))return false;
   struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
   d.setComputeBuffer(0,triangles.handle);d.setComputeBuffer(1,nodes.handle);
