@@ -42,7 +42,7 @@ class RecordingDevice final : public gfx::Device {
  std::map<uint32_t,Buffer> buffers_;
  std::map<uint32_t,std::string> pipelines_;
  uint32_t next_{1};gfx::ComputeHandle active_{};
- std::array<gfx::BufferHandle,3> bindings_{};
+ std::array<gfx::BufferHandle,5> bindings_{};
  std::string error_;
  std::vector<uint8_t> uniforms_;
 public:
@@ -51,6 +51,8 @@ public:
  std::vector<std::string> dispatches;
  std::vector<uint32_t> gatherOffsets,nodeBases;
  std::vector<HybridAoGpuTopLink> topLinks;
+ std::vector<HybridAoGpuInstanceBuildRow> instanceRows;
+ std::vector<HybridAoSoftwareTraceParams> traceParams;
  explicit RecordingDevice(gfx::Backend backend){info_.backend=backend;}
  const gfx::DeviceInfo& info()const override{return info_;}
  const std::string& lastError()const override{return error_;}
@@ -102,7 +104,9 @@ public:
   if(!active_.valid()||!x||y!=1)return false;
   const auto& label=pipelines_.at(active_.id);dispatches.push_back(label);
   const unsigned needed=label=="Hybrid AO regional TLAS"?1u:
-   (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge")?2u:3u;
+   label=="LumaWeave instanced software BVH AO"?5u:
+   label=="LumaWeave software BVH AO"?4u:
+   (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge"||label=="Hybrid AO instance leaves")?2u:3u;
   if(label=="Hybrid AO GPU triangle gather"){
    HybridAoGpuGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);gatherOffsets.push_back(u.counts[1]);
@@ -113,6 +117,13 @@ public:
    HybridAoGpuTopParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x||x>kHybridAoTopBatch)return false;
    topLinks.insert(topLinks.end(),u.links,u.links+x);
+  }else if(label=="Hybrid AO instance leaves"){
+   HybridAoGpuInstanceParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x||x>kHybridAoInstanceBatch)return false;
+   instanceRows.insert(instanceRows.end(),u.rows,u.rows+x);
+  }else if(label=="LumaWeave instanced software BVH AO"||label=="LumaWeave software BVH AO"){
+   HybridAoSoftwareTraceParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);traceParams.push_back(u);
   }
   for(unsigned i=0;i<needed;++i){
    auto it=buffers_.find(bindings_[i].id);
@@ -253,6 +264,116 @@ template<class Check>void regionalRegression(Check&& check,gfx::Backend backend)
  check(!owner.bytes()&&!d.badBindings&&!d.badLifetime,"regional arena retired safely");
 }
 
+template<class Check>void instanceRegression(Check&& check,gfx::Backend backend){
+ RecordingDevice d(backend);HybridAoRegionalOwner owner;
+ constexpr uint32_t n=4;
+ const auto tree=hybridAoGpuTreeLayout(n);
+ gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;desc.size=n*3*12;
+ auto vb=d.createBuffer(desc);desc.size=n*3*4;auto ib=d.createBuffer(desc);
+ HybridAoGpuIndexedSource src{};src.vertices={vb,n*3*12};src.indices={ib,n*3*4};
+ src.vertexStrideWords=3;src.vertexCount=n*3;src.indexCount=n*3;src.storageBindable=true;
+ HybridAoGpuGeometrySnapshot v{};v.sourceId=7;v.arenaTriangles=8;v.arenaNodes=10;v.arenaInstances=4;
+ v.chunks={{10,1,1,n,{src}}};
+ v.instances.resize(2);v.instances[0].id=100;v.instances[1].id=200;
+ for(auto& inst:v.instances)inst.geometryId=10;
+ v.instances[1].world[12]=12;
+ v.certificate.snapshotCertified=v.certificate.opaqueTwoSided=v.certificate.completeCoverage=v.certificate.numericsCertified=true;
+ auto tick=[&](uint64_t revision,uint64_t token,uint64_t fence,uint64_t completed){
+  d.fence=fence;d.completed=completed;v.submissionFence=fence;
+  v.certificate.sceneToken=token;v.certificate.geometryRevision=revision;
+  for(auto& c:v.chunks)for(auto& s:c.sources)s.submissionFence=fence;
+ };
+ constexpr uint64_t budget=(8+10)*48+4*64;
+ const uint64_t transformWork=66,fullWork=tree.work+1+transformWork;
+ tick(1,1,1,0);
+ check(!owner.publish(d,v,1,budget-1,fullWork)&&!owner.bytes(),"instance arena memory budget");
+ check(!owner.publish(d,v,1,budget,fullWork-1)&&!owner.bytes(),"instance build work budget");
+ auto first=owner.publish(d,v,1,budget,fullWork);
+ check(first&&first->instanced()&&first->instanceCount==4&&first->rootIndex==3&&
+  owner.stats().activeTriangles==4&&owner.stats().activeInstances==2&&owner.stats().builtChunks==1&&
+  owner.stats().occupiedInstances==2&&d.gatherOffsets.size()==1,"two instances share one local BLAS");
+ check(d.instanceRows.size()==2&&d.instanceRows[0].addresses[1]==d.instanceRows[1].addresses[1]&&
+  d.instanceRows[0].addresses[0]!=d.instanceRows[1].addresses[0],"distinct leaves reference identical BLAS root");
+ const auto dispatches=d.dispatches.size();
+ v.chunks[0].sources.clear();tick(1,2,2,0);
+ auto reused=owner.publish(d,v,2,budget,0);
+ check(first&&reused&&reused->revision==first->revision&&owner.stats().topReused&&
+  d.dispatches.size()==dispatches,"unchanged instance set reuses TLAS");
+ v.instances[1].world[12]=14;tick(2,3,3,0);
+ auto moved=owner.publish(d,v,3,budget,transformWork);
+ check(first&&moved&&moved->triangles.handle==first->triangles.handle&&moved->rootIndex!=first->rootIndex&&
+  owner.stats().builtChunks==0&&owner.stats().reusedChunks==1&&owner.stats().occupiedInstances==4&&
+  d.gatherOffsets.size()==1,"transform-only change creates TLAS without gathering triangles");
+ desc.size=32;auto ray=d.createBuffer(desc),evidence=d.createBuffer(desc);
+ auto trace=createHybridAoSoftwareTrace(d,true);
+ if(moved){
+  const auto work=moved->visitWork()*moved->maxVisits;
+  check(!dispatchHybridAoSoftwareTrace(d,trace,*moved,{ray,32},{evidence,32},1,0,0.01f,work-1),"instance trace budget");
+  check(dispatchHybridAoSoftwareTrace(d,trace,*moved,{ray,32},{evidence,32},1,0,0.01f,work)&&
+    !d.traceParams.empty()&&d.traceParams.back().traversal[0]==moved->rootIndex&&
+    d.traceParams.back().traversal[1]==moved->instanceCount,"instance trace binds record arena and root");
+ }
+ v.origin[0]=10;tick(3,4,4,0);
+ check(!owner.publish(d,v,4,budget,transformWork)&&owner.status()==HybridAoPublicationStatus::InFlight,
+  "in-flight instance ranges cannot be overwritten");
+ tick(3,5,5,2);
+ auto rebased=owner.publish(d,v,5,budget,transformWork);
+ check(first&&rebased&&rebased->rootIndex==first->rootIndex&&d.gatherOffsets.size()==1&&
+  owner.stats().builtChunks==0&&owner.stats().reusedChunks==1,"rebase recycles completed TLAS without rebuilding local BLAS");
+ v.chunks[0].geometryRevision=2;v.chunks[0].sources={src};tick(4,6,6,3);
+ auto changed=owner.publish(d,v,6,budget,fullWork);
+ check(changed&&owner.stats().builtChunks==1&&d.gatherOffsets.size()==2&&
+  owner.stats().occupiedTriangles==8&&d.instanceRows.size()>=2&&
+  d.instanceRows[d.instanceRows.size()-2].addresses[1]==d.instanceRows.back().addresses[1],
+  "updated shared geometry built once while older BLAS remains pinned");
+ v.chunks[0].sources.clear();tick(5,7,7,6);
+ const auto before=d.dispatches.size();
+ auto saved=v.instances[0].world;v.instances[0].world[0]=0;
+ check(!owner.publish(d,v,7,budget,transformWork)&&d.dispatches.size()==before,"singular transform rejected before GPU writes");
+ v.instances[0].world=saved;
+ v.instances[1].geometryId=99;
+ check(!owner.publish(d,v,7,budget,transformWork),"missing shared BLAS identity rejected");
+ v.instances[1].geometryId=10;
+ v.instances[1].id=100;
+ check(!owner.publish(d,v,7,budget,transformWork),"duplicate instance identity rejected");
+ v.instances[1].id=200;v.instances[1].world[13]=2;
+ d.failNext=true;
+ check(!owner.publish(d,v,7,budget,transformWork)&&owner.status()==HybridAoPublicationStatus::UploadFailed,
+  "partial instance leaf generation cannot publish");
+ check(!owner.canShutdown(d.fence),"failed TLAS generation remains pinned");
+ d.completed=d.fence;owner.shutdownAfterGpuIdle();d.destroyCompute(trace);
+ d.destroyBuffer(ray);d.destroyBuffer(evidence);d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!owner.bytes()&&!d.badLifetime&&!d.badBindings,"shared BLAS and instance records retire safely");
+}
+template<class Check>void affineRegression(Check&& check){
+ const float origin[3]{100,200,300};
+ const std::array<float,16> world{-2,0.25f,0,0, 0.5f,3,0.1f,0, 0,0.2f,0.75f,0, 105,207,311,1};
+ auto row=hybridAoPrepareInstance(world,origin);
+ check(bool(row),"nonuniform mirrored shear affine accepted");
+ if(row){
+  const float p[3]{1.5f,-3,4},d[3]{0.2f,0.7f,-0.5f};
+  for(float t:{0.f,1.f,17.f}){
+   double q[3]{},r[3]{};
+   for(unsigned i=0;i<3;++i){
+    q[i]=row->forward[i][3];
+    for(unsigned j=0;j<3;++j)q[i]+=double(row->forward[i][j])*(p[j]+t*d[j]);
+   }
+   for(unsigned i=0;i<3;++i){
+    r[i]=row->record.inverse[i][3];
+    for(unsigned j=0;j<3;++j)r[i]+=double(row->record.inverse[i][j])*q[j];
+   }
+   bool ok=true;for(unsigned i=0;i<3;++i)ok=ok&&std::abs(r[i]-(p[i]+t*d[i]))<1e-4;
+   check(ok,"affine inverse preserves ray parameter");
+  }
+ }
+ auto singular=world;singular[0]=singular[1]=singular[2]=0;
+ check(!hybridAoPrepareInstance(singular,origin),"singular affine refused");
+ auto perspective=world;perspective[3]=0.5f;
+ check(!hybridAoPrepareInstance(perspective,origin),"non-affine transform refused");
+ auto extreme=world;extreme[0]=1000;
+ check(!hybridAoPrepareInstance(extreme,origin),"unbounded scale refused");
+}
+
 template<class Check>void rangeRegression(Check&& check){
  HybridAoArenaRanges<8> a;a.reset(20);
  auto x=a.allocate(4),y=a.allocate(7),z=a.allocate(9);
@@ -315,6 +436,9 @@ int main(){
  rangeRegression(check);
  regionalRegression(check,aiverse::gfx::Backend::Metal);
  regionalRegression(check,aiverse::gfx::Backend::Vulkan);
+ affineRegression(check);
+ instanceRegression(check,aiverse::gfx::Backend::Metal);
+ instanceRegression(check,aiverse::gfx::Backend::Vulkan);
  const auto large=hybridAoGpuTreeLayout(4000000);
  check(large.valid()&&large.leaves==524288&&large.nodes==1048575,"portable maximum layout");
  const auto g=hybridAoGpuGatherGlsl(),m=hybridAoGpuGatherMsl();
