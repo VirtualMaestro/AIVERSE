@@ -71,7 +71,11 @@ public:
   if(need>budget){status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;}
   device_=&d;
   Slot* chosen=nullptr;
-  for(auto& s:slots_)if(matches(s,v)){chosen=&s;break;}
+  for(auto& s:slots_)if(s.ready&&s.source==v.sourceId&&s.revision==cert.geometryRevision){
+   // A reused revision cannot describe another topology or coordinate frame.
+   if(!matches(s,v))return std::nullopt;
+   chosen=&s;break;
+  }
   // Evict only completed, unrelated generations. Keep the matching immutable
   // generation even if it is still in flight, provided the total fits.
   for(auto& s:slots_)if(&s!=chosen&&s.bytes&&bytes()>budget)release(s,completed);
@@ -91,6 +95,7 @@ public:
    if(bytes()-chosen->bytes>budget||need>budget-(bytes()-chosen->bytes)){
     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
    }
+   if(need>SIZE_MAX){status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;}
    if(serial_==UINT64_MAX){status_=HybridAoPublicationStatus::Quarantined;return std::nullopt;}
    chosen->bytes=need;chosen->fence=fence;chosen->ready=false;
    bool uploaded=false;
