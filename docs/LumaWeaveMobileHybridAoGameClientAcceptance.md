@@ -24,3 +24,13 @@ Run on the existing isolated Mac worktree/build:
 ```bash
 bash tools/lumaweave-scene-host-verify.sh /Volumes/KINGSTON/AIVERSE-builds/lumaweave-isolated
 ```
+
+## Follow-up — no phantom sprite surface in a 3D view
+
+The user-reported Mac CTest run following cc53899fe passed 15/16 in 35.41 s. Studio Metal again compiled 23/23 kernels and consumed software AO at 40x40; skill audit was clean. Only client_hybrid_ao_frame failed (10.03 s): inherited map never passed geometry coverage and timed out. The log did not identify a specific producer.
+
+Source inspection identifies a concrete false-refusal path: GameView always constructs an Rts2DView, whose init sets ready_ even without sprite/tile content. Both primary submit() and secondary submitPrepared() previously enqueued an opaque tile callback unconditionally. When no tile surface exists this callback draws nothing, but Renderer3D correctly refuses uncertified custom opaque callbacks. The fix is at the producer, not an exemption in AO. Only an authored/pending tile surface or extant tile mesh enqueues that callback. Empty sprite batches no longer enqueue late draws. Real tiles and sprite batches, including corpse sprites, explicitly reject automatic AO coverage until a certified representation exists. Tile refresh/upload preparation and nonempty sprite/secondary/shadow paths retain their existing render order. No fixture certification flags or scene acceptance thresholds changed.
+
+HybridAoAutomaticCaptureStats now includes the first typed refusal reason, retained through subsequent errors and cleared on reset. Renderer reports the relevant source/model/material/geometry or publication category and captured primitive count. Existing recording RHI regressions verify first-reason retention, reset, pose budget, stale submission and invalidated model diagnostics. GameClient fixture fails immediately on a structural refusal after loading rather than repeating a rejected frame to timeout.
+
+These are reviewed source changes. The precise first refusal in the previous Mac run was not logged; the empty tile callback is a concrete source-level bug and likely cause, not a proven exclusive root cause. The corrected CTest must still execute the actual five-map lifecycle and GPU readback; no physical acceptance of the new revision is claimed. Run the existing 16-case gate on the isolated worktree. No main merge.

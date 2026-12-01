@@ -33,11 +33,44 @@ struct HybridAoAutomaticCaptureSettings {
  std::function<std::optional<HybridAoAlphaPage>(const Model&,const Material&)> alphaPageResolver;
  HybridAoResourceAlphaPolicy resourceAlpha{}; // mutually exclusive with manual atlas/resolver
 };
+// Preserve the first refusal until begin/reset, without storing borrowed
+// model pointers or allocating on the draw path.
+enum class HybridAoCaptureRejection:uint8_t {
+ None,Producer,CustomOpaque,ExternalProvider,LateDraw,ModelContract,Material,
+ SourceContract,SourceBuffer,Pose,PoseBudget,Transform,Identity,GeometryBudget,
+ Publication,Empty,Submission,AlphaAtlas,Invalidated,Exception
+};
+inline const char* hybridAoCaptureRejectionName(HybridAoCaptureRejection r) noexcept {
+ switch(r){
+ case HybridAoCaptureRejection::None:return "none";
+ case HybridAoCaptureRejection::Producer:return "uncertified producer geometry";
+ case HybridAoCaptureRejection::CustomOpaque:return "uncertified custom opaque callback";
+ case HybridAoCaptureRejection::ExternalProvider:return "uncertified or already consumed external provider";
+ case HybridAoCaptureRejection::LateDraw:return "uncertified late draw";
+ case HybridAoCaptureRejection::ModelContract:return "unsupported model draw or geometry contract";
+ case HybridAoCaptureRejection::Material:return "unsupported material coverage";
+ case HybridAoCaptureRejection::SourceContract:return "invalid source descriptor or primitive limit";
+ case HybridAoCaptureRejection::SourceBuffer:return "unreadable or invalid source buffer span";
+ case HybridAoCaptureRejection::Pose:return "unsupported or invalid deformation";
+ case HybridAoCaptureRejection::PoseBudget:return "pose budget exceeded";
+ case HybridAoCaptureRejection::Transform:return "invalid affine instance transform";
+ case HybridAoCaptureRejection::Identity:return "source identity unavailable or inconsistent";
+ case HybridAoCaptureRejection::GeometryBudget:return "geometry arena capacity exceeded";
+ case HybridAoCaptureRejection::Publication:return "invalid snapshot or source encoding";
+ case HybridAoCaptureRejection::Empty:return "no certified opaque sources";
+ case HybridAoCaptureRejection::Submission:return "stale or unhealthy GPU submission";
+ case HybridAoCaptureRejection::AlphaAtlas:return "alpha atlas seal failed";
+ case HybridAoCaptureRejection::Invalidated:return "model resources invalidated";
+ case HybridAoCaptureRejection::Exception:return "capture exception";
+ }
+ return "unknown";
+}
 struct HybridAoAutomaticCaptureStats {
  uint32_t primitives{},uniqueGeometry{},deformed{},excluded{},alphaPrimitives{},transmissionPrimitives{};
  uint64_t poseBytes{},poseVertices{};
  uint32_t alphaAtlasTexels{},alphaAtlasPages{},alphaSpatialPages{};
  bool rejected{},published{};
+ HybridAoCaptureRejection rejection{HybridAoCaptureRejection::None};
 };
 inline bool hybridAoStorageBindable(gfx::Device& d,gfx::BufferHandle h){
  gfx::BufferInfo info{};
@@ -110,14 +143,17 @@ public:
  RtDeform& deform(){return deform_;}
  uint64_t drawOrdinal()const{return drawOrdinal_;}
  uint64_t nextPoseKey()const{return uint64_t(items_.size())+1;}
- void reject(){failed_=true;stats_.rejected=true;}
+ void reject(HybridAoCaptureRejection reason=HybridAoCaptureRejection::Producer) noexcept {
+  if(!stats_.rejected)stats_.rejection=reason;
+  failed_=true;stats_.rejected=true;
+ }
  void excluded(){++stats_.excluded;}
  void resetScene(){
   active_=failed_=sealed_=false;items_.clear();drawnIds_.clear();drawOrdinal_=captureFence_=0;stats_={};
   config_.alphaPageResolver=nullptr;config_.alphaAtlas.reset();autoAlpha_.cancel();
  }
  void invalidateModels(){
-  identities_.clear();if(active_)reject();
+  identities_.clear();if(active_)reject(HybridAoCaptureRejection::Invalidated);
  }
  bool begin(gfx::Device& d,const HybridAoAutomaticCaptureSettings& cfg){
   const uint64_t fence=d.gpuSubmissionFence();
@@ -146,7 +182,7 @@ public:
  }
  bool beginDraw(uint64_t persistentId){
   if(!active()||failed_)return false;
-  if(drawOrdinal_==UINT64_MAX){reject();return false;}
+  if(drawOrdinal_==UINT64_MAX){reject(HybridAoCaptureRejection::Identity);return false;}
   ++drawOrdinal_;
   if(persistentId)drawnIds_.insert(persistentId);
   return true;
@@ -167,12 +203,12 @@ public:
         !alpha.valid(alphaTexelCount(),s.geometry.vertexStride/4)))||
      s.geometry.indexType!=gfx::IndexType::UInt32||s.geometry.positionFormat!=gfx::VertexFormat::Float3||
      !s.geometry.indexCount||s.geometry.indexCount%3||items_.size()>=config_.maxPrimitives){
-   reject();return false;
+   reject(HybridAoCaptureRejection::SourceContract);return false;
   }
   const bool posed=s.deforming;
   const RtDeformJob* job=posed?deform_.job(s.poseJob):nullptr;
   if(posed&&(!modelPrimitive||!job||!job->vertexCount||!job->bufferVertices)){
-   reject();return false;
+   reject(HybridAoCaptureRejection::Pose);return false;
   }
   const auto& g=s.geometry;
   const auto source=posed?job->source:g.vertexBuffer;
@@ -185,18 +221,18 @@ public:
      !d.bufferInfo(source,vb)||!d.bufferInfo(g.indexBuffer,ib)||
      sourceOffset>vb.logicalBytes||uint64_t(vertices)*g.vertexStride>vb.logicalBytes-sourceOffset||
      g.indexOffset>ib.logicalBytes||uint64_t(g.indexCount)*4>ib.logicalBytes-g.indexOffset){
-   reject();return false;
+   reject(HybridAoCaptureRejection::SourceBuffer);return false;
   }
   if(posed){
    const uint64_t bytes=uint64_t(job->bufferVertices)*sizeof(ModelVertex);
    if(stats_.poseBytes>config_.poseByteBudget||bytes>config_.poseByteBudget-stats_.poseBytes||
       stats_.poseVertices>config_.poseVertexBudget||job->vertexCount>config_.poseVertexBudget-stats_.poseVertices){
-    reject();return false;
+    reject(HybridAoCaptureRejection::PoseBudget);return false;
    }
    stats_.poseBytes+=bytes;stats_.poseVertices+=job->vertexCount;
   }
   Item it{};it.geometry=g;std::copy_n(s.world,16,it.world.begin());
-  if(!hybridAoPrepareInstance(it.world,config_.origin)){reject();return false;}
+  if(!hybridAoPrepareInstance(it.world,config_.origin)){reject(HybridAoCaptureRejection::Transform);return false;}
   // For posed primitives include the draw identity and ordinal to separate
   // overlapping jobs / different poses of the same model. Rigid model
   // primitives with the same exact asset/stream/range share one BLAS.
@@ -213,7 +249,7 @@ public:
    key[29]=std::bit_cast<uint32_t>(alpha.uvError);key[30]=std::bit_cast<uint32_t>(alpha.alphaError);
   }
   it.id=identity(key);
-  if(!it.id){reject();return false;}
+  if(!it.id){reject(HybridAoCaptureRejection::Identity);return false;}
   it.revision=(posed||!modelPrimitive)?epoch_:1;
   it.topology=modelPrimitive?1:0;
   it.job=posed?s.poseJob:UINT32_MAX;it.storageBindable=storage;it.alpha=alpha;
@@ -224,8 +260,9 @@ public:
   if(!active()||failed_)return false;
   sealed_=true;
   const uint64_t fence=d.gpuSubmissionFence();
-  if(!token||token!=config_.certificate.sceneToken||device_!=&d||!d.gpuHealthy()||items_.empty()||
-     !fence||fence!=captureFence_||fence<=d.gpuCompletedFence()){reject();return false;}
+  if(!token||token!=config_.certificate.sceneToken||device_!=&d||!d.gpuHealthy()||
+     !fence||fence!=captureFence_||fence<=d.gpuCompletedFence()){reject(HybridAoCaptureRejection::Submission);return false;}
+  if(items_.empty()){reject(HybridAoCaptureRejection::Empty);return false;}
   HybridAoGpuGeometrySnapshot next{};
   next.sourceId=config_.sourceId;next.submissionFence=fence;next.certificate=config_.certificate;
   std::copy_n(config_.origin,3,next.origin);
@@ -236,7 +273,7 @@ public:
   const mat4 identityWorld{};
   // Validate aggregate admission before any deformation dispatch.
   uint64_t triangles=0,nodes=2ull*items_.size()-1;
-  if(items_.size()>next.arenaInstances||nodes>next.arenaNodes){reject();return false;}
+  if(items_.size()>next.arenaInstances||nodes>next.arenaNodes){reject(HybridAoCaptureRejection::GeometryBudget);return false;}
   for(size_t i=0;i<items_.size();++i){
    const auto& item=items_[i];
    auto found=unique.find(item.id);
@@ -244,13 +281,13 @@ public:
     const uint32_t n=item.geometry.indexCount/3;
     auto tree=hybridAoGpuTreeLayout(n);
     if(!tree.valid()||(triangles+=n)>next.arenaTriangles||(nodes+=tree.nodes)>next.arenaNodes){
-     reject();return false;
+     reject(HybridAoCaptureRejection::GeometryBudget);return false;
     }
     unique.emplace(item.id,next.chunks.size());
     next.chunks.push_back({item.id,item.revision,0,n,{},item.topology});
    }else if(next.chunks[found->second].geometryRevision!=item.revision||
             next.chunks[found->second].triangleCount!=item.geometry.indexCount/3){
-    reject();return false;
+    reject(HybridAoCaptureRejection::Identity);return false;
    }
    HybridAoGpuInstance inst{};inst.id=i+1;inst.geometryId=item.id;
    inst.world=item.world;inst.spatialKey=spatialKey(inst.world,config_.origin);
@@ -268,13 +305,13 @@ public:
       item.geometry.indexBuffer,item.geometry.indexOffset,item.geometry.indexCount,
       identityWorld,item.storageBindable,item.alpha);
    }else src=makeHybridAoGpuIndexedSource(d,item.geometry,identityWorld.m,item.storageBindable,0,item.alpha);
-   if(!src){reject();return false;}
+   if(!src){reject(HybridAoCaptureRejection::Publication);return false;}
    chunk.sources.push_back(*src);
   }
-  if(!d.gpuHealthy()||d.gpuSubmissionFence()!=fence){reject();return false;}
+  if(!d.gpuHealthy()||d.gpuSubmissionFence()!=fence){reject(HybridAoCaptureRejection::Submission);return false;}
   if(config_.resourceAlpha.enabled){
    next.alphaAtlas=autoAlpha_.seal();
-   if(!next.alphaAtlas||!next.alphaAtlas->valid()){reject();return false;}
+   if(!next.alphaAtlas||!next.alphaAtlas->valid()){reject(HybridAoCaptureRejection::AlphaAtlas);return false;}
    stats_.alphaAtlasPages=autoAlpha_.pageCount();stats_.alphaSpatialPages=autoAlpha_.spatialPageCount();
   }
   stats_.alphaAtlasTexels=next.alphaAtlas?uint32_t(next.alphaAtlas->texels.size()):0;

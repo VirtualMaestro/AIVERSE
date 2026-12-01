@@ -110,8 +110,11 @@ public:
    status_+=backend_==gfx::Backend::Metal?" / Metal":backend_==gfx::Backend::Vulkan?" / Vulkan":
             backend_==gfx::Backend::GLES3?" / GLES":"";
    status_+=" "+std::to_string(plan_.width)+"x"+std::to_string(plan_.height);
-  }else if(capture.rejected)status_="geometry coverage rejected";
-  else if(!capture.published)status_="geometry publication unavailable";
+  }else if(capture.rejected){
+   status_="geometry coverage rejected: ";
+   status_+=hybridAoCaptureRejectionName(capture.rejection);
+   status_+=" (captured primitives="+std::to_string(capture.primitives)+")";
+  }else if(!capture.published)status_="geometry publication unavailable";
   else status_="AO budget, receiver or composite rejected";
   // A published capture is sealed; a late failure must not survive the
   // next view. Clear any pending provider without affecting completed GPU

@@ -131,7 +131,7 @@ void Renderer3D::releaseAutomaticAoCapture(){
 void Renderer3D::captureAutomaticAoModel(const ModelDraw& d,bool deformableStream) noexcept{
     if(!automaticAoCaptureActive())return;
     try{collectRayTracingModel(d,deformableStream,false,true);}
-    catch(...){automaticAoCapture_->reject();}
+    catch(...){automaticAoCapture_->reject(hybrid::HybridAoCaptureRejection::Exception);}
 }
 bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
     if(!automaticAoCaptureActive()||!dev_)return false;
@@ -142,10 +142,14 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
         // Require an explicit host assertion that corresponding sources exist.
         const auto& cfg=capture.config();
         const bool late=!custom_.empty()||!tris_.empty()||!lines_.empty();
-        if((!customOpaque_.empty()||(!cfg.includeRegisteredSources&&!rtProviders_.empty())||
-            (late&&!cfg.excludePostOpaqueOverlays)||
-            (cfg.certificate.transmissionCertified&&!custom_.empty()))&&
-           !cfg.customSourcesCertified){capture.reject();return false;}
+        if(!cfg.customSourcesCertified){
+            if(!customOpaque_.empty()){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
+            if(!cfg.includeRegisteredSources&&!rtProviders_.empty()){capture.reject(hybrid::HybridAoCaptureRejection::ExternalProvider);return false;}
+            if((late&&!cfg.excludePostOpaqueOverlays)||
+               (cfg.certificate.transmissionCertified&&!custom_.empty())){
+                capture.reject(hybrid::HybridAoCaptureRejection::LateDraw);return false;
+            }
+        }
         // Providers may add sources even with native RT disabled. When a native
         // scene is already collecting this view, deliver the same provider
         // records to both consumers rather than invoking it a second time.
@@ -155,7 +159,7 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
         }else if(!rtProviders_.empty()){
             // A previous native build may have run before automatic capture
             // consumed the provider records. Do not silently omit them.
-            capture.reject();return false;
+            capture.reject(hybrid::HybridAoCaptureRejection::ExternalProvider);return false;
         }
         for(const auto& it:items_){
             if(!it.mesh){capture.reject();break;}
@@ -180,7 +184,7 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
             else capture.reject();
         }
         return capture.publish(*dev_,token,out);
-    }catch(...){capture.reject();return false;}
+    }catch(...){capture.reject(hybrid::HybridAoCaptureRejection::Exception);return false;}
 }
 void Renderer3D::addRayTracingSource(const RtSourceItem& item,bool includeAutomatic) {
     if (rtScene_) rtScene_->add(item);   // frame-scoped (cleared at the next beginScene)
@@ -227,7 +231,9 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
     if ((!rtScene_&&!automatic) || !dev_) return;
     auto* capture=automatic?automaticAoCapture_.get():nullptr;
     if(automatic&&(!capture||!capture->active()||!capture->beginDraw(drawn.persistentId)))return;
-    const auto reject=[&](){if(capture)capture->reject();};
+    const auto reject=[&](hybrid::HybridAoCaptureRejection reason=hybrid::HybridAoCaptureRejection::ModelContract){
+        if(capture)capture->reject(reason);
+    };
     if(!drawn.model){reject();return;}
     if(capture){
         if(!std::isfinite(drawn.tint.w)||drawn.dissolve!=0||
@@ -426,29 +432,29 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
             const Material& mat = mats[size_t(mi)];
             hybrid::HybridAoAlphaSource alpha{};
             if(capture){
-                if(!std::isfinite(mat.baseColor.w)){reject();return;}
+                if(!std::isfinite(mat.baseColor.w)){reject(hybrid::HybridAoCaptureRejection::Material);return;}
                 if(mat.alpha==AlphaMode::Mask){
                     // Raster cutout ignores draw tint at cutoff; a faded
                     // transparent draw is not the certified binary path.
-                    if(transparentDraw){reject();return;}
+                    if(transparentDraw){reject(hybrid::HybridAoCaptureRejection::Material);return;}
                     auto desc=capture->resolveAlpha(*dev_,m,mat);
-                    if(!desc){reject();return;}
+                    if(!desc){reject(hybrid::HybridAoCaptureRejection::Material);return;}
                     alpha=*desc;
                 }else if(capture->config().certificate.transmissionCertified&&mat.alpha==AlphaMode::Blend){
                     auto desc=capture->resolveAlpha(*dev_,m,mat,true,d.tint.w);
-                    if(!desc){reject();return;}
+                    if(!desc){reject(hybrid::HybridAoCaptureRejection::Material);return;}
                     alpha=*desc;
                 }else{
                     if(capture->config().certificate.transmissionCertified&&
                        (transparentDraw||alphaBlended(mat.alpha)||mat.transparent)){
                         // No silent omission of unsupported fractional
                         // materials (including additive blending).
-                        reject();return;
+                        reject(hybrid::HybridAoCaptureRejection::Material);return;
                     }
                     if((alphaBlended(mat.alpha)||mat.transparent)&&capture->config().excludeNonOpaque){capture->excluded();continue;}
                     if(mat.alpha!=AlphaMode::Opaque||mat.transparent||mat.coverageFringe||mat.shaderGraph||
                        mat.thinTransmission!=0||mat.subsurface.thinTransmission!=0||
-                       mat.subsurface.mode==SubsurfaceMode::Thin||mat.subsurface.mode==SubsurfaceMode::Volume){reject();return;}
+                       mat.subsurface.mode==SubsurfaceMode::Thin||mat.subsurface.mode==SubsurfaceMode::Volume){reject(hybrid::HybridAoCaptureRejection::Material);return;}
                 }
             }
             // Hidden materials (alpha blended at zero opacity: VIVID / MetaHuman eye shells, saliva, cartilage):

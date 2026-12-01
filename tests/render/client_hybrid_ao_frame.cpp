@@ -96,6 +96,10 @@ int aiverseMain(int argc,char** argv){
                     require(report.requested==expected.requested&&report.invalidPolicy==expected.invalid,"map/project policy precedence");
                     require(report.legacyDirect,"AO-only path stole direct lighting");
                     if(expected.consume){
+                        // Structural refusal is not an ordinary fence/budget
+                        // deferral. Surface the first actual rejection rather
+                        // than rendering hundreds of identical bad frames.
+                        require(!report.rejected,"certified fixture capture rejected: "+report.status);
                         if(report.consumed){
                             require(report.admitted&&report.published&&!report.rejected&&report.encoded&&report.fenced&&report.software,"incomplete AO consumption");
                             require(report.primitives>=3&&report.uniqueGeometry>=2,"missing fixture source geometry");

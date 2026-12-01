@@ -1104,17 +1104,20 @@ template<class Check>void automaticCaptureRegression(Check&& check,gfx::Backend 
   capture.stats().poseVertices==6&&capture.stats().deformed==2&&capture.deform().stats().dispatches==2,
   "posed instances publish separate freshly evaluated vertex streams");
  d.completed=6;d.fence=7;cfg.poseVertexBudget=2;
- check(start(7)&&!posed(100,0)&&capture.stats().rejected,"pose budget rejection");
+ check(start(7)&&!posed(100,0)&&capture.stats().rejected&&
+       capture.stats().rejection==HybridAoCaptureRejection::PoseBudget,"pose budget rejection");
+ capture.reject(HybridAoCaptureRejection::Producer);
+ check(capture.stats().rejection==HybridAoCaptureRejection::PoseBudget,"first rejection reason retained");
  HybridAoGpuGeometrySnapshot invalid{};check(!capture.publish(d,7,invalid),"rejected capture cannot publish");
  src.deforming=false;cfg.poseVertexBudget=6;
  d.completed=7;d.fence=8;
- check(start(8)&&append(100,0),"capture before stale submission");
- d.fence=9;check(!capture.publish(d,8,invalid)&&capture.stats().rejected,"submission change rejects captured sources");
+ check(start(8)&&capture.stats().rejection==HybridAoCaptureRejection::None&&append(100,0),"new view clears previous rejection");
+ d.fence=9;check(!capture.publish(d,8,invalid)&&capture.stats().rejection==HybridAoCaptureRejection::Submission,"submission change rejects captured sources");
  d.completed=8;d.fence=9;src.mask=gfx::kAccelMaskAlphaTested;
  check(start(9)&&!append(100,0)&&!capture.publish(d,9,invalid),"unsupported alpha-tested geometry fails closed");
  src.mask=gfx::kAccelMaskOpaque;
  d.completed=9;d.fence=10;check(start(10)&&append(100,0),"capture before model invalidation");
- capture.invalidateModels();check(!capture.publish(d,10,invalid),"model invalidation cancels current publication");
+ capture.invalidateModels();check(!capture.publish(d,10,invalid)&&capture.stats().rejection==HybridAoCaptureRejection::Invalidated,"model invalidation cancels current publication");
  if(backend==gfx::Backend::Vulkan){
   d.completed=10;d.fence=11;d.computeReadable=false;
   check(start(11)&&!append(100,0),"unreadable Vulkan geometry refused");
