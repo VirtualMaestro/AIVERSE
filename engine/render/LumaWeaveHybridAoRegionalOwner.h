@@ -23,7 +23,8 @@ struct HybridAoRegionalStats {
 // Device-thread persistent BLAS arena. A chunk version occupies disjoint
 // triangle/node ranges; its last reader pins both ranges until completion.
 // TLAS allocations share the node arena and obey the same fence rule.
-// No compaction, CPU readback, storage copy or per-view geometry flattening.
+// No geometry readback, storage compaction or per-view geometry flattening.
+// Optional quality feedback reads only a bounded status batch asynchronously.
 class HybridAoRegionalOwner {
  static constexpr size_t kChunks=2048,kTopSlots=64;
  static constexpr size_t kNone=std::numeric_limits<size_t>::max();
@@ -33,6 +34,7 @@ class HybridAoRegionalOwner {
   uint32_t refits{};
   uint64_t sortEpoch{};
   HybridAoGpuQualityState quality{};
+  bool qualityPending{};
   float origin[3]{};
   bool ready{};
   bool used()const{return triangles.valid();}
@@ -51,7 +53,7 @@ class HybridAoRegionalOwner {
   const HybridAoGpuChunk* chunk{};
   HybridAoGpuTreeLayout tree{};
   size_t slot{kNone},refitSlot{kNone};
-  bool qualityRebuild{},builtThisView{};
+  bool qualityRebuild{},qualityDeferred{},builtThisView{};
  };
  std::array<ChunkSlot,kChunks> chunks_{};
  std::array<TopSlot,kTopSlots> tops_{};
@@ -253,9 +255,9 @@ class HybridAoRegionalOwner {
   if(!healthy(d,fence))return false;
   s.refits=refit?s.refits+1:0;
   if(spatial){
-   if(refit){++stats_.refittedChunks;s.quality.latest={};}
+   if(refit){++stats_.refittedChunks;s.quality.latest={};s.qualityPending=e.qualityDeferred;}
    else{
-    ++stats_.mortonRebuiltChunks;s.quality={};
+    ++stats_.mortonRebuiltChunks;s.quality={};s.qualityPending=false;
     s.sortEpoch=sortSerial_==UINT64_MAX?0:++sortSerial_;
     if(e.qualityRebuild)++stats_.qualityRebuilt;
    }
@@ -339,7 +341,14 @@ public:
        (!t.baseline&&s.revision!=t.revision)) {++stats_.qualityStale;return;}
     if(!feedback.sample.usable()){++stats_.qualityInvalid;return;}
     if(t.baseline)s.quality.baseline=feedback.sample;
-    else s.quality.latest=feedback.sample;
+    else{
+     s.quality.latest=feedback.sample;
+     // A newer usable result can clear a deferred quality request if the
+     // bounds recovered. Without feedback keep the request until affordable.
+     if(v.quality.enabled&&s.quality.baseline.usable()&&
+        s.quality.baseline.samples==feedback.sample.samples)
+      s.qualityPending=s.quality.wantsRebuild(v.quality,s.refits);
+    }
     ++stats_.qualityReceived;
    });
    std::vector<Entry> entries;entries.reserve(v.chunks.size());
@@ -442,12 +451,12 @@ public:
    const uint64_t scratchBudget=memoryBudget-need-pinnedQuality;
    if(spatial&&v.quality.enabled){
     for(auto& e:entries)if(e.slot==kNone&&e.refitSlot!=kNone&&
-       chunks_[e.refitSlot].quality.wantsRebuild(v.quality,chunks_[e.refitSlot].refits)){
+       (chunks_[e.refitSlot].qualityPending||chunks_[e.refitSlot].quality.wantsRebuild(v.quality,chunks_[e.refitSlot].refits))){
      const auto plan=hybridAoGpuMortonPlan(e.tree);
      const uint64_t extra=plan.buildWork+e.tree.triangles-plan.refitWork;
      if(extra<=workBudget-work&&scratch_.canPrepare(d,peakDirty,true,scratchBudget)){
       e.qualityRebuild=true;needsSort=true;work+=extra;
-     }else ++stats_.qualityDeferred;
+     }else{e.qualityDeferred=true;++stats_.qualityDeferred;}
     }
    }
    const auto memory=hybridAoRegionalMortonMemory(v.arenaTriangles,peakDirty,needsSort);
@@ -572,7 +581,7 @@ public:
      for(unsigned pass=0;pass<2;++pass)for(const auto& e:entries){
       if(e.slot==kNone||e.chunk->sources.empty())continue;
       auto& slot=chunks_[e.slot];
-      // A freshly built generation is marked below, independently of
+      // A freshly built generation is marked during build, independently of
       // whether an unchanged producer supplied its source descriptors.
       if(!e.builtThisView||!slot.sortEpoch||e.tree.leaves<=1||count>=v.quality.maxProbes)continue;
       const bool baseline=slot.refits==0;
