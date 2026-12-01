@@ -53,6 +53,8 @@ public:
  std::vector<HybridAoGpuTopLink> topLinks;
  std::vector<HybridAoGpuInstanceBuildRow> instanceRows;
  std::vector<HybridAoSoftwareTraceParams> traceParams;
+ struct MortonDispatch {std::string pass;HybridAoGpuMortonParams params;};
+ std::vector<MortonDispatch> mortonDispatches;
  explicit RecordingDevice(gfx::Backend backend){info_.backend=backend;}
  const gfx::DeviceInfo& info()const override{return info_;}
  const std::string& lastError()const override{return error_;}
@@ -113,6 +115,10 @@ public:
   }else if(label=="Hybrid AO GPU BVH level"){
    HybridAoGpuBuildParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);nodeBases.push_back(u.offsets[1]);
+  }else if(label=="AO Morton keys"||label=="AO Morton merge"||label=="AO Morton scatter"){
+   HybridAoGpuMortonParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x)return false;
+   mortonDispatches.push_back({label,u});
   }else if(label=="Hybrid AO regional TLAS"){
    HybridAoGpuTopParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x||x>kHybridAoTopBatch)return false;
@@ -264,7 +270,98 @@ template<class Check>void regionalRegression(Check&& check,gfx::Backend backend)
  check(!owner.bytes()&&!d.badBindings&&!d.badLifetime,"regional arena retired safely");
 }
 
-template<class Check>void instanceRegression(Check&& check,gfx::Backend backend){
+template<class Check>void regionalMortonRegression(Check&& check,gfx::Backend backend){
+ RecordingDevice d(backend);HybridAoRegionalOwner owner;
+ constexpr uint32_t n=17;
+ const auto tree=hybridAoGpuTreeLayout(n);
+ const auto plan=hybridAoGpuMortonPlan(tree);
+ gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;desc.size=n*3*12;
+ auto vb=d.createBuffer(desc);desc.size=n*3*4;auto ib=d.createBuffer(desc);
+ HybridAoGpuIndexedSource src{};src.vertices={vb,n*3*12};src.indices={ib,n*3*4};
+ src.vertexStrideWords=3;src.vertexCount=n*3;src.indexCount=n*3;src.storageBindable=true;
+ HybridAoGpuGeometrySnapshot v{};v.sourceId=7;v.arenaTriangles=3*n;v.arenaNodes=3*tree.nodes+3;
+ v.chunks={{10,1,1,n,{src},11},{20,1,2,n,{src},21}};
+ v.ordering=HybridAoGpuOrdering::Morton;v.maxRefits=1;
+ v.certificate.snapshotCertified=v.certificate.opaqueTwoSided=v.certificate.completeCoverage=v.certificate.numericsCertified=true;
+ auto tick=[&](uint64_t revision,uint64_t token,uint64_t fence,uint64_t completed){
+  d.fence=fence;d.completed=completed;v.submissionFence=fence;
+  v.certificate.sceneToken=token;v.certificate.geometryRevision=revision;
+  for(auto& c:v.chunks)for(auto& s:c.sources)s.submissionFence=fence;
+ };
+ const uint64_t baseBytes=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48;
+ const uint64_t budget=baseBytes+uint64_t(v.arenaTriangles)*64;
+ const uint64_t build=plan.buildWork+1,refit=plan.refitWork+1;
+ tick(1,1,1,0);
+ check(!owner.publish(d,v,1,budget-1,2*build+2)&&!owner.bytes(),"regional Morton memory includes all reserved sort ranges");
+ check(!owner.publish(d,v,1,budget,2*build+1)&&!owner.bytes(),"regional Morton work admitted before allocation");
+ auto first=owner.publish(d,v,1,budget,2*build+2);
+ check(first&&owner.stats().mortonRebuiltChunks==2&&owner.stats().refittedChunks==0&&
+  owner.stats().mergeRounds==2*plan.mergeRounds&&owner.stats().mortonBytes==uint64_t(v.arenaTriangles)*64&&
+  owner.bytes()==budget&&d.gatherOffsets==std::vector<uint32_t>{0,n},"two independent regional Morton builds");
+ const size_t passes=plan.mergeRounds+2;
+ bool offsets=d.mortonDispatches.size()==2*passes;
+ for(size_t chunk=0;offsets&&chunk<2;++chunk){
+  const auto base=uint32_t(chunk)*n,root=uint32_t(chunk)*tree.nodes;
+  const auto& keys=d.mortonDispatches[chunk*passes];
+  offsets=keys.pass=="AO Morton keys"&&keys.params.offsets[0]==base&&keys.params.offsets[1]==root&&keys.params.offsets[2]==base;
+  for(size_t i=1;offsets&&i<=plan.mergeRounds;++i){
+   const auto& merge=d.mortonDispatches[chunk*passes+i];
+   offsets=merge.pass=="AO Morton merge"&&merge.params.offsets[0]==base&&merge.params.offsets[1]==base;
+  }
+  const auto& scatter=d.mortonDispatches[(chunk+1)*passes-1];
+  offsets=offsets&&scatter.pass=="AO Morton scatter"&&scatter.params.offsets[0]==base&&
+   scatter.params.offsets[1]==base&&scatter.params.offsets[2]==base;
+ }
+ check(offsets,"Morton key/merge/scatter stay inside the selected BLAS ranges");
+ v.chunks[0].sources.clear();v.chunks[1].sources.clear();tick(1,2,2,0);
+ auto reused=owner.publish(d,v,2,budget,0);
+ check(first&&reused&&first->revision==reused->revision&&owner.stats().topReused&&
+  d.mortonDispatches.size()==2*passes,"static Morton region reuses geometry and TLAS");
+ v.chunks[1].geometryRevision=2;v.chunks[1].sources={src};tick(2,3,3,0);
+ check(!owner.publish(d,v,3,budget,refit+2)&&owner.status()==HybridAoPublicationStatus::BudgetExceeded,
+  "in-flight BLAS cannot be refitted");
+ auto newer=owner.publish(d,v,3,budget,build+2);
+ check(newer&&owner.stats().mortonRebuiltChunks==1&&owner.stats().refittedChunks==0&&
+  owner.stats().reusedChunks==1&&d.gatherOffsets.back()==2*n&&owner.stats().occupiedTriangles==3*n,
+  "busy Morton generation gets a disjoint range");
+ v.chunks[1].geometryRevision=3;tick(3,4,4,2);
+ const auto before=d.mortonDispatches.size();
+ auto moved=owner.publish(d,v,4,budget,refit+2);
+ check(moved&&owner.stats().refittedChunks==1&&owner.stats().mortonRebuiltChunks==0&&
+  owner.stats().mergeRounds==0&&d.gatherOffsets.back()==n&&d.mortonDispatches.size()==before+1&&
+  d.mortonDispatches.back().pass=="AO Morton scatter","completed topology refit reuses its permutation");
+ // Both selected refit ranges must be protected before either update starts.
+ v.chunks[0].geometryRevision=2;v.chunks[0].sources={src};
+ v.chunks[1].geometryRevision=4;tick(4,5,5,4);
+ check(bool(owner.publish(d,v,5,budget,2*refit+2))&&owner.stats().refittedChunks==2&&
+  owner.stats().mergeRounds==0&&owner.stats().mortonRebuiltChunks==0,
+  "multiple dirty chunks independently refit without evicting their candidates");
+ v.chunks[0].sources.clear();v.chunks[1].geometryRevision=5;tick(5,6,6,5);
+ check(!owner.publish(d,v,6,budget,refit+2)&&owner.status()==HybridAoPublicationStatus::BudgetExceeded,
+  "per-generation refit cap requires a new sort");
+ check(bool(owner.publish(d,v,6,budget,build+2))&&owner.stats().mortonRebuiltChunks==1,
+  "refit cap triggers independent rebuild");
+ v.chunks[1].geometryRevision=6;v.chunks[1].topologyRevision=22;tick(6,7,7,6);
+ check(!owner.publish(d,v,7,budget,refit+2)&&owner.status()==HybridAoPublicationStatus::BudgetExceeded,
+  "topology change cannot reuse saved ordinals");
+ check(bool(owner.publish(d,v,7,budget,build+2))&&owner.stats().mortonRebuiltChunks==1,
+  "changed chunk topology sorted again");
+ v.chunks[1].geometryRevision=7;tick(7,8,8,7);d.failNext=true;
+ check(!owner.publish(d,v,8,budget,refit+2)&&owner.status()==HybridAoPublicationStatus::UploadFailed,
+  "partial in-place refit never publishes");
+ v.chunks[1].sources.clear();
+ check(!owner.publish(d,v,8,budget,0),"failed revision is not cached ready");
+ v.ordering=HybridAoGpuOrdering::SourceOrder;tick(8,9,9,7);
+ check(!owner.publish(d,v,9,budget,2*tree.work+4)&&owner.status()==HybridAoPublicationStatus::InFlight,
+  "ordering change cannot release in-flight sort buffers");
+ d.completed=8;v.chunks[0].sources={src};v.chunks[1].sources={src};tick(8,10,9,8);
+ check(bool(owner.publish(d,v,10,baseBytes,2*(tree.work+1)+2))&&owner.bytes()==baseBytes&&
+  owner.stats().mortonBytes==0,"completed arena switches back to source order without extra sort storage");
+ d.completed=d.fence;owner.shutdownAfterGpuIdle();d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!owner.bytes()&&!d.badBindings&&!d.badLifetime,"regional Morton arena retired safely");
+}
+
+template<class Check>void instanceRegression(Check&& check,gfx::Backend backend,bool spatial=false){
  RecordingDevice d(backend);HybridAoRegionalOwner owner;
  constexpr uint32_t n=4;
  const auto tree=hybridAoGpuTreeLayout(n);
@@ -273,7 +370,8 @@ template<class Check>void instanceRegression(Check&& check,gfx::Backend backend)
  HybridAoGpuIndexedSource src{};src.vertices={vb,n*3*12};src.indices={ib,n*3*4};
  src.vertexStrideWords=3;src.vertexCount=n*3;src.indexCount=n*3;src.storageBindable=true;
  HybridAoGpuGeometrySnapshot v{};v.sourceId=7;v.arenaTriangles=8;v.arenaNodes=10;v.arenaInstances=4;
- v.chunks={{10,1,1,n,{src}}};
+ v.chunks={{10,1,1,n,{src},1}};
+ v.ordering=spatial?HybridAoGpuOrdering::Morton:HybridAoGpuOrdering::SourceOrder;
  v.instances.resize(2);v.instances[0].id=100;v.instances[1].id=200;
  for(auto& inst:v.instances)inst.geometryId=10;
  v.instances[1].world[12]=12;
@@ -283,8 +381,8 @@ template<class Check>void instanceRegression(Check&& check,gfx::Backend backend)
   v.certificate.sceneToken=token;v.certificate.geometryRevision=revision;
   for(auto& c:v.chunks)for(auto& s:c.sources)s.submissionFence=fence;
  };
- constexpr uint64_t budget=(8+10)*48+4*64;
- const uint64_t transformWork=66,fullWork=tree.work+1+transformWork;
+ const uint64_t budget=(8+10)*48+4*64+(spatial?8*64:0);
+ const uint64_t transformWork=66,fullWork=(spatial?hybridAoGpuMortonPlan(tree).buildWork:tree.work)+1+transformWork;
  tick(1,1,1,0);
  check(!owner.publish(d,v,1,budget-1,fullWork)&&!owner.bytes(),"instance arena memory budget");
  check(!owner.publish(d,v,1,budget,fullWork-1)&&!owner.bytes(),"instance build work budget");
@@ -439,6 +537,10 @@ int main(){
  affineRegression(check);
  instanceRegression(check,aiverse::gfx::Backend::Metal);
  instanceRegression(check,aiverse::gfx::Backend::Vulkan);
+ regionalMortonRegression(check,aiverse::gfx::Backend::Metal);
+ regionalMortonRegression(check,aiverse::gfx::Backend::Vulkan);
+ instanceRegression(check,aiverse::gfx::Backend::Metal,true);
+ instanceRegression(check,aiverse::gfx::Backend::Vulkan,true);
  const auto large=hybridAoGpuTreeLayout(4000000);
  check(large.valid()&&large.leaves==524288&&large.nodes==1048575,"portable maximum layout");
  const auto g=hybridAoGpuGatherGlsl(),m=hybridAoGpuGatherMsl();
