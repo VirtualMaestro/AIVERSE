@@ -18,12 +18,12 @@ struct HybridAoSoftwareScene {
  float boundsPadding{},distanceError{},barycentricGuard{1e-5f},parallelGuard{1e-6f};
  bool snapshotCertified{},opaqueTwoSided{},completeCoverage{},numericsCertified{};
  uint64_t submissionFence{}; // nonzero for a managed SDF BVH borrow
- uint32_t historySource{1}; // 1 external/shared upload, 2 renderer publication ring
+ uint32_t historySource{1}; // 1 external/shared upload, 2 CPU publication ring, 3 GPU build ring
  bool matchesView(uint64_t token,uint64_t fence)const{
   return valid()&&sceneToken==token&&(!submissionFence||submissionFence==fence);
  }
  bool valid()const{
-  if((historySource!=1&&historySource!=2)||!snapshotCertified||!opaqueTwoSided||!completeCoverage||!numericsCertified||
+  if((historySource<1||historySource>3)||!snapshotCertified||!opaqueTwoSided||!completeCoverage||!numericsCertified||
    !sceneToken||!revision||!nodes.handle.valid()||!triangles.handle.valid()||nodes.handle.id==triangles.handle.id||
    !nodeCount||!triangleCount||nodeCount>nodes.bytes/sizeof(SdfGpuNode)||triangleCount>triangles.bytes/sizeof(SdfGpuTriangle)||
    !maxVisits||maxVisits>65536)return false;
