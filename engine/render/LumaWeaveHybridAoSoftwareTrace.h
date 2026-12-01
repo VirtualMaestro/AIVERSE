@@ -10,8 +10,8 @@ namespace aiverse::render::hybrid {
 // Borrow an immutable existing SdfGpuBvhPacket (SdfBvhUpload or equivalent).
 // Host certifies the exact current AO occluder set, two-sided opaque material
 // semantics, tree topology/conservative bounds, coordinates and arithmetic
-// error. Optional certified cutouts are binary opaque/discard; no transmission
-// or omitted occluders may be certified.
+// error. Optional cutout and scalar thin-sheet transmission semantics are
+// separately certified; no refractive/volumetric or omitted occluders.
 // Scene token is the current view token; revision identifies this snapshot
 // across frames. All borrowed buffers must survive the submission fence.
 struct HybridAoSoftwareScene {
@@ -22,24 +22,27 @@ struct HybridAoSoftwareScene {
  float boundsPadding{},distanceError{},barycentricGuard{1e-5f},parallelGuard{1e-6f};
  bool snapshotCertified{},opaqueTwoSided{},completeCoverage{},numericsCertified{};
  uint64_t submissionFence{}; // nonzero for a managed SDF BVH borrow
- uint32_t historySource{1}; // 1 external/shared upload, 2 CPU publication ring, 3 GPU build ring, 4 regional BLAS/TLAS, 5 instanced TLAS, 6 regional cutout, 7 instanced cutout
+ uint32_t historySource{1}; // 1 external/shared upload, 2 CPU publication ring, 3 GPU build ring, 4 regional BLAS/TLAS, 5 instanced TLAS, 6 regional cutout, 7 instanced cutout, 8 regional transmission, 9 instanced transmission
  uint32_t rootIndex{}; // absolute root in the node arena; zero for flat BVH
  HybridLightingBuffer instances{};
  uint32_t instanceCount{}; // arena extent, zero for non-instanced scenes
  HybridLightingBuffer alphaTriangles{},alphaTexels{};
  uint32_t alphaTexelCount{};
- bool alphaCutoutCertified{};
- bool instanced()const{return historySource==5||historySource==7;}
- bool cutout()const{return historySource==6||historySource==7;}
- uint64_t visitWork()const{return cutout()?kHybridAoAlphaVisitWork:instanced()?24:10;}
+ bool alphaCutoutCertified{},transmissionCertified{};
+ float transmissionTolerance{0.02f};
+ bool instanced()const{return historySource==5||historySource==7||historySource==9;}
+ bool cutout()const{return historySource>=6&&historySource<=9;}
+ bool transmission()const{return historySource==8||historySource==9;}
+ uint64_t visitWork()const{return transmission()?kHybridAoTransmissionVisitWork:cutout()?kHybridAoAlphaVisitWork:instanced()?24:10;}
  bool matchesView(uint64_t token,uint64_t fence)const{
   return valid()&&sceneToken==token&&(!submissionFence||submissionFence==fence);
  }
  bool valid()const{
-  if((historySource<1||historySource>7)||!snapshotCertified||!opaqueTwoSided||!completeCoverage||!numericsCertified||
+  if((historySource<1||historySource>9)||!snapshotCertified||!opaqueTwoSided||!completeCoverage||!numericsCertified||
    !sceneToken||!revision||!nodes.handle.valid()||!triangles.handle.valid()||nodes.handle.id==triangles.handle.id||
    !nodeCount||!triangleCount||rootIndex>=nodeCount||nodeCount>nodes.bytes/sizeof(SdfGpuNode)||triangleCount>triangles.bytes/sizeof(SdfGpuTriangle)||
    !maxVisits||maxVisits>65536)return false;
+  if(transmission()!=transmissionCertified||(transmission()&&!(transmissionTolerance>=0&&transmissionTolerance<=1)))return false;
   if(instanced()){
    if(!submissionFence||!instanceCount||instanceCount>65536||!instances.handle.valid()||instanceCount>instances.bytes/sizeof(HybridAoGpuInstanceRecord)||
       instances.handle.id==nodes.handle.id||instances.handle.id==triangles.handle.id)return false;
@@ -61,23 +64,26 @@ struct alignas(16) HybridAoSoftwareTraceParams {
  float originPadding[4]; // BVH local origin xyz; conservative AABB padding
  float settings[4]; // absolute distance error, max interval width, barycentric guard, parallel guard
  uint32_t traversal[4]; // absolute root node, instance capacity, atlas texels, history source
+ float transmissionSettings[4]; // visibility/throughput interval tolerance, reserved
 };
-static_assert(sizeof(HybridAoSoftwareTraceParams)==64);
+static_assert(sizeof(HybridAoSoftwareTraceParams)==80);
 // Existing SDF BVH node/triangle ABI; AO uses a bounded segment traversal,
 // not nearest-point distance generation. Keep unknown on exhausted/invalid
 // traversal, on uncertain edges/grazing intersections and at segment ends.
 inline constexpr char hybridAoSoftwareTraceBody[]=R"S(
  if(i>=counts.x)return;
  Evidence e;e.distance=vec4(0.0);e.validity=uvec4(0u);outputs[i]=e;
-#ifdef AO_ALPHA_CUTOUT
+#ifdef AO_TRANSMISSION
+ if(traversal.w!=8u&&traversal.w!=9u)return;
+#elif defined(AO_ALPHA_CUTOUT)
  if(traversal.w!=6u&&traversal.w!=7u)return;
 #else
  if(traversal.w>=6u)return;
 #endif
 #ifdef AO_INSTANCED
- if(traversal.w!=5u&&traversal.w!=7u)return;
+ if(traversal.w!=5u&&traversal.w!=7u&&traversal.w!=9u)return;
 #else
- if(traversal.w==5u||traversal.w==7u)return;
+ if(traversal.w==5u||traversal.w==7u||traversal.w==9u)return;
 #endif
  Ray r=rays[i];float l=length(r.directionEpsilon.xyz),start=r.directionEpsilon.w,end=r.originMax.w;
  if(!(l>0.999&&l<1.001&&start>=0.0&&end>start&&end<=1e6))return;
@@ -85,6 +91,9 @@ inline constexpr char hybridAoSoftwareTraceBody[]=R"S(
  if(!(abs(o.x)<=1e6&&abs(o.y)<=1e6&&abs(o.z)<=1e6))return;
  uint stack[64];uint top=1u,visits=0u;stack[0]=traversal.x;
  bool found=false,uncertain=false;float best=end;
+#ifdef AO_TRANSMISSION
+ vec2 visibilityInterval=vec2(1.0),throughputInterval=vec2(1.0);uint layers=0u;
+#endif
  float dirLength=1.0,localPlaneError=settings.x;
 #ifdef AO_INSTANCED
  vec3 worldO=o,worldD=d;bool inInstance=false;uint blasBase=0u;
@@ -162,10 +171,30 @@ inline constexpr char hybridAoSoftwareTraceBody[]=R"S(
   }
  }
  if(uncertain)return;
+#ifdef AO_TRANSMISSION
+ if(found){
+  vec2 f=vec2(max(start,best-settings.x),min(end,best+settings.x))/end;
+  f=f*f*(vec2(3.0)-2.0*f);
+  visibilityInterval=clamp(visibilityInterval*f+vec2(-1e-5,1e-5),vec2(0.0),vec2(1.0));
+  throughputInterval=vec2(0.0);
+ }
+ float tol=transmissionSettings.x;
+ if(!(tol>=0.0&&tol<=1.0&&visibilityInterval.x>=0.0&&visibilityInterval.x<=visibilityInterval.y&&
+      visibilityInterval.y<=1.0&&throughputInterval.x>=0.0&&throughputInterval.x<=throughputInterval.y&&
+      throughputInterval.y<=1.0&&visibilityInterval.y-visibilityInterval.x<=tol&&
+      throughputInterval.y-throughputInterval.x<=tol))return;
+ // Explicit fractional evidence: midpoint visibility, conservative lower /
+ // upper visibility, midpoint unweighted scalar transmission. Never a
+ // certified nearest hit. Weighted resolve must opt in to this ABI mode.
+ e.distance=vec4((visibilityInterval.x+visibilityInterval.y)*0.5,visibilityInterval,
+                 (throughputInterval.x+throughputInterval.y)*0.5);
+ e.validity=uvec4(1u,2u,1u,0u);
+#else
  if(found){
   float lo=max(start,best-settings.x),hi=min(end,best+settings.x);
   if(hi-lo<=settings.y){e.distance.x=lo+(hi-lo)*0.5;e.validity=uvec4(1u,1u,1u,0u);}
  }else e.validity.x=1u;
+#endif
  outputs[i]=e;
 )S";
 inline std::string hybridAoSoftwareTraceBodyFor(bool alpha){
@@ -177,10 +206,11 @@ inline std::string hybridAoSoftwareTraceBodyFor(bool alpha){
  }
  return body;
 }
-inline std::string hybridAoSoftwareTraceGLSL(bool instanced=false,bool alpha=false){
+inline std::string hybridAoSoftwareTraceGLSL(bool instanced=false,bool alpha=false,bool transmission=false){
+ if(transmission&&!alpha)return {};
  const auto body=hybridAoSoftwareTraceBodyFor(alpha);if(body.empty())return {};
  return std::string("#version 450\n")+(instanced?"#define AO_INSTANCED 1\n":"")+
-  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+R"S(
+  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+(transmission?"#define AO_TRANSMISSION 1\n":"")+R"S(
 layout(local_size_x=64) in;
 struct Triangle{vec4 a,b,c;};struct Node{vec4 lo,hi;uvec4 links;};
 struct Ray{vec4 originMax,directionEpsilon;};struct Evidence{vec4 distance;uvec4 validity;};
@@ -197,13 +227,14 @@ struct AlphaTriangle{vec4 uv01,uv2Alpha01,alpha2CutoffError;uvec4 page;};
 layout(std430,binding=5) readonly buffer AT{AlphaTriangle alphaTriangles[];};
 layout(std430,binding=6) readonly buffer AC{uint alphaTexels[];};
 #endif
-layout(std140,binding=8) uniform Params{uvec4 counts;vec4 originPadding,settings;uvec4 traversal;};
+layout(std140,binding=8) uniform Params{uvec4 counts;vec4 originPadding,settings;uvec4 traversal;vec4 transmissionSettings;};
 )S"+(alpha?hybridAoAlphaTraceMath:"")+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+body+"}";
 }
-inline std::string hybridAoSoftwareTraceMetal(bool instanced=false,bool alpha=false){
+inline std::string hybridAoSoftwareTraceMetal(bool instanced=false,bool alpha=false,bool transmission=false){
+ if(transmission&&!alpha)return {};
  const auto body=hybridAoSoftwareTraceBodyFor(alpha);if(body.empty())return {};
  return std::string(instanced?"#define AO_INSTANCED 1\n":"")+
-  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+R"S(#include <metal_stdlib>
+  (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+(transmission?"#define AO_TRANSMISSION 1\n":"")+R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3
@@ -211,7 +242,7 @@ using namespace metal;
 #define uvec4 uint4
 struct Triangle{float4 a,b,c;};struct Node{float4 lo,hi;uint4 links;};
 struct Ray{float4 originMax,directionEpsilon;};struct Evidence{float4 distance;uint4 validity;};
-struct Params{uint4 counts;float4 originPadding,settings;uint4 traversal;};
+struct Params{uint4 counts;float4 originPadding,settings;uint4 traversal;float4 transmissionSettings;};
 #ifdef AO_INSTANCED
 struct Instance{float4 i0,i1,i2,metrics;};
 #endif
@@ -228,15 +259,16 @@ kernel void aoSoftwareTrace(const device Triangle* triangles [[buffer(0)]],const
  const device AlphaTriangle* alphaTriangles [[buffer(5)]],const device uint* alphaTexels [[buffer(6)]],
 #endif
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
- uint4 counts=p.counts,traversal=p.traversal;float4 originPadding=p.originPadding,settings=p.settings;
+ uint4 counts=p.counts,traversal=p.traversal;float4 originPadding=p.originPadding,settings=p.settings,transmissionSettings=p.transmissionSettings;
 )S"+body+"}";
 }
-inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool instanced=false,bool alpha=false){
+inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool instanced=false,bool alpha=false,bool transmission=false){
  if(!dev.gpuHealthy()||!dev.supportsCompute()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto g=hybridAoSoftwareTraceGLSL(instanced,alpha),m=hybridAoSoftwareTraceMetal(instanced,alpha);
+ auto g=hybridAoSoftwareTraceGLSL(instanced,alpha,transmission),m=hybridAoSoftwareTraceMetal(instanced,alpha,transmission);
  if(g.empty()||m.empty())return {};
  gfx::ComputeDesc d{};
- d.glsl=g.c_str();d.msl=m.c_str();d.label=alpha?(instanced?"LumaWeave instanced cutout BVH AO":"LumaWeave cutout BVH AO"):
+ d.glsl=g.c_str();d.msl=m.c_str();d.label=transmission?(instanced?"LumaWeave instanced transmission BVH AO":"LumaWeave transmission BVH AO"):
+  alpha?(instanced?"LumaWeave instanced cutout BVH AO":"LumaWeave cutout BVH AO"):
   instanced?"LumaWeave instanced software BVH AO":"LumaWeave software BVH AO";
  d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return dev.createCompute(d);
 }
@@ -256,7 +288,8 @@ inline bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,
   for(unsigned j=0;j<i;++j)if(b[j].handle.valid()&&b[i].handle.id==b[j].handle.id)return false;
  }
  HybridAoSoftwareTraceParams u{{count,s.triangleCount,s.nodeCount,s.maxVisits},
-  {s.origin[0],s.origin[1],s.origin[2],s.boundsPadding},{error,tolerance,s.barycentricGuard,s.parallelGuard},{s.rootIndex,s.instanceCount,s.alphaTexelCount,s.historySource}};
+  {s.origin[0],s.origin[1],s.origin[2],s.boundsPadding},{error,tolerance,s.barycentricGuard,s.parallelGuard},{s.rootIndex,s.instanceCount,s.alphaTexelCount,s.historySource},
+  {s.transmissionTolerance,0,0,0}};
  if(!dev.beginCompute(p))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
  for(unsigned i=0;i<bindings;++i)if(i!=4||s.instanced())dev.setComputeBuffer(i,b[i].handle);
