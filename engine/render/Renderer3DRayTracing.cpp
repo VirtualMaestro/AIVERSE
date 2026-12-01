@@ -102,9 +102,9 @@ bool Renderer3D::beginAutomaticOpaqueAoGeometry(const hybrid::HybridAoAutomaticC
     try{
         if(!automaticAoCapture_)automaticAoCapture_=std::make_shared<hybrid::HybridAoRendererCapture>();
         if(!automaticAoCapture_->begin(*dev_,settings))return false;
-        setOpaqueAoGpuGeometryProvider([this](uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
+        opaqueAoGpuGeometryProvider_=[this](uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
             return publishAutomaticOpaqueAoGeometry(token,out);
-        });
+        };
         return true;
     }catch(...){cancelAutomaticOpaqueAoGeometry();return false;}
 }
@@ -113,7 +113,7 @@ hybrid::HybridAoAutomaticCaptureStats Renderer3D::automaticOpaqueAoStats()const{
 }
 void Renderer3D::resetAutomaticOpaqueAoGeometry() noexcept {
     if(automaticAoCapture_)automaticAoCapture_->resetScene();
-    automaticAoProviders_=false;automaticAoCaptureAllowed_=false;
+    automaticAoCaptureAllowed_=false;
 }
 void Renderer3D::cancelAutomaticOpaqueAoGeometry() noexcept{
     if(automaticAoCapture_&&automaticAoCapture_->enabled()){
@@ -125,7 +125,13 @@ void Renderer3D::invalidateAutomaticAoModels(){
 }
 void Renderer3D::releaseAutomaticAoCapture(){
     if(automaticAoCapture_&&dev_)automaticAoCapture_->shutdown(*dev_);
+    if(automaticAoCapture_&&automaticAoCapture_->enabled())opaqueAoGpuGeometryProvider_={};
     automaticAoCapture_.reset();resetAutomaticOpaqueAoGeometry();
+}
+void Renderer3D::captureAutomaticAoModel(const ModelDraw& d,bool deformableStream) noexcept{
+    if(!automaticAoCaptureActive())return;
+    try{collectRayTracingModel(d,deformableStream,false,true);}
+    catch(...){automaticAoCapture_->reject();}
 }
 bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
     if(!automaticAoCaptureActive()||!dev_)return false;
@@ -139,8 +145,6 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
         // Providers may add sources even with native RT disabled. When a native
         // scene is already collecting this view, deliver the same provider
         // records to both consumers rather than invoking it a second time.
-        automaticAoProviders_=true;
-        struct EndProviders{bool& flag;~EndProviders(){flag=false;}} end{automaticAoProviders_};
         if(!rtScene_||!rtProvidersCalled_){
             for(auto& [id,provider]:rtProviders_){(void)id;provider(*this);}
             if(rtScene_)rtProvidersCalled_=true;
@@ -149,7 +153,6 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
             // consumed the provider records. Do not silently omit them.
             capture.reject();return false;
         }
-        automaticAoProviders_=false;
         for(const auto& it:items_){
             if(!it.mesh){capture.reject();break;}
             const bool nonOpaque=(it.flags&(kDrawWaterSurface|kDrawTransparent|kDrawFadeDepth))||it.color.w<.99f;
@@ -218,7 +221,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
     if(!drawn.model){reject();return;}
     if(capture){
         if(!std::isfinite(drawn.tint.w)||drawn.dissolve!=0||
-           (drawn.flags&kDrawActorReveal)||drawn.useVertexParameters||
+           (drawn.flags&kDrawActorReveal)||drawn.useVertexParameters||drawn.maxVertexOffsetMetres!=0||
            drawn.model->bspVisibility||
            (drawn.variant<0&&!drawn.model->materialTechniques.bySource.empty())){
             reject();return;
