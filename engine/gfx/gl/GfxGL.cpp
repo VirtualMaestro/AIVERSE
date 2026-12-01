@@ -148,7 +148,7 @@ struct GLTexture {
     TextureDimension dimension = TextureDimension::Texture2D;
     GLenum target = GL_TEXTURE_2D;
     int w = 0, h = 0, depth = 1, layers = 1, levels = 1, samples = 1;
-    bool mips = false, compressed = false, renderTarget = false, compare = false;
+    bool mips = false, compressed = false, renderTarget = false, compare = false, storage = false;
     bool renderbuffer = false; // GL ES3 portability: multisample storage cannot be sampled
 };
 struct GLTextureView { uint32_t parentId = 0; };
@@ -367,7 +367,7 @@ public:
             item.mipLevels = tex.levels;
             item.sampleCount = tex.samples;
             item.renderTarget = tex.renderTarget;
-            item.storage = false; // GL storage images currently unsupported
+            item.storage = tex.storage;
             TextureDesc d;
             d.width = item.width; d.height = item.height; d.depth = item.depth;
             d.arrayLayers = item.arrayLayers; d.dimension = item.dimension;
@@ -475,6 +475,9 @@ public:
 
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
     bool supportsCompute()const override{return compute_.supports()&&gpuHealthy();}
+    bool supportsStorageTexture(PixelFormat format,TextureDimension dimension)const override{
+        return gpuHealthy()&&hdr_&&compute_.imageOutput()&&format==PixelFormat::RGBA16F&&dimension==TextureDimension::Texture2D;
+    }
     bool supportsGlesComputeResources(uint32_t b,uint32_t t)const override{return gpuHealthy()&&compute_.resources(b,t);}
     bool supportsStorageUniformCompute(uint32_t slots)const override{
         // Native contiguous StorageUniforms contract, binding 8 reserved.
@@ -494,6 +497,10 @@ public:
     void setComputeTexture(int slot,TextureHandle h)override{
         const auto* t=textures_.get(h.id);
         compute_.texture(slot,t&&!t->renderbuffer&&!t->compare&&t->target==GL_TEXTURE_2D?t->id:0);
+    }
+    bool bindComputeStorageTexture(int slot,TextureHandle h)override{
+        const auto* t=textures_.get(h.id);
+        return compute_.image(slot,t&&t->storage&&t->fmt==PixelFormat::RGBA16F&&t->target==GL_TEXTURE_2D&&t->levels==1&&t->samples==1?t->id:0);
     }
     void setComputeUniforms(const void* p,size_t bytes)override{compute_.uniforms(p,bytes);}
     bool dispatchChecked(uint32_t x,uint32_t y=1)override{
@@ -762,9 +769,9 @@ public:
             t.samples = d.sampleCount; t.renderTarget = true; t.renderbuffer = true;
             return {textures_.add(t)};
         }
-        if (d.storage) {
-            error_ = "GL: storage images are unsupported";
-            return {};
+        if (d.storage&&(!supportsStorageTexture(d.format,d.dimension)||d.sampleCount!=1||d.compare||
+                         d.mipmaps||d.mipLevels>1||d.levelCount||d.data||!d.renderTarget)) {
+            error_ = "GL: unsupported storage image descriptor";return {};
         }
         if (d.format == PixelFormat::RGBA16F && !hdr_) { error_ = "RGBA16F rendering unsupported"; return {}; }
         if (d.renderTarget && isExtendedDataTextureFormat(d.format)) {
@@ -814,7 +821,7 @@ public:
                 glPixelStorei(SkipImages,images);
             }
         } scopedUnpack;
-        GLTexture t; t.fmt = d.format; t.w = d.width; t.h = d.height;t.compare=d.compare;
+        GLTexture t; t.fmt = d.format; t.w = d.width; t.h = d.height;t.compare=d.compare;t.storage=d.storage;
         t.renderTarget = d.renderTarget || d.format == PixelFormat::Depth;
         t.mips = d.levelCount==0 && d.mipmaps && d.format != PixelFormat::Depth &&
                  d.format != PixelFormat::RGBA16F &&
@@ -869,7 +876,15 @@ public:
             }
             return {textures_.add(t)};
         }
-        if (d.format == PixelFormat::Depth) {
+        if(d.storage){
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+            // ES image bindings require immutable storage. The only admitted
+            // format is single-level RGBA16F, also validated as a render target.
+            glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA16F,d.width,d.height);
+#else
+            glDeleteTextures(1,&t.id);return {};
+#endif
+        }else if (d.format == PixelFormat::Depth) {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, d.width, d.height, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
             if (d.compare) {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
@@ -2209,7 +2224,21 @@ public:
 
     bool copyColor(TextureHandle from, TextureHandle to) override {
         auto* dst = textures_.get(to.id);
-        if (!dst || dst->renderbuffer || dst->fmt != PixelFormat::RGBA8) return false;
+        if (!dst || dst->renderbuffer || (dst->fmt != PixelFormat::RGBA8&&dst->fmt!=PixelFormat::RGBA16F)) return false;
+        const bool hdr=dst->fmt==PixelFormat::RGBA16F;
+        if(hdr){
+            // No format conversion, feedback alias or default framebuffer
+            // for HDR. Both single-sample color attachments must be exact.
+            const auto* src=textures_.get(from.id);
+            if(!gpuHealthy()||!frameActive_||inPass_||!hdr_||!src||from==to||src->renderbuffer||
+               src->fmt!=dst->fmt||!src->renderTarget||!dst->renderTarget||
+               src->dimension!=TextureDimension::Texture2D||dst->dimension!=TextureDimension::Texture2D||
+               src->samples!=1||dst->samples!=1||src->w!=dst->w||src->h!=dst->h)return false;
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+            if(compute_.active())return false;
+            if(src->storage)compute_.memoryBarrier();
+#endif
+        }
         int sw = fbW_, sh = fbH_;
         if (from.valid()) {
             auto* src = textures_.get(from.id);
@@ -2217,14 +2246,19 @@ public:
             sw = src->w; sh = src->h;
         }
         if (sw != dst->w || sh != dst->h) return false;
+        drainPendingGlErrors();if(!gpuHealthy())return false;
         // a blit (not glCopyTexSubImage2D): converts RGB8 / multisampled default framebuffers too
         const GLuint readFbo = from.valid() ? framebufferFor(from.id, 0) : 0, drawFbo = framebufferFor(to.id, 0);  // may bind while creating
         glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
         glDisable(GL_SCISSOR_TEST);
-        glBlitFramebuffer(0, 0, sw, sh, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        const bool complete=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE&&
+                            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        if(complete)glBlitFramebuffer(0, 0, sw, sh, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        const auto e=glGetError();if(e==0x0507)gpuTimelineFailed_=true;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         invalidateGlState();
+        if(!complete||e!=GL_NO_ERROR){error_="GL color copy failed";return false;}
         return true;
     }
 
