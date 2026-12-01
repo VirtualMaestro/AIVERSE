@@ -79,3 +79,9 @@ export function buildStatusShown(label: string, phase: BuildPhase, endedAt: numb
 export function lastLogLines(log: string, count = 4): string[] {
   return log.split('\n').map(line => line.trimEnd()).filter(Boolean).slice(-count);
 }
+/** What a build-log poll means for the status bar. A short run can start and end between two polls:
+ * `runs` then grows although `running` was never seen. `seen` is null before the first poll. */
+export function buildRunChange(seen: { running: boolean; runs: number } | null, next: { running: boolean; runs: number }) {
+  const missed = !!seen && !seen.running && !next.running && next.runs > seen.runs;
+  return { started: (next.running && !seen?.running) || missed, ended: !next.running && (!!seen?.running || missed) };
+}

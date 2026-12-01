@@ -3,7 +3,7 @@ import { CheckCircle2, CircleAlert, ExternalLink, Square, XCircle } from 'lucide
 import { invoke } from '../bridge';
 import { StudioButton, StudioLoader } from '../ui';
 import { closeOnWindowFocusLoss } from '../ui/focusLoss';
-import { buildPhase, buildStatusShown, buildSteps, buildTitle, lastLogLines, nativeBuildProgress } from '../panels/buildLogic';
+import { buildPhase, buildRunChange, buildStatusShown, buildSteps, buildTitle, lastLogLines, nativeBuildProgress } from '../panels/buildLogic';
 import { useBuildTranscript } from '../panels/useBuildTranscript';
 
 const LOG_TAIL = 16 * 1024;
@@ -21,15 +21,19 @@ export default function BuildStatus({ project, onOpenBuild }: { project: string;
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState('');
-  const wasRunning = useRef(false);
+  const seen = useRef<{ running: boolean; runs: number } | null>(null);
+  const initial = useRef(state); // the hook's empty state, before the first poll
+  const lastStep = useRef('');
   const root = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { setStartedAt(0); setOpen(false); wasRunning.current = false; }, [project]);
+  useEffect(() => { setStartedAt(0); setOpen(false); seen.current = null; }, [project]);
   useEffect(() => {
-    if (state.running && !wasRunning.current) { setStartedAt(Date.now()); setEndedAt(0); setDismissed(false); setError(''); }
-    if (!state.running && wasRunning.current) setEndedAt(Date.now());
-    wasRunning.current = state.running;
-  }, [state.running]);
+    if (state === initial.current) return;
+    const change = buildRunChange(seen.current, state);
+    if (change.started) { setStartedAt(Date.now()); setEndedAt(0); lastStep.current = ''; setDismissed(false); setError(''); }
+    if (change.ended) setEndedAt(Date.now());
+    seen.current = { running: state.running, runs: state.runs };
+  }, [state]);
 
   const phase = buildPhase(state.running, state.runs, state.exitCode, state.text, state.cancelled);
   const end = endedAt || now; // the render that sees the build stop comes before the effect that records the end
@@ -68,8 +72,9 @@ export default function BuildStatus({ project, onOpenBuild }: { project: string;
 
   if (!shown) return null;
   const title = buildTitle(phase, state.label);
-  const steps = buildSteps(state.text);
-  const step = steps[steps.length - 1] ?? '';
+  // The `==> step` line scrolls out of the log tail during a long compile: keep the last one seen.
+  const step = buildSteps(state.text).at(-1) || lastStep.current;
+  lastStep.current = step;
   const progress = state.running ? nativeBuildProgress(state.text) : null;
   const elapsed = Math.max(0, Math.floor(((state.running ? now : end) - startedAt) / 1000));
   const time = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0');

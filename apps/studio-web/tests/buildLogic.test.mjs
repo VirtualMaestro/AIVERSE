@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILD_STATUS_LINGER_MS, buildErrors, buildPhase, buildStatusShown, buildSteps, buildTitle, formatBytes, lastLogLines, missingToolchain, nativeBuildProgress, runTarget } from '../src/panels/buildLogic.ts';
+import { BUILD_STATUS_LINGER_MS, buildErrors, buildPhase, buildRunChange, buildStatusShown, buildSteps, buildTitle, formatBytes, lastLogLines, missingToolchain, nativeBuildProgress, runTarget } from '../src/panels/buildLogic.ts';
 
 test('native build progress follows the most recent valid generator output', () => {
   assert.deepEqual(nativeBuildProgress('[0/2] Re-checking directories\n[125/1770] Building Model.cpp.o\nwarning: unused'), {
@@ -66,4 +66,15 @@ test('buildStatusShown: running and failures stay, success fades, estimates neve
 test('lastLogLines keeps the last non-empty lines', () => {
   assert.deepEqual(lastLogLines('a\n\nb  \nc\nd\ne\n', 3), ['c', 'd', 'e']);
   assert.deepEqual(lastLogLines(''), []);
+});
+
+test('buildRunChange: start, end, and a short run that finished between two polls', () => {
+  const none = { started: false, ended: false };
+  assert.deepEqual(buildRunChange(null, { running: false, runs: 3 }), none); // first poll: an old result is not news
+  assert.deepEqual(buildRunChange(null, { running: true, runs: 3 }), { started: true, ended: false });
+  assert.deepEqual(buildRunChange({ running: false, runs: 3 }, { running: true, runs: 3 }), { started: true, ended: false });
+  assert.deepEqual(buildRunChange({ running: true, runs: 3 }, { running: true, runs: 3 }), none);
+  assert.deepEqual(buildRunChange({ running: true, runs: 3 }, { running: false, runs: 4 }), { started: false, ended: true });
+  assert.deepEqual(buildRunChange({ running: false, runs: 4 }, { running: false, runs: 5 }), { started: true, ended: true });
+  assert.deepEqual(buildRunChange({ running: false, runs: 5 }, { running: false, runs: 5 }), none);
 });
