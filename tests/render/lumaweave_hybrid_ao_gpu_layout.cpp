@@ -41,6 +41,7 @@ class RecordingDevice final : public gfx::Device {
  struct Buffer {size_t size{};uint64_t lastUse{};};
  gfx::DeviceInfo info_{};
  std::map<uint32_t,Buffer> buffers_;
+ std::map<uint32_t,gfx::TextureInfo> textures_;
  std::map<uint32_t,std::string> pipelines_;
  uint32_t next_{1};gfx::ComputeHandle active_{};
  std::array<gfx::BufferHandle,7> bindings_{};
@@ -93,9 +94,14 @@ public:
   if(!malformed){bytes.resize(read.bytes);for(size_t i=0;i<read.bytes;i+=sizeof sample)std::memcpy(bytes.data()+i,&sample,sizeof sample);}
   read.callback(std::move(bytes));return true;
  }
- gfx::TextureHandle createTexture(const gfx::TextureDesc&)override{return {next_++};}
+ gfx::TextureHandle createTexture(const gfx::TextureDesc& td)override{
+  const auto id=next_++;textures_[id]={td.width,td.height,td.format};return {id};
+ }
+ bool textureInfo(gfx::TextureHandle h,gfx::TextureInfo& out)const override{
+  auto it=textures_.find(h.id);if(it==textures_.end())return false;out=it->second;return true;
+ }
  void updateTexture(gfx::TextureHandle,int,int,int,int,const void*,int)override{}
- void destroyTexture(gfx::TextureHandle)override{}
+ void destroyTexture(gfx::TextureHandle h)override{textures_.erase(h.id);}
  gfx::ShaderHandle createShader(const gfx::ShaderDesc&)override{return {};}
  void destroyShader(gfx::ShaderHandle)override{}
  gfx::PipelineHandle createPipeline(const gfx::PipelineDesc&)override{return {};}
@@ -411,6 +417,130 @@ template<class Check>void alphaCaptureRegression(Check&& check,gfx::Backend back
   "exact cutout identity shares only matching alpha semantics");
  d.completed=1;capture.shutdown(d);d.destroyBuffer(vb);d.destroyBuffer(ib);
  check(!d.badLifetime&&!d.badBindings,"automatic cutout source lifetime");
+}
+
+template<class Check>void resourceAlphaRegression(Check&& check,gfx::Backend backend){
+ using namespace aiverse::render;
+ RecordingDevice d(backend);HybridAoAutoAlphaAtlas registry;
+ const auto before=modelAlphaCoverageBytes.load();
+ {
+  const std::array<uint8_t,16> rgba{0,0,0,0,0,0,0,255,0,0,0,128,0,0,0,64};
+  auto lease=retainModelAlphaCoverage(2,2,rgba,false,true,true,15,250);
+  check(lease&&lease->alpha==std::vector<uint8_t>{0,255,128,64}&&lease->hasMips&&
+    lease->mipLo==0&&lease->mipHi==255,"retain uploaded alpha independent of colour storage");
+  check(!retainModelAlphaCoverage(3,2,rgba,false,true,true),"reject invalid image byte extent");
+  const std::array<uint8_t,8> solid{1,2,3,200,4,5,6,200};
+  auto constant=retainModelAlphaCoverage(2,1,solid,true,false,false);
+  check(constant&&constant->alpha.size()==1&&constant->alpha.front()==200,"constant coverage uses one byte");
+  HybridAoResourceAlphaPolicy policy{};policy.enabled=true;policy.maxTexels=16;policy.maxPages=4;
+  policy.mode=HybridAoResourceAlphaMode::BaseLevel;
+  check(registry.begin(10,policy),"resource atlas begin");
+  Model m;Material mat{};mat.alpha=AlphaMode::Mask;
+  auto white=registry.resolve(d,m,mat);
+  check(white&&white->offset==0&&white->width==1,"untextured mask uses white coverage");
+  mat.baseTex=0;m.images.resize(2);auto& img=m.images[0];
+  img.width=img.height=2;img.repeat=true;img.nearest=false;img.rayAlphaCoverage=lease;
+  gfx::TextureDesc td{};td.width=td.height=2;
+  img.tex=d.createTexture(td);img.rayAlphaTexture=img.tex;
+  auto page=registry.resolve(d,m,mat);
+  check(page&&page->offset==1&&page->width==2&&page->height==2&&
+    page->flags==(kHybridAoAlphaRepeatU|kHybridAoAlphaRepeatV),"resource texture page resolves live uploaded lease");
+  m.images[1]=img;mat.baseTex=1;auto shared=registry.resolve(d,m,mat);
+  check(page&&shared&&shared->offset==page->offset&&registry.pageCount()==1,"shared texture lease deduplicates alpha pages");
+  auto first=registry.seal();
+  check(first&&first->appendOnly&&first->texels==std::vector<uint32_t>{65535,0,65535,32896,16448},"base-level atlas has exact uploaded alpha");
+  check(registry.begin(10,policy),"next resource view");
+  check(registry.resolve(d,m,mat).has_value()&&registry.seal()==first,"unchanged resource view reuses immutable atlas identity");
+  check(registry.begin(10,policy),"virtual alpha view");
+  mat.baseTex=0;img.virtualFallbackMaxDimension=1;img.virtualFallbackPreserveAlpha=true;
+  td.format=gfx::PixelFormat::R8;img.virtualAlphaMask=d.createTexture(td);
+  check(!registry.resolve(d,m,mat),"VT alpha must match retained provenance");
+  img.rayAlphaTexture=img.virtualAlphaMask;
+  auto vt=registry.resolve(d,m,mat);
+  check(vt&&page&&vt->offset==page->offset,"full-resolution virtual coverage, not colour fallback");
+  img.virtualAlphaMask={};check(!registry.resolve(d,m,mat),"missing VT mask refused");
+  registry.cancel();
+  check(registry.begin(10,policy),"cancelled draft can retry");
+  auto extra=registry.resolveCoverage(constant);
+  check(extra&&extra->offset==5&&extra->width==1&&extra->height==1,"new texture appends compact page");
+  registry.cancel();
+  check(registry.begin(10,policy)&&registry.seal()==first,"cancelled capture does not publish atlas changes");
+  check(registry.begin(10,policy),"streaming replacement view");
+  extra=registry.resolveCoverage(constant);auto second=registry.seal();
+  check(extra&&second&&first&&second!=first&&second->revision>first->revision&&
+   second->texels.size()==6&&std::equal(first->texels.begin(),first->texels.end(),second->texels.begin()),
+   "stream-in publishes new immutable atlas with exact old prefix");
+  m.images[1].invalidateRayAlphaCoverage();mat.baseTex=1;
+  check(registry.begin(10,policy)&&!registry.resolve(d,m,mat),"missing provenance after in-place invalidation refuses capture");
+  registry.cancel();
+  policy.mode=HybridAoResourceAlphaMode::AllMipsEnvelope;++policy.epoch;
+  check(registry.begin(10,policy),"explicit mip policy epoch reset");
+  auto envelope=registry.resolveCoverage(lease);auto third=registry.seal();
+  check(envelope&&envelope->width==1&&envelope->height==1&&third&&third->texels.size()==2&&
+   third->texels[1]==65280u,"all-mip policy conservatively envelopes mixed alpha");
+  policy.maxTexels=1;++policy.epoch;
+  check(registry.begin(10,policy)&&!registry.resolveCoverage(lease)&&registry.texelCount()==1,
+   "bounded atlas admission refuses page without mutating registry");
+  registry.reset();
+ }
+ check(modelAlphaCoverageBytes.load()==before,"coverage CPU lease accounting returns to baseline");
+}
+template<class Check>void appendAtlasRegression(Check&& check,gfx::Backend backend,bool spatial){
+ RecordingDevice d(backend);HybridAoRegionalOwner owner;
+ gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.size=3*60;
+ const auto vb=d.createBuffer(bd);bd.size=12;const auto ib=d.createBuffer(bd);
+ HybridAoGpuIndexedSource mask{};mask.vertices={vb,180};mask.indices={ib,12};
+ mask.vertexCount=3;mask.indexCount=3;mask.storageBindable=true;
+ mask.alpha.enabled=mask.alpha.certified=true;mask.alpha.width=mask.alpha.height=1;
+ auto atlas=std::make_shared<HybridAoAlphaAtlas>();atlas->revision=1;atlas->certified=atlas->appendOnly=true;atlas->texels={65535};
+ HybridAoGpuGeometrySnapshot v{};v.sourceId=7;v.arenaTriangles=8;v.arenaNodes=16;
+ v.chunks={{10,1,1,1,{mask},1}};v.alphaAtlas=atlas;
+ v.ordering=spatial?HybridAoGpuOrdering::Morton:HybridAoGpuOrdering::SourceOrder;
+ auto& cert=v.certificate;cert.snapshotCertified=cert.opaqueTwoSided=cert.completeCoverage=cert.numericsCertified=cert.alphaCutoutCertified=true;
+ auto tick=[&](uint64_t token,uint64_t done){
+  d.fence=token;d.completed=done;v.submissionFence=token;cert.sceneToken=token;cert.geometryRevision=1;
+  for(auto& c:v.chunks)for(auto& s:c.sources)s.submissionFence=token;
+ };
+ const uint64_t base=(8+16)*48+8*64+(spatial?8*4:0);
+ const uint64_t scratch=spatial?64:0;
+ const auto tree=hybridAoGpuTreeLayout(1);
+ const uint64_t build=(spatial?hybridAoGpuMortonPlan(tree).buildWork+1:tree.work)+1+8;
+ tick(1,0);auto first=owner.publish(d,v,1,base+scratch+4,build+1);
+ check(first&&owner.stats().alphaAtlasUploads==1,"initial automatic atlas charges upload work");
+ bd.size=32;const auto ray=d.createBuffer(bd),ev=d.createBuffer(bd);const auto trace=createHybridAoSoftwareTrace(d,false,true);
+ if(first)check(dispatchHybridAoSoftwareTrace(d,trace,*first,{ray,32},{ev,32},1,0,.01f,first->visitWork()*first->maxVisits),
+  "old atlas trace encoded before stream-in");
+ const auto extend=[&](uint32_t value){
+  auto next=std::make_shared<HybridAoAlphaAtlas>(*v.alphaAtlas);
+  ++next->revision;next->texels.push_back(value);v.alphaAtlas=std::move(next);
+ };
+ v.chunks[0].sources.clear();extend(0);tick(2,0);
+ const uint64_t peak=base+scratch+12;
+ check(!owner.publish(d,v,2,peak-1,2)&&owner.status()==HybridAoPublicationStatus::BudgetExceeded,"old and new atlas charged at transient peak");
+ check(!owner.publish(d,v,2,peak,1)&&owner.status()==HybridAoPublicationStatus::BudgetExceeded,"append upload respects work budget");
+ auto second=owner.publish(d,v,2,peak,2);
+ check(first&&second&&second->alphaTexels.handle!=first->alphaTexels.handle&&second->alphaTexelCount==2&&
+  second->nodes.handle==first->nodes.handle&&second->triangles.handle==first->triangles.handle&&
+  owner.stats().topReused&&owner.stats().builtChunks==0&&owner.stats().reusedChunks==1&&
+  owner.stats().retiredAtlasBytes==4&&owner.stats().alphaAtlasUploads==1,"append atlas preserves in-flight BLAS and TLAS");
+ if(second)check(dispatchHybridAoSoftwareTrace(d,trace,*second,{ray,32},{ev,32},1,0,.01f,second->visitWork()*second->maxVisits),
+  "new atlas trace encoded while old atlas still live");
+ extend(128u*257u);tick(3,0);
+ auto third=owner.publish(d,v,3,base+scratch+24,3);
+ check(third&&owner.stats().retiredAtlasBytes==12&&owner.stats().topReused,"third in-flight atlas generation");
+ extend(42u*257u);tick(4,0);
+ check(!owner.publish(d,v,4,base+scratch+40,4)&&owner.status()==HybridAoPublicationStatus::InFlight,
+  "fourth in-flight atlas generation refused");
+ tick(4,2);auto fourth=owner.publish(d,v,4,base+scratch+40,4);
+ check(fourth&&owner.stats().retiredAtlasBytes==12&&owner.stats().topReused,"completed old atlas generations retire before append");
+ auto corrupt=std::make_shared<HybridAoAlphaAtlas>(*v.alphaAtlas);++corrupt->revision;corrupt->texels[0]=0;corrupt->texels.push_back(1);
+ v.alphaAtlas=corrupt;tick(5,2);
+ check(!owner.publish(d,v,5,base+scratch+64,5)&&owner.status()==HybridAoPublicationStatus::InFlight,
+  "changed old atlas prefix cannot reuse resident metadata");
+ d.completed=4;owner.trimCompleted(base+16,4);
+ check(owner.stats().retiredAtlasBytes==0,"completed old atlas storage released");
+ owner.shutdownAfterGpuIdle();d.destroyCompute(trace);d.destroyBuffer(ray);d.destroyBuffer(ev);d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!owner.bytes()&&!d.badLifetime&&!d.badBindings,"atlas generation retirement and shutdown");
 }
 
 template<class Check>void alphaRegionalRegression(Check&& check,gfx::Backend backend,bool spatial,bool instanced){
@@ -942,6 +1072,9 @@ int main(){
  alphaMaterialRegression(check);
  for(auto backend:{aiverse::gfx::Backend::Metal,aiverse::gfx::Backend::Vulkan}){
   alphaCaptureRegression(check,backend);
+  resourceAlphaRegression(check,backend);
+  appendAtlasRegression(check,backend,false);
+  appendAtlasRegression(check,backend,true);
   alphaRegionalRegression(check,backend,false,false);
   alphaRegionalRegression(check,backend,true,false);
   alphaRegionalRegression(check,backend,true,true);
