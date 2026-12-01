@@ -1,6 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridAoOwner.h"
 #include "LumaWeaveHybridAoComputeBackend.h"
+#include "HybridAoReactiveHistory.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,8 +18,9 @@ struct HybridAoTemporalSettings {
  uint64_t world{},camera{},epoch{},sceneRevision{},sequence{},memoryBudget{},workBudget{};
  float worldTolerance{0.15f},normalThreshold{0.9f},historyWeight{0.85f},minConfidence{0.5f};
  uint32_t maxFrames{16};
+ bool reactiveGeometryCertified{}; // camera-only reprojection outside changed source support
  bool valid()const{
-  return enabled&&(staticGeometryCertified!=motionGeometryCertified)&&world&&camera&&epoch&&sceneRevision&&sequence&&
+  return enabled&&(unsigned(staticGeometryCertified)+unsigned(motionGeometryCertified)+unsigned(reactiveGeometryCertified)==1)&&world&&camera&&epoch&&sceneRevision&&sequence&&
    memoryBudget>=3*80&&workBudget>=10&&worldTolerance>0&&worldTolerance<=1e6&&
    normalThreshold>=0&&normalThreshold<=1&&historyWeight>=0&&historyWeight<1&&
    minConfidence>0&&minConfidence<=1&&maxFrames>=1&&maxFrames<=64;
@@ -63,9 +65,11 @@ struct alignas(16) HybridAoTemporalUniforms {
  float previousViewProjection[16];
  uint32_t extent[4]; // low w,h, previous valid, flip Y
  float settings[4]; // distance, normal, blend, minimum confidence
- uint32_t control[4]; // max age, zero-to-one clip, motion mode, reserved
+ uint32_t control[4]; // max age, zero-to-one clip, motion mode, reactive box count
+ float reactiveLo[kHybridAoReactiveBoxes][4]{};
+ float reactiveHi[kHybridAoReactiveBoxes][4]{};
 };
-static_assert(sizeof(HybridAoTemporalUniforms)==112);
+static_assert(kHybridAoReactiveBoxes==8&&sizeof(HybridAoTemporalUniforms)==368);
 inline constexpr char hybridAoTemporalFunctions[]=R"S(
 bool aoValid(vec4 a,float minConfidence){
  return a.x>=0.0&&a.x<=1.0&&a.y>=minConfidence&&a.y<=1.0&&a.z>=0.0&&a.z<=a.w&&a.w<=1.0;
@@ -81,6 +85,9 @@ bool previousGuideValid(Motion m){
  float l=length(m.previousNormal.xyz);
  return m.previousPosition.w==1.0&&m.previousNormal.w==1.0&&l>0.99&&l<1.01&&
  abs(m.previousPosition.x)<=1e6&&abs(m.previousPosition.y)<=1e6&&abs(m.previousPosition.z)<=1e6;
+}
+bool inReactiveBox(vec3 p,vec3 lo,vec3 hi){
+ return p.x>=lo.x&&p.x<=hi.x&&p.y>=lo.y&&p.y<=hi.y&&p.z>=lo.z&&p.z<=hi.z;
 }
 bool closeGuide(vec3 a,vec3 an,vec3 b,vec3 bn,vec4 s){
  vec3 d=b-a;
@@ -102,6 +109,10 @@ inline constexpr char hybridAoTemporalBody[]=R"S(
   if(correspondence){priorPos=m.previousPosition.xyz;priorNormal=normalize(m.previousNormal.xyz);}
  }
  outH.positionAge=vec4(pos,1.0);outH.normal=vec4(n,1.0);
+ // Motion of a nearby OCCLUDER can invalidate history even when the
+ // receiver has not moved. Keep current evidence and seed fresh age.
+ for(uint k=0u;k<control.w;++k)
+  if(inReactiveBox(pos,REACTIVE_LO(k).xyz,REACTIVE_HI(k).xyz))correspondence=false;
  if(extent.z==1u&&correspondence){
   vec4 clip=previousViewProjection*vec4(priorPos,1.0);
   if(clip.w>1e-8){
@@ -111,7 +122,10 @@ inline constexpr char hybridAoTemporalBody[]=R"S(
    if(uv.x>=0.0&&uv.x<1.0&&uv.y>=0.0&&uv.y<1.0&&ndc.z>=(control.y==1u?0.0:-1.0)&&ndc.z<=1.0){
     uvec2 j=min(uvec2(uv*vec2(extent.xy)),extent.xy-uvec2(1u));
     History h=previous[j.y*extent.x+j.x];
-    if(h.positionAge.w>=1.0&&h.positionAge.w<=float(control.x)&&h.normal.w==1.0&&
+    bool priorStable=true;
+    for(uint k=0u;k<control.w;++k)
+     if(inReactiveBox(h.positionAge.xyz,REACTIVE_LO(k).xyz,REACTIVE_HI(k).xyz))priorStable=false;
+    if(priorStable&&h.positionAge.w>=1.0&&h.positionAge.w<=float(control.x)&&h.normal.w==1.0&&
        aoValid(h.ao.visibility,settings.w)&&(control.z==0u||sameIdentity(outH.identity,h.identity))&&
        closeGuide(priorPos,priorNormal,h.positionAge.xyz,h.normal.xyz,settings)){
      float lo=a.visibility.x,hi=lo;
@@ -152,7 +166,9 @@ layout(std430,binding=1) readonly buffer B{Receiver receivers[];};
 layout(std430,binding=2) readonly buffer C{History previous[];};
 layout(std430,binding=3) writeonly buffer D{History outputHistory[];};
 layout(std430,binding=4) readonly buffer E{Motion motion[];};
-layout(std140,binding=8) uniform Params{mat4 previousViewProjection;uvec4 extent;vec4 settings;uvec4 control;};
+layout(std140,binding=8) uniform Params{mat4 previousViewProjection;uvec4 extent;vec4 settings;uvec4 control;vec4 reactiveLo[8];vec4 reactiveHi[8];};
+#define REACTIVE_LO(k) reactiveLo[k]
+#define REACTIVE_HI(k) reactiveHi[k]
 )S")+hybridAoTemporalFunctions+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridAoTemporalBody+"}";
 }
 inline std::string hybridAoTemporalMetal(){
@@ -167,7 +183,9 @@ struct Ao{float4 visibility,bentNormal;};
 struct Receiver{float4 positionRadius,normalBias,settings;};
 struct History{Ao ao;float4 positionAge,normal;uint4 identity;};
 struct Motion{float4 previousPosition,previousNormal;uint4 identity;};
-struct Params{float4x4 previousViewProjection;uint4 extent;float4 settings;uint4 control;};
+struct Params{float4x4 previousViewProjection;uint4 extent;float4 settings;uint4 control;float4 reactiveLo[8];float4 reactiveHi[8];};
+#define REACTIVE_LO(k) p.reactiveLo[k]
+#define REACTIVE_HI(k) p.reactiveHi[k]
 )S")+hybridAoTemporalFunctions+R"S(
 kernel void cs_main(const device Ao* current [[buffer(0)]],const device Receiver* receivers [[buffer(1)]],
  const device History* previous [[buffer(2)]],device History* outputHistory [[buffer(3)]],
@@ -185,11 +203,17 @@ inline bool dispatchHybridAoTemporal(gfx::Device& dev,gfx::ComputeHandle p,Hybri
  HybridLightingBuffer prev,HybridLightingBuffer out,const HybridAoTemporalUniforms& u,uint64_t budget,
  HybridLightingBuffer motion={}){
  const uint64_t n=uint64_t(u.extent[0])*u.extent[1];
- if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!n||n>UINT32_MAX/4||n>budget/10||
+ if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!n||n>UINT32_MAX/4||
+  u.control[3]>kHybridAoReactiveBoxes||(u.control[2]&&u.control[3])||n>budget/(10+2ull*u.control[3])||
   u.extent[0]>16384||u.extent[1]>16384||u.extent[2]>1||u.extent[3]>1||u.control[1]>1||u.control[2]>1||
   !u.control[0]||u.control[0]>64||!(u.settings[0]>0&&u.settings[0]<=1e6&&u.settings[1]>=0&&u.settings[1]<=1&&
   u.settings[2]>=0&&u.settings[2]<1&&u.settings[3]>0&&u.settings[3]<=1))return false;
  for(float x:u.previousViewProjection)if(!std::isfinite(x))return false;
+ for(uint32_t i=0;i<u.control[3];++i){
+  HybridAoReactiveBox box{};
+  std::copy_n(u.reactiveLo[i],3,box.lo.begin());std::copy_n(u.reactiveHi[i],3,box.hi.begin());
+  if(!box.valid())return false;
+ }
  HybridLightingBuffer b[]={raw,receivers,prev,out};uint64_t stride[]={32,48,80,80};
  for(unsigned i=0;i<4;++i){
   if(!b[i].handle.valid()||n>b[i].bytes/stride[i])return false;
@@ -237,6 +261,7 @@ class HybridAoTemporalOwner {
  static bool sameSettings(const HybridAoTemporalSettings& a,const HybridAoTemporalSettings& b){
   return a.world==b.world&&a.camera==b.camera&&a.epoch==b.epoch&&a.sceneRevision==b.sceneRevision&&
    a.staticGeometryCertified==b.staticGeometryCertified&&a.motionGeometryCertified==b.motionGeometryCertified&&
+    a.reactiveGeometryCertified==b.reactiveGeometryCertified&&
    a.worldTolerance==b.worldTolerance&&a.normalThreshold==b.normalThreshold&&a.historyWeight==b.historyWeight&&
    a.minConfidence==b.minConfidence&&a.maxFrames==b.maxFrames;
  }
@@ -260,14 +285,17 @@ public:
  template<class Consumer>
  HybridAoTemporalResult run(gfx::Device& dev,HybridLightingBuffer raw,HybridLightingBuffer receivers,
   const HybridAoViewRequest& request,const HybridAoTemporalSettings& settings,const HybridAoReceiverParams& receiver,
-  const float (&viewProjection)[16],uint64_t tableRevision,Consumer&& consume,const HybridAoMotionInput& motion={},uint32_t traceSource=0){
+  const float (&viewProjection)[16],uint64_t tableRevision,Consumer&& consume,const HybridAoMotionInput& motion={},uint32_t traceSource=0,const HybridAoReactiveHistory& reactive={}){
   HybridAoTemporalResult result{};
   const uint64_t n=uint64_t(request.width)*request.height,completed=dev.gpuCompletedFence(),fence=dev.gpuSubmissionFence();
   if(busy_||quarantined_||(device_&&device_!=&dev))return result;
   if(!settings.valid()||!request.baseValid()||!request.completeCoverage||!tableRevision||traceSource>9||
+   !reactive.valid()||settings.reactiveGeometryCertified!=reactive.enabled()||
+   (reactive.enabled()&&(!reactive.matches(settings.world,settings.sceneRevision,settings.sequence)||
+    tableRevision!=reactive.revision||reactive.halo<double(request.radius)+request.bias+request.epsilon+request.distanceError+settings.worldTolerance))||
    !fence||fence<=completed||!dev.gpuHealthy()||!n||n>SIZE_MAX/80||n>settings.memoryBudget/(3*80)||
    (settings.motionGeometryCertified&&!motion.matches(settings,request.width,request.height,receiver.dimensions[2],receiver.dimensions[3]))||
-   n>settings.workBudget/10||request.width!=receiver.dimensions[0]||request.height!=receiver.dimensions[1]||
+   n>settings.workBudget/(10+2ull*reactive.count)||request.width!=receiver.dimensions[0]||request.height!=receiver.dimensions[1]||
    !raw.handle.valid()||!receivers.handle.valid()||n>raw.bytes/32||n>receivers.bytes/48){invalidate(settings.world,settings.camera);return result;}
   for(float x:viewProjection)if(!std::isfinite(x)){invalidate(settings.world,settings.camera);return result;}
   device_=&dev;
@@ -296,6 +324,7 @@ public:
   }
   bool history=e->valid&&e->lastSequence!=UINT64_MAX&&settings.sequence==e->lastSequence+1&&
    sameSettings(e->settings,settings)&&sameRequest(e->request,request)&&e->tableRevision==tableRevision&&e->traceSource==traceSource&&
+   (!reactive.enabled()||reactive.previousSequence==e->lastSequence)&&
    e->fullW==receiver.dimensions[2]&&e->fullH==receiver.dimensions[3]&&e->flip==receiver.flags[0]&&e->zeroToOne==receiver.flags[1]&&
    e->slots[e->active].fence<=fence;
   unsigned target=3;
@@ -308,6 +337,11 @@ public:
   u.extent[0]=request.width;u.extent[1]=request.height;u.extent[2]=history?1u:0u;u.extent[3]=receiver.flags[0];
   u.settings[0]=settings.worldTolerance;u.settings[1]=settings.normalThreshold;u.settings[2]=settings.historyWeight;u.settings[3]=settings.minConfidence;
   u.control[0]=settings.maxFrames;u.control[1]=receiver.flags[1];u.control[2]=settings.motionGeometryCertified?1u:0u;
+  u.control[3]=reactive.count;
+  for(uint32_t i=0;i<reactive.count;++i){
+   std::copy_n(reactive.boxes[i].lo.begin(),3,u.reactiveLo[i]);
+   std::copy_n(reactive.boxes[i].hi.begin(),3,u.reactiveHi[i]);
+  }
   // Even a partially encoded pass can touch bindings; retain both slots.
   busy_=true;
   e->slots[prev].fence=std::max(e->slots[prev].fence,fence);e->slots[target].fence=fence;e->valid=false;
