@@ -897,8 +897,9 @@ private:
         receiver.dimensions[2]=w;receiver.dimensions[3]=h;
         receiver.settings[0]=request.radius;receiver.settings[1]=request.bias;
         receiver.settings[2]=request.epsilon;receiver.settings[3]=request.clearDepth;
-        receiver.flags[2]=region.enabled?1u:0u;
+        receiver.flags[2]=region.enabled?1u:0u;receiver.flags[3]=region.boundedY?1u:0u;
         std::copy(region.bounds.begin(),region.bounds.end(),receiver.receiverBounds);
+        std::copy(region.yBounds.begin(),region.yBounds.end(),receiver.receiverYBounds);
         receiver.flags[0]=d.info().renderTargetFlipY?1u:0u;
         receiver.flags[1]=d.info().clipDepthZeroToOne?1u:0u;
         return receiver;
@@ -916,7 +917,9 @@ private:
         u.settings[2]=input.worldDistanceTolerance;u.settings[3]=input.normalThreshold;
         u.flags[0]=receiver.flags[0];u.flags[1]=receiver.flags[1];u.flags[2]=input.darkenOnly?1u:0u;u.flags[3]=temporal?1u:0u;u.depthSettings[0]=receiver.settings[3];u.depthSettings[1]=input.referenceSurface.valid()?1.f:0.f;
         u.depthSettings[2]=input.receiverRegion.enabled?1.f:0.f;
+        u.depthSettings[3]=input.receiverRegion.boundedY?1.f:0.f;
         std::copy(input.receiverRegion.bounds.begin(),input.receiverRegion.bounds.end(),u.receiverBounds);
+        std::copy(input.receiverRegion.yBounds.begin(),input.receiverRegion.yBounds.end(),u.receiverYBounds);
         // Fence the pipeline even if dispatch or copy fails after encoding.
         graphicsUse_.markUsed(lumaWeaveSubmittedFence(d));
         if(!hybrid::dispatchHybridAoComposite(d,nativeAoCompositePipeline_,color,

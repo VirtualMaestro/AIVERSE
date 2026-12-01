@@ -66,13 +66,15 @@ struct alignas(16) HybridAoCompositeUniforms {
  uint32_t extent[4]; // full w,h, low w,h
  float settings[4]; // strength, plane threshold, distance threshold, normal threshold
  uint32_t flags[4]; // flip Y, zero-to-one depth, darken only, history layout
- float depthSettings[4]; // clear depth, original/replay match, region enabled, reserved
+ float depthSettings[4]; // clear depth, original/replay match, region enabled, vertical bound
  float receiverBounds[4]{};
+ float receiverYBounds[4]{};
 };
-static_assert(sizeof(HybridAoCompositeUniforms)==144);
+static_assert(sizeof(HybridAoCompositeUniforms)==160);
 inline constexpr char hybridAoCompositeGuide[]=R"S(
-bool regionContains(vec3 p,vec4 b,float enabled){
- return enabled==0.0||(p.x>b.x&&p.z>b.y&&p.x<b.z&&p.z<b.w);
+bool regionContains(vec3 p,vec4 b,vec4 y,float enabled,float boundedY){
+ return enabled==0.0||(p.x>b.x&&p.z>b.y&&p.x<b.z&&p.z<b.w&&
+    (boundedY==0.0||(p.y>y.x&&p.y<y.y)));
 }
 bool guide(ivec2 p,float d,vec4 s,OUT(vec3) pos,OUT(vec3) n,mat4 inv,uvec4 extent,uvec4 flags,float clearDepth){
  pos=vec3(0.0);n=vec3(0.0);
@@ -95,7 +97,7 @@ inline constexpr char hybridAoCompositeBody[]=R"S(
  vec3 pos,n;
  vec4 surface=SURFACE(p);
  if(depthSettings.y>0.5&&!MATCH_SURFACE(surface,REFERENCE(p))){STORE(base);return;}
- if(!guide(ivec2(p),DEPTH(p),surface,pos,n,inverseViewProjection,extent,flags,depthSettings.x)||!regionContains(pos,receiverBounds,depthSettings.z)){STORE(base);return;}
+ if(!guide(ivec2(p),DEPTH(p),surface,pos,n,inverseViewProjection,extent,flags,depthSettings.x)||!regionContains(pos,receiverBounds,receiverYBounds,depthSettings.z,depthSettings.w)){STORE(base);return;}
  vec2 q=(vec2(p)+vec2(0.5))*vec2(extent.zw)/vec2(extent.xy)-vec2(0.5);
  ivec2 origin=ivec2(floor(q));vec2 f=q-floor(q);
  float delta=0.0;
@@ -107,7 +109,7 @@ inline constexpr char hybridAoCompositeBody[]=R"S(
   uvec2 g=min(uvec2((vec2(k)+vec2(0.5))/vec2(extent.zw)*vec2(extent.xy)),extent.xy-uvec2(1u));
   vec3 gp,gn;vec4 gs=SURFACE(g);
   if(depthSettings.y>0.5&&!MATCH_SURFACE(gs,REFERENCE(g)))continue;
-  if(!guide(ivec2(g),DEPTH(g),gs,gp,gn,inverseViewProjection,extent,flags,depthSettings.x)||!regionContains(gp,receiverBounds,depthSettings.z))continue;
+  if(!guide(ivec2(g),DEPTH(g),gs,gp,gn,inverseViewProjection,extent,flags,depthSettings.x)||!regionContains(gp,receiverBounds,receiverYBounds,depthSettings.z,depthSettings.w))continue;
   vec3 d=gp-pos;
   float plane=max(abs(dot(d,n)),abs(dot(d,gn))),dist=length(d),nd=dot(n,gn);
   if(!(plane<=settings.y&&dist<=settings.z&&nd>=settings.w))continue;
@@ -135,7 +137,7 @@ layout(binding=6) uniform sampler2D depthTex;
 layout(binding=7) uniform sampler2D surfaceTex;
 layout(binding=8) uniform sampler2D referenceTex;
 layout(std430,binding=12) readonly buffer A{vec4 values[];};
-layout(std140,binding=16) uniform Params{mat4 inverseViewProjection;uvec4 extent;vec4 settings;uvec4 flags;vec4 depthSettings;vec4 receiverBounds;};
+layout(std140,binding=16) uniform Params{mat4 inverseViewProjection;uvec4 extent;vec4 settings;uvec4 flags;vec4 depthSettings;vec4 receiverBounds;vec4 receiverYBounds;};
 #define OUT(T) out T
 #define SCENE(p) texelFetch(sceneTex,ivec2(p),0)
 #define LOBE(p) texelFetch(lobeTex,ivec2(p),0)
@@ -164,7 +166,7 @@ using namespace metal;
 #define REFERENCE(p) referenceTex.read(p)
 #define MATCH_SURFACE(a,b) all((a)==(b))
 #define STORE(v) dst.write(v,p)
-struct Params{float4x4 inverseViewProjection;uint4 extent;float4 settings;uint4 flags;float4 depthSettings;float4 receiverBounds;};
+struct Params{float4x4 inverseViewProjection;uint4 extent;float4 settings;uint4 flags;float4 depthSettings;float4 receiverBounds;float4 receiverYBounds;};
 )S")+hybridAoCompositeGuide+R"S(
 kernel void cs_main(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> sceneTex [[texture(4)]],
@@ -173,7 +175,7 @@ kernel void cs_main(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> surfaceTex [[texture(7)]],
  texture2d<float,access::read> referenceTex [[texture(8)]],
  const device float4* values [[buffer(0)]],constant Params& u [[buffer(8)]],uint2 p [[thread_position_in_grid]]){
- auto inverseViewProjection=u.inverseViewProjection;uint4 extent=u.extent,flags=u.flags;float4 settings=u.settings,depthSettings=u.depthSettings,receiverBounds=u.receiverBounds;
+ auto inverseViewProjection=u.inverseViewProjection;uint4 extent=u.extent,flags=u.flags;float4 settings=u.settings,depthSettings=u.depthSettings,receiverBounds=u.receiverBounds,receiverYBounds=u.receiverYBounds;
 )S"+hybridAoCompositeBody+"}";
 }
 // GLES uses the original same-pass diffuse sideband, native imageStore and
@@ -204,7 +206,10 @@ inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeli
   u.settings[0]!=input.strength||u.settings[1]!=input.worldPlaneTolerance||
   u.settings[2]!=input.worldDistanceTolerance||u.settings[3]!=input.normalThreshold)return false;
  if(u.depthSettings[2]!=(input.receiverRegion.enabled?1.f:0.f)||
-    !std::equal(input.receiverRegion.bounds.begin(),input.receiverRegion.bounds.end(),u.receiverBounds))return false;
+    u.depthSettings[3]!=(input.receiverRegion.boundedY?1.f:0.f)||
+    !std::equal(input.receiverRegion.bounds.begin(),input.receiverRegion.bounds.end(),u.receiverBounds)||
+    !std::equal(input.receiverRegion.yBounds.begin(),input.receiverRegion.yBounds.end(),u.receiverYBounds)||
+    u.receiverYBounds[2]!=0||u.receiverYBounds[3]!=0)return false;
  for(float v:u.inverseViewProjection)if(!std::isfinite(v))return false;
  gfx::TextureHandle textures[]={scene,input.indirectDiffuse,depth,surface,input.output};
  for(unsigned i=0;i<5;++i){
