@@ -17,6 +17,9 @@ struct HybridAoAlphaAtlas {
  uint64_t revision{};
  bool certified{};
  std::vector<uint32_t> texels;
+ // Opt-in immutable append-only generations. Regional publication verifies
+ // the old prefix byte-for-byte before retaining existing metadata offsets.
+ bool appendOnly{};
  bool valid()const{return revision&&certified&&!texels.empty()&&texels.size()<=kHybridAoAlphaMaxTexels;}
 };
 // Construction helper, before publishing a const shared atlas. Source data
