@@ -2,14 +2,15 @@
 #include "LumaWeaveHybridAoRegionalArena.h"
 #include "LumaWeaveHybridAoInstanceBuild.h"
 #include "LumaWeaveHybridAoGeometryRing.h"
-#include "LumaWeaveHybridAoGpuMorton.h"
+#include "LumaWeaveHybridAoMortonScratch.h"
 #include <limits>
 
 namespace aiverse::render::hybrid {
 struct HybridAoRegionalStats {
  uint32_t cachedChunks{},reusedChunks{},builtChunks{},evictedChunks{};
  uint32_t mortonRebuiltChunks{},refittedChunks{},mergeRounds{};
- uint64_t mortonBytes{};
+ uint64_t mortonBytes{},permutationBytes{},scratchBytes{};
+ uint32_t scratchSlots{},peakDirtyTriangles{};
  uint32_t activeTriangles{},activeNodes{},topNodes{},activeInstances{};
  uint64_t occupiedInstances{};
  bool topReused{};
@@ -26,7 +27,7 @@ class HybridAoRegionalOwner {
  struct ChunkSlot {
   HybridAoArenaRange triangles{},nodes{};
   uint64_t world{},id{},revision{},fence{},topology{};
-  uint32_t sortedKey{},refits{};
+  uint32_t refits{};
   float origin[3]{};
   bool ready{};
   bool used()const{return triangles.valid();}
@@ -49,10 +50,11 @@ class HybridAoRegionalOwner {
  std::array<ChunkSlot,kChunks> chunks_{};
  std::array<TopSlot,kTopSlots> tops_{};
  HybridAoArenaRanges<> triangleRanges_,nodeRanges_,instanceRanges_;
- HybridLightingBuffer triangles_{},nodes_{},instances_{},raw_{},keys_[2]{};
+ HybridLightingBuffer triangles_{},nodes_{},instances_{},permutation_{};
+ HybridAoMortonScratch scratch_;
  HybridAoGpuOrdering ordering_{HybridAoGpuOrdering::SourceOrder};
  gfx::Device* device_{};
- gfx::ComputeHandle gather_{},levels_{},top_{},instanceLeaves_{},mortonKeys_{},mortonMerge_{},mortonScatter_{};
+ gfx::ComputeHandle gather_{},levels_{},top_{},instanceLeaves_{},mortonKeys_{},mortonMerge_{},mortonCompact_{},mortonScatter_{};
  uint64_t bytes_{},lastFence_{},serial_{},lastWorld_{},lastRevision_{};
  uint32_t lastRoot_{};
  size_t lastTop_{kNone};
@@ -68,7 +70,7 @@ class HybridAoRegionalOwner {
  }
  bool healthy(gfx::Device& d,uint64_t fence){
   if(!d.gpuHealthy()||d.gpuSubmissionFence()!=fence){
-   quarantined_=true;status_=HybridAoPublicationStatus::Quarantined;return false;
+   quarantined_=true;scratch_.quarantine();status_=HybridAoPublicationStatus::Quarantined;return false;
   }
   return true;
  }
@@ -80,20 +82,21 @@ class HybridAoRegionalOwner {
   if(spatial){
    if(!mortonKeys_.valid())mortonKeys_=createHybridAoGpuMorton(d,HybridAoGpuMortonPass::Keys);
    if(!mortonMerge_.valid())mortonMerge_=createHybridAoGpuMorton(d,HybridAoGpuMortonPass::Merge);
-   if(!mortonScatter_.valid())mortonScatter_=createHybridAoGpuMorton(d,HybridAoGpuMortonPass::Scatter);
+   if(!mortonCompact_.valid())mortonCompact_=createHybridAoGpuMorton(d,HybridAoGpuMortonPass::Compact);
+   if(!mortonScatter_.valid())mortonScatter_=createHybridAoGpuMorton(d,HybridAoGpuMortonPass::OrdinalScatter);
   }
   return gather_.valid()&&levels_.valid()&&(!needsTop||top_.valid())&&(!instanced||instanceLeaves_.valid())&&
-   (!spatial||(mortonKeys_.valid()&&mortonMerge_.valid()&&mortonScatter_.valid()));
+   (!spatial||(mortonKeys_.valid()&&mortonMerge_.valid()&&mortonCompact_.valid()&&mortonScatter_.valid()));
  }
  void resetStorage(){
   if(device_){
    if(triangles_.handle.valid())device_->destroyBuffer(triangles_.handle);
    if(nodes_.handle.valid())device_->destroyBuffer(nodes_.handle);
    if(instances_.handle.valid())device_->destroyBuffer(instances_.handle);
-   if(raw_.handle.valid())device_->destroyBuffer(raw_.handle);
-   for(auto b:keys_)if(b.handle.valid())device_->destroyBuffer(b.handle);
+   if(permutation_.handle.valid())device_->destroyBuffer(permutation_.handle);
   }
-  triangles_=nodes_=instances_=raw_=keys_[0]=keys_[1]={};ordering_=HybridAoGpuOrdering::SourceOrder;bytes_=lastFence_=0;ready_=false;
+  scratch_.shutdownAfterGpuIdle();
+  triangles_=nodes_=instances_=permutation_={};ordering_=HybridAoGpuOrdering::SourceOrder;bytes_=lastFence_=0;ready_=false;
   for(auto& c:chunks_)c={};
   for(auto& t:tops_)t={};
   triangleRanges_.reset(0);nodeRanges_.reset(0);instanceRanges_.reset(0);
@@ -101,7 +104,7 @@ class HybridAoRegionalOwner {
  }
  bool allocateStorage(gfx::Device& d,uint32_t tc,uint32_t nc,uint32_t ic,HybridAoGpuOrdering ordering,uint64_t fence){
   ordering_=ordering;const bool spatial=ordering==HybridAoGpuOrdering::Morton;
-  bytes_=(uint64_t(tc)+nc)*48+uint64_t(ic)*64+(spatial?uint64_t(tc)*64:0);lastFence_=fence;
+  bytes_=(uint64_t(tc)+nc)*48+uint64_t(ic)*64+(spatial?uint64_t(tc)*4:0);lastFence_=fence;
   triangleRanges_.reset(tc);nodeRanges_.reset(nc);instanceRanges_.reset(ic);
   gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.usage=gfx::Usage::Immutable;
   b.size=size_t(uint64_t(tc)*48);b.label="Hybrid AO regional triangle arena";
@@ -117,15 +120,11 @@ class HybridAoRegionalOwner {
       instances_.handle.id==triangles_.handle.id)return false;
   }
   if(spatial){
-   b.size=size_t(uint64_t(tc)*48);b.label="Hybrid AO regional Morton raw";
-   raw_={d.createBuffer(b),b.size};if(!raw_.handle.valid())return false;
-   b.size=size_t(uint64_t(tc)*8);b.label="Hybrid AO regional Morton keys A";
-   keys_[0]={d.createBuffer(b),b.size};if(!keys_[0].handle.valid())return false;
-   b.label="Hybrid AO regional Morton keys B";
-   keys_[1]={d.createBuffer(b),b.size};if(!keys_[1].handle.valid())return false;
+   b.size=size_t(uint64_t(tc)*4);b.label="Hybrid AO persistent Morton permutation";
+   permutation_={d.createBuffer(b),b.size};if(!permutation_.handle.valid())return false;
   }
-  HybridLightingBuffer all[]={triangles_,nodes_,instances_,raw_,keys_[0],keys_[1]};
-  for(unsigned i=0;i<6;++i)if(all[i].handle.valid())
+  HybridLightingBuffer all[]={triangles_,nodes_,instances_,permutation_};
+  for(unsigned i=0;i<4;++i)if(all[i].handle.valid())
    for(unsigned j=0;j<i;++j)if(all[i].handle.id==all[j].handle.id)return false;
   ready_=true;return true;
  }
@@ -200,7 +199,7 @@ class HybridAoRegionalOwner {
   return kNone;
  }
  bool buildChunk(gfx::Device& d,const Entry& e,const HybridAoGpuGeometrySnapshot& v,
-                 ChunkSlot& s,uint64_t fence){
+                 ChunkSlot& s,uint64_t fence,const HybridAoMortonScratch::Slot* scratch){
   const bool spatial=ordering_==HybridAoGpuOrdering::Morton;
   const bool refit=e.refitSlot!=kNone;
   // Do not publish a previous revision after an incomplete in-place refit.
@@ -210,31 +209,37 @@ class HybridAoRegionalOwner {
   const float localOrigin[3]{};const auto& origin=v.instances.empty()?v.origin:localOrigin;
   std::copy_n(origin,3,s.origin);
   const uint32_t base=s.triangles.first,root=s.nodes.first,n=e.tree.triangles;
-  const uint32_t end=uint32_t(s.triangles.end());
-  uint32_t offset=base;
-  const auto target=spatial?raw_:triangles_;
+  if(spatial&&(!scratch||!scratch->ready||scratch->fence!=fence||
+     scratch->capacity<n||(!refit&&!scratch->sorting)))return false;
+  // Scratch begins at zero for every chunk; persistent output and
+  // permutation retain the BLAS's absolute triangle range.
+  const uint32_t end=spatial?n:uint32_t(s.triangles.end());
+  uint32_t offset=spatial?0:base;
+  const auto target=spatial?scratch->raw:triangles_;
   for(const auto& src:e.chunk->sources){
    if(!encodeHybridAoGpuGather(d,gather_,src,origin,target,offset,end))return false;
    offset+=src.indexCount/3;
   }
   if(offset!=end)return false;
   if(spatial){
-   // Raw and both key arrays use the same subrange as this chunk version.
-   // No scratch aliases another in-flight BLAS, even across submissions.
+   // Only the compact ordinal permutation survives the build. Scratch
+   // is reused by later chunks in this ordered submission after scatter.
    if(!refit){
-    if(!encodeHybridAoGpuLevels(d,levels_,raw_,nodes_,e.tree,base,root)||
+    if(!encodeHybridAoGpuLevels(d,levels_,scratch->raw,nodes_,e.tree,0,root)||
        !encodeHybridAoGpuMorton(d,mortonKeys_,HybridAoGpuMortonPass::Keys,
-        raw_,nodes_,keys_[0],n,0,base,root,base))return false;
-    s.sortedKey=0;
+        scratch->raw,nodes_,scratch->keys[0],n,0,0,root,0))return false;
+    uint32_t sorted=0;
     for(uint32_t width=1;width<n;width*=2){
-     const uint32_t next=s.sortedKey^1u;
+     const uint32_t next=sorted^1u;
      if(!encodeHybridAoGpuMorton(d,mortonMerge_,HybridAoGpuMortonPass::Merge,
-        keys_[s.sortedKey],keys_[next],{},n,width,base,base,0))return false;
-     s.sortedKey=next;++stats_.mergeRounds;
+        scratch->keys[sorted],scratch->keys[next],{},n,width))return false;
+     sorted=next;++stats_.mergeRounds;
     }
+    if(!encodeHybridAoGpuMorton(d,mortonCompact_,HybridAoGpuMortonPass::Compact,
+       scratch->keys[sorted],permutation_,{},n,0,0,base,0))return false;
    }
-   if(!encodeHybridAoGpuMorton(d,mortonScatter_,HybridAoGpuMortonPass::Scatter,
-      raw_,keys_[s.sortedKey],triangles_,n,0,base,base,base))return false;
+   if(!encodeHybridAoGpuMorton(d,mortonScatter_,HybridAoGpuMortonPass::OrdinalScatter,
+      scratch->raw,permutation_,triangles_,n,0,0,base,base))return false;
   }
   if(!encodeHybridAoGpuLevels(d,levels_,triangles_,nodes_,e.tree,base,root))return false;
   if(!healthy(d,fence))return false;
@@ -255,11 +260,12 @@ public:
  HybridAoRegionalOwner()=default;
  HybridAoRegionalOwner(const HybridAoRegionalOwner&)=delete;
  HybridAoRegionalOwner& operator=(const HybridAoRegionalOwner&)=delete;
- uint64_t bytes()const{return bytes_;}
+ uint64_t bytes()const{return bytes_+scratch_.bytes();}
  HybridAoPublicationStatus status()const{return status_;}
  HybridAoRegionalStats stats()const{
-  auto s=stats_;s.allocatedBytes=bytes_;
-  s.mortonBytes=ordering_==HybridAoGpuOrdering::Morton?uint64_t(triangleRanges_.capacity())*64:0;
+  auto s=stats_;s.allocatedBytes=bytes();
+  s.permutationBytes=ordering_==HybridAoGpuOrdering::Morton?uint64_t(triangleRanges_.capacity())*4:0;
+  s.scratchBytes=scratch_.bytes();s.scratchSlots=scratch_.slots();s.mortonBytes=s.permutationBytes+s.scratchBytes;
   s.occupiedTriangles=triangleRanges_.capacity()-triangleRanges_.available();
   s.occupiedNodes=nodeRanges_.capacity()-nodeRanges_.available();
   s.occupiedInstances=instanceRanges_.capacity()-instanceRanges_.available();
@@ -268,12 +274,14 @@ public:
  }
  bool canShutdown(uint64_t completed)const{
   if(device_)completed=std::min(completed,device_->gpuCompletedFence());
-  return !quarantined_&&lastFence_<=completed;
+  return !quarantined_&&lastFence_<=completed&&scratch_.canShutdown(completed);
  }
  // Arena capacity is fixed while any version is live. Under mode switches
  // reclaim the entire completed arena; in-flight bytes remain charged.
  void trimCompleted(uint64_t target,uint64_t completed){
-  if(bytes_>target&&canShutdown(completed))resetStorage();
+  if(quarantined_)return;
+  scratch_.trimCompleted(target>bytes_?target-bytes_:0,completed);
+  if(bytes()>target&&canShutdown(completed))resetStorage();
  }
  std::optional<HybridAoSoftwareScene> publish(gfx::Device& d,const HybridAoGpuGeometrySnapshot& v,
                        uint64_t token,uint64_t memoryBudget,uint64_t workBudget){
@@ -295,11 +303,11 @@ public:
      (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan))return std::nullopt;
   for(float x:v.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return std::nullopt;
   const uint64_t need=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48+uint64_t(v.arenaInstances)*64+
-   (spatial?uint64_t(v.arenaTriangles)*64:0);
+   (spatial?uint64_t(v.arenaTriangles)*4:0);
   if(need>SIZE_MAX||need>memoryBudget){status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;}
   const bool compatible=ready_&&triangleRanges_.capacity()==v.arenaTriangles&&nodeRanges_.capacity()==v.arenaNodes&&
    instanceRanges_.capacity()==v.arenaInstances&&ordering_==v.ordering;
-  if(!compatible&&bytes_&&!canShutdown(completed)){
+  if(!compatible&&bytes()&&!canShutdown(completed)){
    status_=HybridAoPublicationStatus::InFlight;return std::nullopt;
   }
   try{
@@ -311,7 +319,8 @@ public:
    std::vector<HybridAoGpuInstance> orderedInstances;
    std::vector<HybridAoGpuInstanceBuildRow> instanceRows;
    uint64_t activeTriangles=0,activeNodes=topNodes,sourceCount=0,work=0;
-   bool allCached=compatible;
+   bool allCached=compatible,needsSort=false;
+   uint32_t peakDirty=0;
    // Validate all current region entries before pinning or encoding any work.
    for(const auto& c:v.chunks){
     if(!c.id||!c.geometryRevision||!c.triangleCount||c.triangleCount>v.arenaTriangles||
@@ -325,9 +334,10 @@ public:
     uint64_t sourceTriangles=0;
     for(const auto& src:c.sources){
      if(!src.valid(d,fence))return std::nullopt;
-     for(auto b:{triangles_,nodes_,instances_,raw_,keys_[0],keys_[1]})
+     for(auto b:{triangles_,nodes_,instances_,permutation_})
       if(b.handle.valid()&&(src.vertices.handle.id==b.handle.id||src.indices.handle.id==b.handle.id))
        return std::nullopt;
+     if(scratch_.aliases(src.vertices.handle)||scratch_.aliases(src.indices.handle))return std::nullopt;
      sourceTriangles+=src.indexCount/3;
     }
     if(!c.sources.empty()&&sourceTriangles!=c.triangleCount)return std::nullopt;
@@ -351,7 +361,8 @@ public:
      allCached=false;
      const auto plan=spatial?hybridAoGpuMortonPlan(tree):HybridAoGpuMortonPlan{};
      if(spatial&&!plan.valid())return std::nullopt;
-     work+=(spatial?(e.refitSlot!=kNone?plan.refitWork:plan.buildWork):tree.work)+c.sources.size();
+     if(spatial){peakDirty=std::max(peakDirty,c.triangleCount);needsSort|=e.refitSlot==kNone;}
+     work+=(spatial?(e.refitSlot!=kNone?plan.refitWork:plan.buildWork+c.triangleCount):tree.work)+c.sources.size();
     }else e.refitSlot=kNone;
     entries.push_back(e);
    }
@@ -389,6 +400,11 @@ public:
    if(work>workBudget||(!reuseTop&&serial_==UINT64_MAX)){
     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
    }
+   const auto memory=hybridAoRegionalMortonMemory(v.arenaTriangles,peakDirty,needsSort);
+   if(spatial&&(!memory.valid||memory.scratch>memoryBudget-need)){
+    status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
+   }
+   stats_.peakDirtyTriangles=peakDirty;
    stats_.activeTriangles=uint32_t(activeTriangles);stats_.activeNodes=uint32_t(activeNodes);
    stats_.topNodes=topNodes;stats_.activeInstances=instanced?leafCount:0;stats_.logicalWork=work;
    device_=&d;
@@ -400,6 +416,15 @@ public:
     const bool allocated=allocateStorage(d,v.arenaTriangles,v.arenaNodes,v.arenaInstances,v.ordering,fence);
     if(!healthy(d,fence))return std::nullopt;
     if(!allocated){status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;}
+   }
+   const HybridAoMortonScratch::Slot* scratch=nullptr;
+   if(spatial){
+    scratch=scratch_.prepare(d,peakDirty,needsSort,memoryBudget-bytes_);
+    if(scratch_.status()!=HybridAoPublicationStatus::Ready){
+     status_=scratch_.status();if(status_==HybridAoPublicationStatus::Quarantined)quarantined_=true;
+     return std::nullopt;
+    }
+    if(!healthy(d,fence))return std::nullopt;
    }
    // Pin EVERY matching chunk before any eviction/allocation, including
    // partial publication and failed AO composition.
@@ -430,7 +455,7 @@ public:
      if(e.slot==kNone){
       if(!quarantined_)status_=HybridAoPublicationStatus::InFlight;return std::nullopt;
      }
-     const bool built=buildChunk(d,e,v,chunks_[e.slot],fence);
+     const bool built=buildChunk(d,e,v,chunks_[e.slot],fence,scratch);
      if(!healthy(d,fence))return std::nullopt;
      if(!built){status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;}
      ++stats_.builtChunks;
@@ -500,14 +525,14 @@ public:
   }catch(...){
    // Allocation/encoding exceptions after mutation may leave an uncertain
    // arena state. Never publish or reclaim it until explicit GPU-idle drain.
-   if(device_){quarantined_=true;status_=HybridAoPublicationStatus::Quarantined;}
+   if(device_){quarantined_=true;scratch_.quarantine();status_=HybridAoPublicationStatus::Quarantined;}
    return std::nullopt;
   }
  }
  void shutdownAfterGpuIdle(){
   resetStorage();
-  if(device_)for(auto p:{gather_,levels_,top_,instanceLeaves_,mortonKeys_,mortonMerge_,mortonScatter_})if(p.valid())device_->destroyCompute(p);
-  gather_=levels_=top_=instanceLeaves_=mortonKeys_=mortonMerge_=mortonScatter_={};device_=nullptr;quarantined_=false;
+  if(device_)for(auto p:{gather_,levels_,top_,instanceLeaves_,mortonKeys_,mortonMerge_,mortonCompact_,mortonScatter_})if(p.valid())device_->destroyCompute(p);
+  gather_=levels_=top_=instanceLeaves_=mortonKeys_=mortonMerge_=mortonCompact_=mortonScatter_={};device_=nullptr;quarantined_=false;
   status_=HybridAoPublicationStatus::Idle;stats_={};
  }
 };
