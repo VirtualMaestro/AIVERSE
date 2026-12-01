@@ -103,7 +103,7 @@ using namespace metal;
 #define SIZE(t) int2(t.get_width(),t.get_height())
 #define LOW(k,p) ((u.w!=0u)?guided(t##k,t8,t9,int2(p),int2(u.xy),k==4):NEAREST(k,p))
 )S")+guidedCompositeBody+R"S(
-kernel void compositeMain(texture2d<float,access::write> dst [[texture(0)]],
+kernel void cs_main(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> t0 [[texture(4)]],
  texture2d<float,access::read> t1 [[texture(5)]],
  texture2d<float,access::read> t2 [[texture(6)]],

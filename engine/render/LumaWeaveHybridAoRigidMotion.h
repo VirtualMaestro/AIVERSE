@@ -61,7 +61,7 @@ struct Row{float4x4 previousFromCurrent;uint4 identity,flags;};
 struct Motion{float4 previousPosition,previousNormal;uint4 identity;};
 struct Params{uint4 extent,counts;};
 #define TAG(p) identityTex.read(p)
-kernel void aoRigidGuide(texture2d<float,access::read> identityTex [[texture(0)]],
+kernel void cs_main(texture2d<float,access::read> identityTex [[texture(0)]],
  const device Receiver* receivers [[buffer(0)]],const device Row* rows [[buffer(1)]],
  device Motion* outputGuides [[buffer(2)]],constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 extent=u.extent,counts=u.counts;

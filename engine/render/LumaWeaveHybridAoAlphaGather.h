@@ -36,7 +36,7 @@ struct Triangle{float4 a,b,c;};
 struct AlphaTriangle{float4 uv01,uv2Alpha01,alpha2CutoffError;uint4 page;};
 struct Params{uint4 ranges,counts;float4 row0,row1,row2,origin;
  uint4 alphaRange,alphaFlags;float4 uvRow0,uvRow1,alphaControl;};
-kernel void aoAlphaGather(const device uint* vertices [[buffer(0)]],const device uint* indices [[buffer(1)]],
+kernel void cs_main(const device uint* vertices [[buffer(0)]],const device uint* indices [[buffer(1)]],
  device Triangle* triangles [[buffer(2)]],device AlphaTriangle* alphaTriangles [[buffer(3)]],
  constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 ranges=u.ranges,counts=u.counts,alphaRange=u.alphaRange,alphaFlags=u.alphaFlags;

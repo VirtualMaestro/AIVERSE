@@ -95,7 +95,7 @@ using namespace metal;
 struct Node{float4 lo,hi;uint4 links;};
 struct Params{uint4 counts;uint4 ranges[32];};
 )S")+hybridAoGpuQualityMath+R"S(
-kernel void aoQuality(const device Node* nodes [[buffer(0)]],device float4* results [[buffer(1)]],
+kernel void cs_main(const device Node* nodes [[buffer(0)]],device float4* results [[buffer(1)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts;
 )S"+hybridAoGpuQualityBody+"}";

@@ -169,7 +169,7 @@ struct History{Ao ao;float4 positionAge,normal;uint4 identity;};
 struct Motion{float4 previousPosition,previousNormal;uint4 identity;};
 struct Params{float4x4 previousViewProjection;uint4 extent;float4 settings;uint4 control;};
 )S")+hybridAoTemporalFunctions+R"S(
-kernel void aoTemporal(const device Ao* current [[buffer(0)]],const device Receiver* receivers [[buffer(1)]],
+kernel void cs_main(const device Ao* current [[buffer(0)]],const device Receiver* receivers [[buffer(1)]],
  const device History* previous [[buffer(2)]],device History* outputHistory [[buffer(3)]],
  const device Motion* motion [[buffer(4)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  auto previousViewProjection=p.previousViewProjection;uint4 extent=p.extent,control=p.control;float4 settings=p.settings;

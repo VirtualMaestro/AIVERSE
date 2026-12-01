@@ -215,7 +215,7 @@ using namespace metal;
 #define vec4 float4
 struct Triangle{float4 a,b,c;};
 struct Params{uint4 ranges,counts;float4 row0,row1,row2,origin;};
-kernel void aoGather(const device uint* vertices [[buffer(0)]],const device uint* indices [[buffer(1)]],
+kernel void cs_main(const device uint* vertices [[buffer(0)]],const device uint* indices [[buffer(1)]],
  device Triangle* triangles [[buffer(2)]],constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 ranges=u.ranges,counts=u.counts;float4 row0=u.row0,row1=u.row1,row2=u.row2,origin=u.origin;
 )S")+hybridAoGpuGatherBody+"}";
@@ -238,7 +238,7 @@ using namespace metal;
 #define uvec4 uint4
 struct Triangle{float4 a,b,c;};struct Node{float4 lo,hi;uint4 links;};
 struct Params{uint4 counts,offsets;};
-kernel void aoBuild(const device Triangle* triangles [[buffer(0)]],device Node* nodes [[buffer(1)]],
+kernel void cs_main(const device Triangle* triangles [[buffer(0)]],device Node* nodes [[buffer(1)]],
  constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){uint4 counts=u.counts,offsets=u.offsets;
 )S")+hybridAoGpuBuildBody+"}";
 }

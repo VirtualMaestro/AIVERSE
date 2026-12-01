@@ -36,7 +36,7 @@ using namespace metal;
 #define vec4 float4
 #define uvec4 uint4
 struct Result{float4 radiance;uint4 visibility;};
-kernel void resolveAo(const device Result* resolved [[buffer(0)]],const device uint4* ranges [[buffer(1)]],device float4* outputs [[buffer(2)]],constant uint4& counts [[buffer(8)]],uint i [[thread_position_in_grid]]){
+kernel void cs_main(const device Result* resolved [[buffer(0)]],const device uint4* ranges [[buffer(1)]],device float4* outputs [[buffer(2)]],constant uint4& counts [[buffer(8)]],uint i [[thread_position_in_grid]]){
 )S")+hybridAoBody+"}";
 }
 inline gfx::ComputeHandle createHybridAo(gfx::Device& dev){

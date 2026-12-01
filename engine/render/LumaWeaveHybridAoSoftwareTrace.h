@@ -251,7 +251,7 @@ struct Instance{float4 i0,i1,i2,metrics;};
 struct AlphaTriangle{float4 uv01,uv2Alpha01,alpha2CutoffError;uint4 page;};
 #endif
 )S"+(alpha?hybridAoAlphaTraceMath:"")+R"S(
-kernel void aoSoftwareTrace(const device Triangle* triangles [[buffer(0)]],const device Node* nodes [[buffer(1)]],
+kernel void cs_main(const device Triangle* triangles [[buffer(0)]],const device Node* nodes [[buffer(1)]],
  const device Ray* rays [[buffer(2)]],device Evidence* outputs [[buffer(3)]],
 #ifdef AO_INSTANCED
  const device Instance* instances [[buffer(4)]],

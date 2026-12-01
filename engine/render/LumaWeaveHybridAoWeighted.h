@@ -57,7 +57,7 @@ using namespace metal;
 #define vec4 float4
 #define uvec4 uint4
 struct Evidence{float4 distance;uint4 validity;};struct Ray{float4 originMax,directionEpsilon;};struct Output{float4 visibility,bentNormal;};
-kernel void weightedAo(const device Evidence* evidence [[buffer(0)]],const device Ray* rays [[buffer(1)]],const device uint4* ranges [[buffer(2)]],device Output* outputs [[buffer(3)]],constant uint4& counts [[buffer(8)]],uint i [[thread_position_in_grid]]){
+kernel void cs_main(const device Evidence* evidence [[buffer(0)]],const device Ray* rays [[buffer(1)]],const device uint4* ranges [[buffer(2)]],device Output* outputs [[buffer(3)]],constant uint4& counts [[buffer(8)]],uint i [[thread_position_in_grid]]){
 )S")+hybridAoWeightedBody+"}";
 }
 inline gfx::ComputeHandle createHybridAoWeighted(gfx::Device& dev){

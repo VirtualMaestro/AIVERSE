@@ -157,29 +157,29 @@ struct Params{uint4 counts,offsets;};
 )S";
  s+=hybridAoGpuMortonMath;
  if(pass==HybridAoGpuMortonPass::Keys)s+=R"S(
-kernel void aoMortonKeys(const device Triangle* rawTriangles [[buffer(0)]],
+kernel void cs_main(const device Triangle* rawTriangles [[buffer(0)]],
  const device Node* nodes [[buffer(1)]],device uint2* outputKeys [[buffer(2)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts,offsets=p.offsets;
 )S";
  else if(pass==HybridAoGpuMortonPass::Merge)s+=R"S(
-kernel void aoMortonMerge(const device uint2* inputKeys [[buffer(0)]],
+kernel void cs_main(const device uint2* inputKeys [[buffer(0)]],
  device uint2* outputKeys [[buffer(1)]],constant Params& p [[buffer(8)]],
  uint i [[thread_position_in_grid]]){uint4 counts=p.counts,offsets=p.offsets;
 )S";
  else if(pass==HybridAoGpuMortonPass::Compact)s+=R"S(
-kernel void aoMortonCompact(const device uint2* inputKeys [[buffer(0)]],
+kernel void cs_main(const device uint2* inputKeys [[buffer(0)]],
  device uint* permutation [[buffer(1)]],constant Params& p [[buffer(8)]],
  uint i [[thread_position_in_grid]]){uint4 counts=p.counts,offsets=p.offsets;
 )S";
  else if(pass==HybridAoGpuMortonPass::OrdinalScatter)s+=R"S(
-kernel void aoMortonOrdinalScatter(const device Triangle* rawTriangles [[buffer(0)]],
+kernel void cs_main(const device Triangle* rawTriangles [[buffer(0)]],
  const device uint* permutation [[buffer(1)]],device Triangle* triangles [[buffer(2)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts,offsets=p.offsets;
 )S";
  else s+=R"S(
-kernel void aoMortonScatter(const device Triangle* rawTriangles [[buffer(0)]],
+kernel void cs_main(const device Triangle* rawTriangles [[buffer(0)]],
  const device uint2* inputKeys [[buffer(1)]],device Triangle* triangles [[buffer(2)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts,offsets=p.offsets;

@@ -135,7 +135,7 @@ using namespace metal;
 #define uvec4 uint4
 struct Node{float4 lo,hi;uint4 links;};
 struct Params{uint4 counts;uint4 links[64];};
-kernel void aoTop(device Node* nodes [[buffer(0)]],constant Params& p [[buffer(8)]],
+kernel void cs_main(device Node* nodes [[buffer(0)]],constant Params& p [[buffer(8)]],
  uint i [[thread_position_in_grid]]){uint4 counts=p.counts;
 )S")+body+"}";
 }

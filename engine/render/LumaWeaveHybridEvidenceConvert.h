@@ -33,7 +33,7 @@ using namespace metal;
 #define uvec4 uint4
 struct Evidence{float4 interval;uint4 flags;};
 struct Params{uint4 counts;float4 settings;};
-kernel void convertEvidence(const device Evidence* inputs [[buffer(0)]],device Evidence* outputs [[buffer(1)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
+kernel void cs_main(const device Evidence* inputs [[buffer(0)]],device Evidence* outputs [[buffer(1)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts;float4 settings=p.settings;
 )S")+hybridEvidenceConvertBody+"}";
 }

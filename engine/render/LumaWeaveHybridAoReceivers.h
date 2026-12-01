@@ -52,7 +52,7 @@ struct Receiver{float4 positionRadius,normalBias,settings;};
 struct Params{float4x4 inverseViewProjection;uint4 dimensions;float4 settings;uint4 flags;};
 #define DEPTH(p) depthTex.read(p)
 #define SURFACE(p) surfaceTex.read(p)
-kernel void aoReceivers(depth2d<float> depthTex [[texture(0)]],texture2d<float> surfaceTex [[texture(1)]],device Receiver* outputs [[buffer(0)]],constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
+kernel void cs_main(depth2d<float> depthTex [[texture(0)]],texture2d<float> surfaceTex [[texture(1)]],device Receiver* outputs [[buffer(0)]],constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
  auto inverseViewProjection=u.inverseViewProjection;uint4 dimensions=u.dimensions,flags=u.flags;float4 settings=u.settings;
 )S")+hybridAoReceiverBody+"}";
 }

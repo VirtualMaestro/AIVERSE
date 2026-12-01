@@ -152,7 +152,7 @@ using namespace metal;
 #define STORE(v) dst.write(v,p)
 struct Params{float4x4 inverseViewProjection;uint4 extent;float4 settings;uint4 flags;float4 depthSettings;};
 )S")+hybridAoCompositeGuide+R"S(
-kernel void aoComposite(texture2d<float,access::write> dst [[texture(0)]],
+kernel void cs_main(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> sceneTex [[texture(4)]],
  texture2d<float,access::read> lobeTex [[texture(5)]],
  depth2d<float> depthTex [[texture(6)]],

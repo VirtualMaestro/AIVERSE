@@ -46,7 +46,7 @@ using namespace metal;
 #define uvec4 uint4
 struct Receiver{float4 positionRadius,normalBias,settings;};
 struct Ray{float4 originMax,directionEpsilon;};
-kernel void aoRays(const device Receiver* receivers [[buffer(0)]],device Ray* rays [[buffer(1)]],device uint4* ranges [[buffer(2)]],constant uint4& counts [[buffer(8)]],uint i [[thread_position_in_grid]]){
+kernel void cs_main(const device Receiver* receivers [[buffer(0)]],device Ray* rays [[buffer(1)]],device uint4* ranges [[buffer(2)]],constant uint4& counts [[buffer(8)]],uint i [[thread_position_in_grid]]){
 )S")+hybridAoRayBody+"}";
 }
 inline gfx::ComputeHandle createHybridAoRays(gfx::Device& dev){

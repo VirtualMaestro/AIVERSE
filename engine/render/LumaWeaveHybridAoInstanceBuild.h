@@ -62,7 +62,7 @@ using namespace metal;
 #define ROWS(i) p.rows[i]
 )S")+hybridAoGpuInstanceTypes+R"S(
 struct Params{uint4 counts;BuildRow rows[16];};
-kernel void aoInstances(device Node* nodes [[buffer(0)]],device Instance* instances [[buffer(1)]],
+kernel void cs_main(device Node* nodes [[buffer(0)]],device Instance* instances [[buffer(1)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){uint4 counts=p.counts;
 )S"+hybridAoGpuInstanceBody+"}";
 }
