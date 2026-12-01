@@ -1,5 +1,5 @@
 /** Pure helpers of the Publish / Build panel (tested without React). */
-export type BuildPhase = 'idle' | 'running' | 'ok' | 'failed' | 'missing-toolchain';
+export type BuildPhase = 'idle' | 'running' | 'ok' | 'failed' | 'missing-toolchain' | 'cancelled';
 
 export function formatBytes(bytes: unknown): string {
   const n = typeof bytes === 'number' && Number.isFinite(bytes) ? bytes : 0;
@@ -31,8 +31,9 @@ export function missingToolchain(log: string): { target: string; ids: string[] }
   if (!m) return null;
   return { target: m[1], ids: m[2].split(/[,\s]+/).map(s => s.trim()).filter(Boolean) };
 }
-export function buildPhase(running: boolean, runs: number, exitCode: number, log: string): BuildPhase {
+export function buildPhase(running: boolean, runs: number, exitCode: number, log: string, cancelled = false): BuildPhase {
   if (running) return 'running';
+  if (cancelled) return 'cancelled';
   if (!runs && !log) return 'idle';
   if (exitCode === 0 && /=== OK ===/.test(log)) return 'ok';
   if (missingToolchain(log)) return 'missing-toolchain';

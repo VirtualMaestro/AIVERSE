@@ -28,6 +28,8 @@ test('steps, errors and missing toolchains from the aiversebuild log', () => {
   assert.equal(buildPhase(false, 0, 0, ''), 'idle');
   assert.equal(buildPhase(false, 1, 0, 'x\n=== OK ===\n'), 'ok');
   assert.equal(buildPhase(false, 1, 1, 'x\n=== FAILED ===\n'), 'failed');
+  assert.equal(buildPhase(false, 1, 143, 'x\n=== CANCELLED ===\n', true), 'cancelled');
+  assert.equal(buildPhase(true, 0, 0, '', true), 'running');
 });
 test('run label', () => {
   assert.deepEqual(runTarget('native-editor'), { target: 'Studio with project modules', estimate: false });

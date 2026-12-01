@@ -2885,6 +2885,10 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
         Json out = Json::object(); out.set("started", Json::fromBool(true));
         return out;
     }
+    if (method == "studio.buildCancel") {
+        Json out = Json::object(); out.set("cancelled", Json::fromBool(ws_.cancelBuild()));
+        return out;
+    }
     if (method == "studio.buildLog") {
         if (params.has("project") && params.getStr("project") != ws_.project.dir)
             throw std::runtime_error("Build log project changed");
@@ -5576,7 +5580,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
         } else if (method == "studio.agentInfo" || method == "studio.agentStart" || method == "studio.agentStop" || method == "studio.agentReset") {
             reply.set("result", agentRequest(method, params));
         } else if (method == "studio.buildGameWindow" || method == "studio.buildNativeProject" || method == "studio.buildInfo" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression" || method == "studio.buildRemoveFileRule" || method == "studio.buildSplitLimit" || method == "studio.buildSplitMode" || method == "studio.buildCompression" || method == "studio.buildAtlasFixSizes" || method == "studio.buildAtlasPage" || method == "studio.buildAtlasEnabled" || method == "studio.installBuildTools" || method == "studio.buildToolchain" || method == "studio.buildStart" ||
-                   method == "studio.buildLog" || method == "studio.buildEstimate") {
+                   method == "studio.buildLog" || method == "studio.buildEstimate" || method == "studio.buildCancel") {
             reply.set("result", buildRequest(method, params));
         } else if(method=="studio.worldProcessAreaBatchResize"){
             if(ws_.map.data.planet())throw std::runtime_error("Planet regions use local east/south numeric extents; planar group pivot unavailable");
