@@ -51,9 +51,9 @@ public:
   gfx::TextureHandle depth,gfx::TextureHandle surface,const HybridAoReceiverParams& receiver,
   const HybridAoViewRequest& request,uint32_t frame,Consumer&& consume){
   HybridAoFrameResult out{};
-  const auto backend=d.info().backend;const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
+const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if(busy_||quarantined_||(device_&&device_!=&d)||!fence||fence<=completed||!d.gpuHealthy()||!d.supportsCompute()||
-   (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||!scene.matchesView(token,fence)||
+   !hybridAoTraceBackend(d,scene.instanced(),scene.cutout())||!scene.matchesView(token,fence)||
    !request.validForSoftware(scene.maxVisits,scene.instanced(),scene.cutout(),scene.transmission())||!depth.valid()||!surface.valid()||depth.id==surface.id||
    receiver.dimensions[0]!=request.width||receiver.dimensions[1]!=request.height)return out;
   device_=&d;if(!ensurePipelines(d,scene.instanced(),scene.cutout(),scene.transmission()))return out;
