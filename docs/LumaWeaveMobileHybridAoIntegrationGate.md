@@ -24,6 +24,14 @@ The reported Mac run at 0a972b6f7a827e6022a908c1dd6f1a84928e112a installed 70 np
 
 The runner now archives the recorded Git HEAD's apps/studio-web and apps/editor/core into evidence/web-src with their original repository-relative layout. It checks the shared schema at the actual import-relative path before installing dependencies. CMake receives the new evidence/web-src/apps/studio-web/dist path. No application types, shared schema, TypeScript strictness or test requirements changed. Build artifacts and resolved lockfile remain on the external volume. The original failed evidence directory is preserved. Rerun on the same feature branch to verify the fix; no successful TypeScript or native/GPU execution is claimed yet.
 
+## Runner correction — complete repository-relative inputs
+
+The next Mac run at bfe2e77ac334f55ece824cd9f8bfd4242d68f02e reached Vite/Rollup (the preceding tsc --noEmit completed), then failed resolving ../../../engine/assets/branding/mark.png from src/App.tsx. Native configuration/build and CTest were again not reached. The branding image exists in the exact Git tree; the previous staging correction still omitted engine assets.
+
+Superseding both earlier partial staging strategies: the runner now archives the **entire tracked tree** at the recorded HEAD into a unique temporary directory on the selected build volume. No hand-maintained dependency-directory allowlist. It validates both previously missing imports before npm, places npm's cache on the build volume, preserves the resolved lockfile and successful bundle under the evidence directory (web-package-lock.json and web-dist), and deletes the temporary source/node_modules on either normal completion or shell exit. The original source checkout is not modified; before native configuration, the runner verifies that its recorded HEAD and tracked cleanliness remain unchanged. A hard termination (e.g. SIGKILL) can leave a temporary web-stage.* directory for manual cleanup. Full tracked-tree staging temporarily requires additional space on KINGSTON. AIVERSE_BUILD_TOOLS=ON is explicit for the native Studio packaging prerequisites.
+
+Source inspection confirms both previously missing files are tracked and their exact relative paths are now retained. The corrected runner has not been executed in this session. Prior failed evidence is not discarded, and no new Vite/native/GPU pass is claimed.
+
 ## Verification and remaining gates
 
 Changes reviewed against the base GitHub source and CMake test registrations. The native and web suites, actual compiler/shader validation and real GPU execution have not been performed in the connector-only editing session. Do not mark the integration gate green without the runner evidence. A passing Studio test confirms consumption, not native/portable parity, pixel accuracy, or GameClient AO coverage. No new skill or catalog schema was introduced.

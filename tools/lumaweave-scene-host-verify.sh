@@ -32,20 +32,30 @@ uname -a > "$run/host.txt"
 node --version >> "$run/host.txt"
 npm --version >> "$run/host.txt"
 cmake --version >> "$run/host.txt"
-# Keep the repository-relative layout: ProjectPanel imports the canonical
-# apps/editor/core/type-blocks.json outside the Studio web package.
-# Stage tracked sources from the exact recorded commit, not local caches.
-# The resolved package lock and all generated web assets stay in evidence.
-webstage="$run/web-src"
+# Studio imports shared schemas, branding and other repository-relative
+# assets. A partial directory archive is not a valid build input.
+# Use the ENTIRE tracked tree at the recorded HEAD, on the build volume.
+# Remove the temporary source/dependency tree on success OR failure;
+# preserve only logs, lockfile and successful web bundle in evidence.
+webstage="$(mktemp -d "$build/web-stage.XXXXXX")"
+cleanup_webstage() {
+  rm -rf -- "$webstage"
+}
+trap cleanup_webstage EXIT
 webroot="$webstage/apps/studio-web"
-mkdir -p "$webstage"
-git -C "$root" archive "$head" apps/studio-web apps/editor/core |
-  tar -xf - -C "$webstage"
-# Fail early if staging ever breaks the cross-package schema import.
-if [[ ! -s "$webroot/src/panels/generated/../../../../editor/core/type-blocks.json" ]]; then
-  echo "Missing shared editor schema in staged Studio source" >&2
-  exit 2
-fi
+echo "Staging complete tracked tree: $head"
+git -C "$root" archive --format=tar "$head" | tar -xf - -C "$webstage"
+# Check both previously reported cross-package paths before npm.
+for required in \
+  "$webroot/src/panels/generated/../../../../editor/core/type-blocks.json" \
+  "$webroot/src/../../../engine/assets/branding/mark.png"; do
+  if [[ ! -s "$required" ]]; then
+    echo "Missing tracked Studio input: $required" >&2
+    exit 2
+  fi
+done
+# Also keep npm's download cache off the internal system disk.
+export npm_config_cache="$build/npm-cache"
 (
   cd "$webroot"
   if [[ -f package-lock.json ]]; then
@@ -53,10 +63,24 @@ fi
   else
     npm install --no-audit --no-fund
   fi
+  if [[ -f package-lock.json ]]; then
+    cp package-lock.json "$run/web-package-lock.json"
+  fi
   npm run build
   npm run test:lighting
   npm run test:bridge
 ) 2>&1 | tee "$run/web.log"
+test -s "$webroot/dist/index.html"
+mv "$webroot/dist" "$run/web-dist"
+cleanup_webstage
+trap - EXIT
+# CMake uses the original native checkout. Refuse an intervening tracked
+# edit or checkout switch rather than combining two source revisions.
+if [[ "$(git -C "$root" rev-parse HEAD)" != "$head" ||
+      -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]]; then
+  echo "Native checkout changed during web build" >&2
+  exit 2
+fi
 
 targets=(aiverse_client
   aiverse_hybrid_ao_scene_policy_test
@@ -83,9 +107,9 @@ else
 fi
 
 cmake -S "$root" -B "$build/native" -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_CLIENT=ON \
+  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_BUILD_TOOLS=ON \
   -DAIVERSE_BUILD_STUDIO_HTML5="$studio" \
-  -DAIVERSE_STUDIO_WEB_DIST="$webroot/dist" 2>&1 | tee "$run/configure.log"
+  -DAIVERSE_STUDIO_WEB_DIST="$run/web-dist" 2>&1 | tee "$run/configure.log"
 cmake --build "$build/native" --config Release --target "${targets[@]}" \
   --parallel "$jobs" 2>&1 | tee "$run/build.log"
 regex="$(IFS='|'; echo "${tests[*]}")"
