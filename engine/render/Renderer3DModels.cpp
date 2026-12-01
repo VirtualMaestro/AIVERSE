@@ -1285,6 +1285,7 @@ void Renderer3D::drawModel(const ModelDraw& d) {
         (dev_->info().backend != gfx::Backend::Metal ||
          (d.flags & kDrawStatic) || !m->ib.valid() || d.baked))
         return;
+    if(automaticAoCaptureActive())captureAutomaticAoModel(d,customVertexStream);
     const uint64_t drawInvocation=++modelDrawInvocation_;
     if (customVertexStream && d.persistentId) {
         // A character that switched from a static source VB to a dynamic
