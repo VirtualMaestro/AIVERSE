@@ -3,6 +3,8 @@
 #include "engine/render/LumaWeaveHybridAoRegionalOwner.h"
 #include "engine/render/LumaWeaveHybridAoRendererCapture.h"
 #include "engine/render/LumaWeaveHybridAoComposite.h"
+#include "engine/render/LumaWeaveHybridAoNativeDiagnostic.h"
+#include "engine/render/LumaWeaveHybridAoNativeAssist.h"
 #include "engine/render/LumaWeaveHybridComposite.h"
 #include "engine/render/LumaWeaveDdgiViewRegistry.h"
 #include <cstring>
@@ -50,7 +52,10 @@ class RecordingDevice final : public gfx::Device {
  std::array<gfx::BufferHandle,7> bindings_{};
  std::string error_;
  std::vector<uint8_t> uniforms_;
+ uint64_t activeScope_{};
+ std::vector<GpuTiming> scopeResults_;
 public:
+ bool refuseScope{};
  uint64_t fence{1},completed{};
  bool failNext{},badLifetime{},badBindings{},computeReadable{true};
  uint32_t failBufferAfter{UINT32_MAX};
@@ -67,7 +72,7 @@ public:
  std::vector<HybridAoGpuAlphaGatherParams> alphaGathers;
  struct MortonDispatch {std::string pass;HybridAoGpuMortonParams params;std::array<gfx::BufferHandle,7> bindings;};
  std::vector<MortonDispatch> mortonDispatches;
- explicit RecordingDevice(gfx::Backend backend){info_.backend=backend;}
+ explicit RecordingDevice(gfx::Backend backend,bool native=false){info_.backend=backend;info_.rayTracing=info_.rayTracingHardware=native;}
  const gfx::DeviceInfo& info()const override{return info_;}
  const std::string& lastError()const override{return error_;}
  gfx::BufferHandle createBuffer(const gfx::BufferDesc& d)override{
@@ -118,6 +123,10 @@ public:
  void setTexture(int,gfx::TextureHandle)override{}void setUniforms(int,const void*,size_t)override{}
  void draw(uint32_t,uint32_t)override{}void drawIndexed(uint32_t,uint32_t,int32_t,uint32_t)override{}
  bool supportsCompute()const override{return true;}
+ bool beginGpuScope(uint64_t tag)override{if(refuseScope||activeScope_)return false;activeScope_=tag;return true;}
+ void endGpuScope()override{activeScope_=0;}
+ std::vector<GpuTiming> takeGpuScopeTimings()override{return std::exchange(scopeResults_,{});}
+ void completeScope(uint64_t tag,double ms,bool valid=true){scopeResults_.push_back({tag,ms,valid});}
  bool supportsStorageUniformCompute(uint32_t)const override{return true;}
  uint64_t gpuSubmissionFence()const override{return fence;}
  uint64_t gpuCompletedFence()const override{return completed;}
@@ -1127,6 +1136,92 @@ template<class Check>void automaticCaptureRegression(Check&& check,gfx::Backend 
  check(!d.badLifetime&&!d.badBindings,"automatic capture resources retired safely");
 }
 
+
+template<class Check>void nativePlanAndTimingRegression(Check&& check,gfx::Backend backend){
+ RecordingDevice d(backend,true);
+ gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;desc.size=9*sizeof(float);
+ auto vb=d.createBuffer(desc);desc.size=3*sizeof(uint32_t);auto ib=d.createBuffer(desc);
+ HybridAoGpuIndexedSource src{};src.vertices={vb,9*sizeof(float)};src.indices={ib,3*sizeof(uint32_t)};
+ src.vertexStrideWords=3;src.vertexCount=3;src.indexCount=3;src.storageBindable=true;src.submissionFence=1;
+ HybridAoGpuGeometrySnapshot v{};v.sourceId=41;v.submissionFence=1;v.nativeOpaqueCandidate=true;
+ v.arenaTriangles=4;v.arenaNodes=16;v.arenaInstances=4;
+ v.certificate.sceneToken=v.certificate.geometryRevision=v.staticSceneRevision=1;
+ v.certificate.snapshotCertified=v.certificate.opaqueTwoSided=v.certificate.completeCoverage=v.certificate.numericsCertified=true;
+ HybridAoGpuChunk chunk{};chunk.id=9;chunk.geometryRevision=chunk.topologyRevision=1;chunk.triangleCount=1;chunk.sources={src};
+ v.chunks={chunk};
+ HybridAoGpuInstance a{};a.id=1;a.geometryId=9;
+ auto b=a;b.id=2;b.world[12]=2;v.instances={a,b};
+ const auto plan=makeHybridAoNativeOpaquePlan(d,v,1,1u<<20,1000);
+ check(plan&&plan->triangles==1&&plan->chunks.size()==1&&plan->instances.size()==2&&
+       plan->instances[1].instance.transform[3]==2.f&&
+       plan->instances[0].instance.mask==gfx::kAccelMaskOpaque&&
+       plan->instances[0].instance.flags==(gfx::kAccelInstanceCullDisable|gfx::kAccelInstanceForceOpaque),
+       "native plan deduplicates geometry but preserves every exact instance");
+ if(plan){
+  check(!makeHybridAoNativeOpaquePlan(d,v,1,plan->stagingBytes-1,1000),"native staging bytes hard cap");
+  check(!makeHybridAoNativeOpaquePlan(d,v,1,1u<<20,plan->stagingWork-1),"native staging work hard cap");
+ }
+ auto bad=v;bad.instances[1].id=1;
+ check(!makeHybridAoNativeOpaquePlan(d,bad,1,1u<<20,1000),"duplicate instance refused");
+ bad=v;bad.instances[1].world[0]=0;
+ check(!makeHybridAoNativeOpaquePlan(d,bad,1,1u<<20,1000),"singular transform refused");
+ bad=v;bad.chunks[0].sources[0].submissionFence=2;
+ check(!makeHybridAoNativeOpaquePlan(d,bad,1,1u<<20,1000),"stale native source fence refused");
+ bad=v;bad.nativeOpaqueCandidate=false;
+ check(!makeHybridAoNativeOpaquePlan(d,bad,1,1u<<20,1000),"uncertified native source refused");
+ check(!makeHybridAoNativeOpaquePlan(d,v,2,1u<<20,1000),"different view refused");
+ for(uint32_t n:{1u,127u,128u,129u,16384u,16385u,4000000u}){
+  uint64_t reduction=0;uint32_t aWords=0,bWords=0,pass=0;
+  for(uint32_t k=n;;){
+   const uint32_t next=(k+127)/128;reduction+=uint64_t(k)+next;
+   if(next==1)break;
+   ((pass++&1u)?bWords:aWords)=next;k=next;
+  }
+  const auto validity=hybridAoNativeValidityLayout(n);
+  const auto diagnostic=hybridAoNativeDiagnosticLayout(n);
+  const auto assist=hybridAoNativeAssistLayout(n,128);
+  check(validity.valid()&&validity.aWords==aWords&&validity.bWords==bWords&&validity.work==reduction&&
+        validity.bytes()==4ull*(uint64_t(aWords)+bWords+1),"native global reduction exact capacity");
+  check(diagnostic.valid()&&diagnostic.work==2ull*n+reduction&&diagnostic.bytes==64ull*n+32+16ull*(uint64_t(aWords)+bWords),"concordance scratch and work");
+  check(assist.valid()&&assist.bytes==96ull*n&&assist.prefixVisits==32&&assist.work==n*(24ull*32+4)+reduction,
+        "assist charges worst-case prefix and exact reduction");
+ }
+ check(!hybridAoNativeAssistLayout(0,128).valid()&&!hybridAoNativeAssistLayout(4000001,128).valid()&&
+       !hybridAoNativeAssistLayout(1,7).valid(),"assist ray and visit caps");
+ auto& router=d.gpuScopeTimingRouter();
+ const auto tag=router.begin(d);check(tag!=0&&router.begin(d)==0,"scoped timestamps reject nested request");
+ d.endGpuScope();d.completeScope(77,9);d.completeScope(tag,2);
+ router.poll(d);const auto legacy=router.takeLegacy();const auto own=router.take(tag);
+ check(legacy.size()==1&&legacy[0].tag==77&&own&&own->milliseconds==2,"scope router preserves independent legacy tags");
+ auto canceled=router.begin(d);d.endGpuScope();router.cancel(canceled);d.completeScope(canceled,4);router.poll(d);
+ check(!router.take(canceled)&&router.takeLegacy().empty(),"canceled native scope cannot leak to legacy");
+ d.refuseScope=true;check(!router.begin(d),"missing timestamps never synthesize a GPU sample");d.refuseScope=false;
+ HybridAoNativeAssistTimingKey key{};key.source=41;key.revision=1;key.width=key.height=32;
+ key.fullWidth=key.fullHeight=128;key.samples=2;key.maxVisits=128;
+ for(unsigned i=0;i<16;++i)key.viewProjection[i]=(i%5==0)?1.f:0.f;
+ HybridAoNativeAssistAdaptive adaptive;
+ bool sawPreferred=false,sawSoftwareProbe=false,sawSlowDemotion=false;
+ for(uint64_t view=1;view<=112;++view){
+  d.fence=view+1;d.completed=view;
+  check(adaptive.prepare(d,key,view),"adaptive accepts exact timing key");
+  const auto report=adaptive.report(key.source,key.revision);
+  const bool selected=adaptive.choose(view);
+  if(view<=3)check(!selected,"adaptive warms software first");
+  if(view<=55){sawPreferred|=report.preferred;sawSoftwareProbe|=report.preferred&&!selected;}
+  if(view>75&&sawPreferred&&!report.preferred)sawSlowDemotion=true;
+  const auto timingTag=router.begin(d);check(timingTag!=0,"adaptive sample scope available");
+  if(timingTag){d.endGpuScope();adaptive.record(d,timingTag,d.fence,view,selected);
+    d.completeScope(timingTag,selected?(view<=55?1.0:8.0):2.0);}
+ }
+ check(sawPreferred&&sawSoftwareProbe&&sawSlowDemotion,"measured improvement promotes, periodic baseline probes and regression demotes");
+ ++key.revision;++d.fence;++d.completed;
+ check(adaptive.prepare(d,key,113)&&!adaptive.choose(113)&&!adaptive.report(key.source,key.revision).softwareSamples,
+       "new scene revision invalidates measured history");
+ adaptive.reset(&d);check(router.pending()==0,"adaptive reset cancels outstanding tags");
+ d.completed=d.fence;d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!d.badLifetime,"native plan is CPU-only");
+}
+
 template<class Check>void rangeRegression(Check&& check){
  HybridAoArenaRanges<8> a;a.reset(20);
  auto x=a.allocate(4),y=a.allocate(7),z=a.allocate(9);
@@ -1224,6 +1319,8 @@ int main(){
  ownerRegression(check,aiverse::gfx::Backend::Metal);
  ownerRegression(check,aiverse::gfx::Backend::Vulkan);
  rangeRegression(check);
+ nativePlanAndTimingRegression(check,aiverse::gfx::Backend::Metal);
+ nativePlanAndTimingRegression(check,aiverse::gfx::Backend::Vulkan);
  regionalRegression(check,aiverse::gfx::Backend::Metal);
  regionalRegression(check,aiverse::gfx::Backend::Vulkan);
  affineRegression(check);

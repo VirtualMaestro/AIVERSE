@@ -21,6 +21,15 @@ int main(){
  auto defaultPlan=planSceneAo(p,1920,1080,true,true);
  check(defaultPlan.ready()&&defaultPlan.divisor==16&&defaultPlan.width==120&&defaultPlan.height==68,"default budget reduces receiver resolution only");
  auto changed=p;changed.samples=0;check(!changed.valid(),"zero sample count");
+ check(!p.nativeValidation&&!p.nativeAssist,"native experiments default off");
+ changed=p;changed.nativeValidationGeometryMiB=0;check(!changed.valid(),"native geometry budget minimum");
+ changed=p;changed.nativeValidationScratchMiB=513;check(!changed.valid(),"native scratch cap");
+ changed=p;changed.nativeValidationBuildMegaWork=0;check(!changed.valid(),"native build budget minimum");
+ changed=p;changed.nativeValidationMegaWork=4097;check(!changed.valid(),"native work cap");
+ changed=p;changed.nativeAssist=true;changed.nativeValidation=true;
+ const auto optIn=planSceneAo(changed,1920,1080,true,true);
+ check(optIn.ready()&&optIn.divisor==defaultPlan.divisor&&optIn.traceWork==defaultPlan.traceWork&&
+       optIn.geometryBytes==defaultPlan.geometryBytes,"native experiments do not shrink ordinary software coverage or budget");
  changed=p;changed.radius=std::numeric_limits<float>::quiet_NaN();check(!changed.valid(),"nonfinite radius");
  changed=p;changed.bias=changed.radius;check(!changed.valid(),"invalid ray interval");
  changed=p;changed.maxVisits=4097;check(!changed.valid(),"visit cap");

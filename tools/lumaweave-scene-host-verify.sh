@@ -147,6 +147,12 @@ print(f"Required CTest cases passed: {len(expected)}/{len(expected)}")
 PY
 if [[ "$platform" == Darwin ]]; then
   grep -Fq '[hybrid-ao-metal-pipeline] 23/23 compiled' "$run/ctest.log"
+  if [[ "${AIVERSE_REQUIRE_NATIVE_AO:-1}" == 1 ]]; then
+    grep -Fq '[hybrid-ao-native-metal-pipeline] 8/8 compiled' "$run/ctest.log"
+    grep -Fq '[hybrid-ao-native-metal] shared geometry, evidence, counters, stale fence, invalid indices PASS' "$run/ctest.log"
+  else
+    echo "Native hardware AO acceptance not required by explicit override" | tee "$run/native-ao-portable-only.txt"
+  fi
   grep -F '[hybrid-ao-metal-hdr] 8 images 768 channels max_error=' "$run/ctest.log" | grep -Fq 'direct/indirect and refusal PASS'
   grep -Fq '[hybrid-ao-studio] admission, consumption, revocation and off PASS' "$run/ctest.log"
   grep -Fq '[hybrid-ao-client] map override, refusal, reset, invalid policy and re-enable PASS' "$run/ctest.log"

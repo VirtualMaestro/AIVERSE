@@ -239,3 +239,11 @@ scopes, changed keys and stale samples cannot enable assist. Setting the
 adaptive switch false forces the earlier experiment, subject to all bounds
 and fallback gates. Trace timings are not whole-frame speedup; never infer
 native-only correctness from counters or timing.
+
+Native AO acceptance: the CPU GPU-layout fixture covers native source and
+budget contracts and scoped adaptive timing transitions. On hardware Metal,
+`studio_metal_lighting` now additionally compiles eight native kernels and
+checks same-snapshot BLAS/TLAS, controlled evidence and actual GPU decision
+counts, stale fence and malformed-index refusal. The scene-host verify
+script requires the native markers by default on Darwin. An explicit
+`AIVERSE_REQUIRE_NATIVE_AO=0` run is portable-only, not native acceptance.

@@ -318,3 +318,42 @@ AS build or all frame costs. No full checkout/compile or shader/device tests
 run; Metal/Vulkan timing routing, nested-scope refusal, cold/warm transitions,
 key changes, missing/late timing, counters and performance require acceptance.
 No main merge.
+
+## Native AO acceptance expansion
+
+Current feature tip `b83b8cfa` already contains both decision counters and
+scoped GPU adaptive selection. This follow-up adds regression and physical
+acceptance coverage rather than another implementation of the selector.
+The existing CPU GPU-layout fixture now checks native plan geometry/fence
+admission, source and instance identity, reduction layouts at fan-in
+boundaries, diagnostic and assisted worst-case budgets, routed legacy scope
+isolation, nested/unsupported timing refusal, measured promotion, periodic
+software probe, demotion and static revision invalidation. The scene policy
+fixture checks disabled defaults and independent native budget admission.
+
+New `tests/render/LumaWeaveMetalNativeAoAcceptance.h` compiles eight native
+production pipeline variants on a real hardware Metal device, builds one
+BLAS and two translated instances from the same regional software snapshot,
+compares 132 controlled rays (nearest hits, backface, clear miss, edge,
+endpoint, invalid), checks actual asynchronous concordance and prefix branch
+histograms, rejects wrong view and stale fence, tests exact static reuse,
+and verifies malformed indices produce sanitized geometry and zero global
+validity. If the driver admits the degenerate sanitized AS, every candidate
+must be unknown. If it refuses the build, that is safe refusal, not a miss.
+No CPU inference of a GPU result. This fixture is called by the existing
+Studio real Metal acceptance executable. The integration script now requires
+both native pipeline and execution markers by default on Darwin; set
+`AIVERSE_REQUIRE_NATIVE_AO=0` only for an explicitly portable-only run on a
+non-hardware-RT Mac. A portable-only run is not native GPU acceptance.
+
+Run from the feature checkout on the Mac Studio:
+
+```bash
+bash tools/lumaweave-scene-host-verify.sh /Volumes/KINGSTON/AIVERSE-builds/lumaweave-native-acceptance
+```
+
+No local full checkout, compile, Metal execution, Vulkan device execution or
+main merge was performed by this stage. The synthetic fixture deliberately
+checks only a controlled subset; timing on actual scenes and Vulkan native
+acceptance remain necessary. The selector still defaults off, and no
+standalone native-only miss proof is claimed.
