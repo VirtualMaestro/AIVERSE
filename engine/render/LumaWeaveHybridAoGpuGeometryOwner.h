@@ -105,13 +105,13 @@ public:
    uint64_t token,uint64_t memoryBudget,uint64_t workBudget){
   status_=HybridAoPublicationStatus::InvalidSnapshot;stats_={};
   auto cert=v.certificate;cert.uploadVersion=1;
-  const auto backend=d.info().backend;
+
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if((device_&&device_!=&d)||!v.sourceId||v.submissionFence!=fence||
    !fence||fence<=completed||!v.chunks.empty()||!v.instances.empty()||v.arenaInstances||v.arenaTriangles||v.arenaNodes||v.sources.empty()||v.sources.size()>4096||
    v.quality.enabled||v.alphaAtlas||cert.alphaCutoutCertified||cert.transmissionCertified||v.certificate.uploadVersion||!cert.valid()||cert.sceneToken!=token||
    !d.gpuHealthy()||!d.supportsCompute()||
-   (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||
+   !hybridAoTraceBackend(d)||
    (v.ordering!=HybridAoGpuOrdering::SourceOrder&&!morton(v.ordering)))return std::nullopt;
   for(float x:v.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return std::nullopt;
   uint64_t count=0;
