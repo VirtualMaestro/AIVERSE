@@ -185,7 +185,7 @@ RtDeform::~RtDeform() = default;   // GPU objects are released by releaseAll on 
 void RtDeform::beginFrame() {
     jobs_.clear();
     params_.clear();
-    paramsUploaded_ = false;
+    paramsUploaded_ = paramsUploadChecked_ = false;
     ++frame_;
     stats_.jobs = stats_.dispatches = stats_.failed = 0;
 }
@@ -193,7 +193,7 @@ void RtDeform::beginFrame() {
 uint32_t RtDeform::addParams(const float* vec4s, uint32_t count) {
     const uint32_t first = uint32_t(params_.size() / 4);
     params_.insert(params_.end(), vec4s, vec4s + size_t(count) * 4);
-    paramsUploaded_ = false;
+    paramsUploaded_ = paramsUploadChecked_ = false;
     return first;
 }
 
@@ -218,7 +218,7 @@ void RtDeform::retire(gfx::Device& dev, Pose& p) {
 }
 
 gfx::BufferHandle RtDeform::poseBuffer(gfx::Device& dev, uint64_t poseKey, uint32_t vertices) {
-    if (!vertices) return {};
+    if (!vertices||vertices>SIZE_MAX/sizeof(ModelVertex)) return {};
     if (!budget_) budget_ = dev.acquireGpuAllocationBudget();
     Pose& p = poses_[poseKey];
     p.lastUsed = frame_;
@@ -283,8 +283,8 @@ bool RtDeform::ensurePipeline(gfx::Device& dev, bool storageSource) {
     return dummy_.valid();
 }
 
-bool RtDeform::uploadParams(gfx::Device& dev) {
-    if (paramsUploaded_) return paramsBuffer_.valid();
+bool RtDeform::uploadParams(gfx::Device& dev, bool checkedUpload) {
+    if (paramsUploaded_&&(!checkedUpload||paramsUploadChecked_)) return paramsBuffer_.valid();
     std::vector<float> zero;
     const std::vector<float>& data = params_.empty() ? (zero.assign(4, 0.0f), zero) : params_;
     const size_t bytes = data.size() * sizeof(float);
@@ -295,18 +295,21 @@ bool RtDeform::uploadParams(gfx::Device& dev) {
         gfx::BufferDesc bd;
         bd.type = gfx::BufferType::Storage;
         bd.usage = gfx::Usage::Dynamic;
+        bd.snapshotUpdates = true;
         bd.size = capacity;
         bd.label = "RtDeform params";
         paramsBuffer_ = dev.createBuffer(bd);
         paramsCapacity_ = paramsBuffer_.valid() ? capacity : 0;
         if (!paramsBuffer_.valid()) { error_ = "deform params: " + dev.lastError(); return false; }
     }
-    dev.updateBuffer(paramsBuffer_, data.data(), bytes, 0);
-    paramsUploaded_ = true;
+    if(checkedUpload){
+        if(!dev.updateStorageBufferChecked(paramsBuffer_,data.data(),bytes,0))return false;
+    }else dev.updateBuffer(paramsBuffer_, data.data(), bytes, 0);
+    paramsUploaded_ = true;paramsUploadChecked_=checkedUpload;
     return true;
 }
 
-bool RtDeform::dispatch(gfx::Device& dev, uint32_t jobIndex) {
+bool RtDeform::dispatch(gfx::Device& dev, uint32_t jobIndex, bool checkedUpload) {
     const RtDeformJob* j = job(jobIndex);
     const auto fail = [&](const char* why) { error_ = why; ++stats_.failed; return false; };
     if (!j || !j->source.valid() || !j->vertexCount) return fail("deform job invalid");
@@ -326,7 +329,8 @@ bool RtDeform::dispatch(gfx::Device& dev, uint32_t jobIndex) {
     if (it == poses_.end() || !it->second.buffer.valid() ||
         uint64_t(j->firstVertex) + j->vertexCount > it->second.vertices) return fail("deform job: no pose buffer");
     it->second.lastUsed = frame_;
-    if (!uploadParams(dev)) return fail("deform params upload failed");
+    if(checkedUpload&&it->second.buffer.id==j->source.id)return fail("deform output aliases source");
+    if (!uploadParams(dev,checkedUpload)) return fail("deform params upload failed");
     DeformUniforms u{};
     if (metal||storageSource) {
         u.a[0] = uint32_t(j->sourceOffset / 4);
