@@ -143,7 +143,7 @@ inline gfx::ComputeHandle createHybridAoGpuTop(gfx::Device& d){
  const auto g=hybridAoGpuTopGlsl(),m=hybridAoGpuTopMsl();
  gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Hybrid AO regional TLAS";
  desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return d.createCompute(desc);
+ desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,1u);
 }
 inline bool encodeHybridAoGpuTop(gfx::Device& d,gfx::ComputeHandle pipeline,
  HybridLightingBuffer nodes,uint32_t capacity,const HybridAoGpuTopPlan& plan){
