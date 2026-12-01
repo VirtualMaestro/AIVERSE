@@ -807,9 +807,17 @@ int aiverseMain(int, char**) {
 
     // ================================================================ D) device without ray tracing
     {
+#ifdef _WIN32
+        _putenv_s("AIVERSE_VK_RAYTRACING", "0");
+#else
         setenv("AIVERSE_VK_RAYTRACING", "0", 1);
+#endif
         auto plainDev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
+#ifdef _WIN32
+        _putenv_s("AIVERSE_VK_RAYTRACING", "");   // an empty value removes it on Windows
+#else
         unsetenv("AIVERSE_VK_RAYTRACING");
+#endif
         CHECK(plainDev && !plainDev->info().rayTracing);
         if (plainDev) {
             gfx::Device& p = *plainDev;
