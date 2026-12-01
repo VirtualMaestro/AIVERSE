@@ -207,6 +207,14 @@ struct LumaHost {
                                     const hybrid::HybridAoSoftwareCertificate& certificate) {
         return enabled&&pipeline&&pipeline->configureHybridSharedAoPbr(request,settings,upload,certificate);
     }
+    // Request renderer-time publication. Install the per-scene provider on
+    // Renderer3D after beginScene; call this after pipeline->beginView(token).
+    // No geometry buffer allocation unless a complete snapshot is returned.
+    bool configureMobileRendererAoPbr(const hybrid::HybridAoViewRequest& request,
+                                      const hybrid::HybridAoPbrSettings& settings,
+                                      uint64_t geometryBudget) {
+        return enabled&&pipeline&&pipeline->configureHybridRendererAoPbr(request,settings,geometryBudget);
+    }
     bool endMobileHybridFrame(uint64_t submittedFence) {
         return mobileHybridEnabled&&mobileHybrid.endFrame(submittedFence);
     }
