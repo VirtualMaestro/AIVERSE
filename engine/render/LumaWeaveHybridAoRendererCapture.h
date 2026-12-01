@@ -28,7 +28,7 @@ struct HybridAoAutomaticCaptureSettings {
  HybridAoResourceAlphaPolicy resourceAlpha{}; // mutually exclusive with manual atlas/resolver
 };
 struct HybridAoAutomaticCaptureStats {
- uint32_t primitives{},uniqueGeometry{},deformed{},excluded{},alphaPrimitives{};
+ uint32_t primitives{},uniqueGeometry{},deformed{},excluded{},alphaPrimitives{},transmissionPrimitives{};
  uint64_t poseBytes{},poseVertices{};
  uint32_t alphaAtlasTexels{},alphaAtlasPages{};
  bool rejected{},published{};
@@ -92,13 +92,13 @@ public:
   return config_.resourceAlpha.enabled?autoAlpha_.texelCount():
    config_.alphaAtlas?uint32_t(config_.alphaAtlas->texels.size()):0;
  }
- std::optional<HybridAoAlphaSource> resolveAlpha(gfx::Device& d,const Model& m,const Material& mat){
-  if(!active()||failed_)return std::nullopt;
+ std::optional<HybridAoAlphaSource> resolveAlpha(gfx::Device& d,const Model& m,const Material& mat,bool fractional=false,float drawOpacity=1){
+  if(!active()||failed_||(fractional&&!config_.certificate.transmissionCertified))return std::nullopt;
   std::optional<HybridAoAlphaPage> page;
   if(config_.resourceAlpha.enabled)page=autoAlpha_.resolve(d,m,mat);
   else if(config_.alphaAtlas&&config_.alphaPageResolver)page=config_.alphaPageResolver(m,mat);
   if(!page)return std::nullopt;
-  return makeHybridAoModelAlphaSource(mat,*page,alphaTexelCount());
+  return makeHybridAoModelAlphaSource(mat,*page,alphaTexelCount(),fractional,drawOpacity);
  }
  HybridAoAutomaticCaptureStats stats()const{return stats_;}
  RtDeform& deform(){return deform_;}
@@ -152,11 +152,11 @@ public:
              const HybridAoAlphaSource& alpha={}){
   if(!active()||failed_)return false;
   const bool opacityMatches=alpha.enabled?
-   (s.mask==gfx::kAccelMaskAlphaTested&&!s.geometry.opaque):
+   (s.mask==(alpha.fractional()?gfx::kAccelMaskTransparent:gfx::kAccelMaskAlphaTested)&&!s.geometry.opaque):
    (s.mask==gfx::kAccelMaskOpaque&&s.geometry.opaque);
   if(device_!=&d||d.gpuSubmissionFence()!=captureFence_||captureFence_<=d.gpuCompletedFence()||
      (modelPrimitive&&(!s.owner||!s.ownerRevision||!s.primitive))||
-     !opacityMatches||s.deformable||
+     !opacityMatches||s.deformable||(alpha.fractional()&&!config_.certificate.transmissionCertified)||
      (alpha.enabled&&(!modelPrimitive||!alphaTexelCount()||
         !alpha.valid(alphaTexelCount(),s.geometry.vertexStride/4)))||
      s.geometry.indexType!=gfx::IndexType::UInt32||s.geometry.positionFormat!=gfx::VertexFormat::Float3||
@@ -211,7 +211,7 @@ public:
   it.revision=(posed||!modelPrimitive)?epoch_:1;
   it.topology=modelPrimitive?1:0;
   it.job=posed?s.poseJob:UINT32_MAX;it.storageBindable=storage;it.alpha=alpha;
-  items_.push_back(it);++stats_.primitives;if(posed)++stats_.deformed;if(alpha.enabled)++stats_.alphaPrimitives;
+  items_.push_back(it);++stats_.primitives;if(posed)++stats_.deformed;if(alpha.enabled)++stats_.alphaPrimitives;if(alpha.fractional())++stats_.transmissionPrimitives;
   return true;
  }
  bool publish(gfx::Device& d,uint64_t token,HybridAoGpuGeometrySnapshot& out){
