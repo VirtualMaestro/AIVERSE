@@ -54,7 +54,7 @@ public:
  std::vector<HybridAoGpuTopLink> topLinks;
  std::vector<HybridAoGpuInstanceBuildRow> instanceRows;
  std::vector<HybridAoSoftwareTraceParams> traceParams;
- struct MortonDispatch {std::string pass;HybridAoGpuMortonParams params;};
+ struct MortonDispatch {std::string pass;HybridAoGpuMortonParams params;std::array<gfx::BufferHandle,5> bindings;};
  std::vector<MortonDispatch> mortonDispatches;
  explicit RecordingDevice(gfx::Backend backend){info_.backend=backend;}
  const gfx::DeviceInfo& info()const override{return info_;}
@@ -112,17 +112,18 @@ public:
   const unsigned needed=label=="Hybrid AO regional TLAS"?1u:
    label=="LumaWeave instanced software BVH AO"?5u:
    label=="LumaWeave software BVH AO"?4u:
-   (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge"||label=="Hybrid AO instance leaves")?2u:3u;
+   (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge"||label=="AO Morton compact permutation"||label=="Hybrid AO instance leaves")?2u:3u;
   if(label=="Hybrid AO GPU triangle gather"){
    HybridAoGpuGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);gatherOffsets.push_back(u.counts[1]);
   }else if(label=="Hybrid AO GPU BVH level"){
    HybridAoGpuBuildParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);nodeBases.push_back(u.offsets[1]);
-  }else if(label=="AO Morton keys"||label=="AO Morton merge"||label=="AO Morton scatter"){
+  }else if(label=="AO Morton keys"||label=="AO Morton merge"||label=="AO Morton scatter"||
+           label=="AO Morton compact permutation"||label=="AO Morton ordinal scatter"){
    HybridAoGpuMortonParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x)return false;
-   mortonDispatches.push_back({label,u});
+   mortonDispatches.push_back({label,u,bindings_});
   }else if(label=="Hybrid AO regional TLAS"){
    HybridAoGpuTopParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x||x>kHybridAoTopBatch)return false;
@@ -293,30 +294,35 @@ template<class Check>void regionalMortonRegression(Check&& check,gfx::Backend ba
   for(auto& c:v.chunks)for(auto& s:c.sources)s.submissionFence=fence;
  };
  const uint64_t baseBytes=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48;
- const uint64_t budget=baseBytes+uint64_t(v.arenaTriangles)*64;
- const uint64_t build=plan.buildWork+1,refit=plan.refitWork+1;
+ const uint64_t persistent=baseBytes+uint64_t(v.arenaTriangles)*4;
+ const uint64_t minimum=persistent+uint64_t(n)*64,budget=persistent+2ull*n*64;
+ const uint64_t build=plan.buildWork+n+1,refit=plan.refitWork+1;
  tick(1,1,1,0);
- check(!owner.publish(d,v,1,budget-1,2*build+2)&&!owner.bytes(),"regional Morton memory includes all reserved sort ranges");
+ check(!owner.publish(d,v,1,minimum-1,2*build+2)&&!owner.bytes(),"regional Morton memory includes compact permutation and peak dirty scratch");
  check(!owner.publish(d,v,1,budget,2*build+1)&&!owner.bytes(),"regional Morton work admitted before allocation");
  auto first=owner.publish(d,v,1,budget,2*build+2);
  check(first&&owner.stats().mortonRebuiltChunks==2&&owner.stats().refittedChunks==0&&
-  owner.stats().mergeRounds==2*plan.mergeRounds&&owner.stats().mortonBytes==uint64_t(v.arenaTriangles)*64&&
-  owner.bytes()==budget&&d.gatherOffsets==std::vector<uint32_t>{0,n},"two independent regional Morton builds");
- const size_t passes=plan.mergeRounds+2;
+  owner.stats().mergeRounds==2*plan.mergeRounds&&owner.stats().permutationBytes==uint64_t(v.arenaTriangles)*4&&
+  owner.stats().scratchBytes==uint64_t(n)*64&&owner.stats().scratchSlots==1&&owner.stats().peakDirtyTriangles==n&&
+  owner.bytes()==minimum&&d.gatherOffsets==std::vector<uint32_t>{0,0},"two regional builds share one scratch allocation");
+ const size_t passes=plan.mergeRounds+3;
  bool offsets=d.mortonDispatches.size()==2*passes;
  for(size_t chunk=0;offsets&&chunk<2;++chunk){
   const auto base=uint32_t(chunk)*n,root=uint32_t(chunk)*tree.nodes;
   const auto& keys=d.mortonDispatches[chunk*passes];
-  offsets=keys.pass=="AO Morton keys"&&keys.params.offsets[0]==base&&keys.params.offsets[1]==root&&keys.params.offsets[2]==base;
+  offsets=keys.pass=="AO Morton keys"&&keys.params.offsets[0]==0&&keys.params.offsets[1]==root&&keys.params.offsets[2]==0;
   for(size_t i=1;offsets&&i<=plan.mergeRounds;++i){
    const auto& merge=d.mortonDispatches[chunk*passes+i];
-   offsets=merge.pass=="AO Morton merge"&&merge.params.offsets[0]==base&&merge.params.offsets[1]==base;
+   offsets=merge.pass=="AO Morton merge"&&merge.params.offsets[0]==0&&merge.params.offsets[1]==0;
   }
+  const auto& compact=d.mortonDispatches[(chunk+1)*passes-2];
   const auto& scatter=d.mortonDispatches[(chunk+1)*passes-1];
-  offsets=offsets&&scatter.pass=="AO Morton scatter"&&scatter.params.offsets[0]==base&&
-   scatter.params.offsets[1]==base&&scatter.params.offsets[2]==base;
+  offsets=offsets&&compact.pass=="AO Morton compact permutation"&&compact.params.offsets[0]==0&&
+   compact.params.offsets[1]==base&&scatter.pass=="AO Morton ordinal scatter"&&scatter.params.offsets[0]==0&&
+   scatter.params.offsets[1]==base&&scatter.params.offsets[2]==base&&compact.bindings[1]==scatter.bindings[1]&&
+   keys.bindings[0]==d.mortonDispatches[0].bindings[0]&&keys.bindings[2]==d.mortonDispatches[0].bindings[2];
  }
- check(offsets,"Morton key/merge/scatter stay inside the selected BLAS ranges");
+ check(offsets,"Morton scratch shared at zero; compact/scatter use selected persistent BLAS range");
  v.chunks[0].sources.clear();v.chunks[1].sources.clear();tick(1,2,2,0);
  auto reused=owner.publish(d,v,2,budget,0);
  check(first&&reused&&first->revision==reused->revision&&owner.stats().topReused&&
@@ -326,18 +332,23 @@ template<class Check>void regionalMortonRegression(Check&& check,gfx::Backend ba
   "in-flight BLAS cannot be refitted");
  auto newer=owner.publish(d,v,3,budget,build+2);
  check(newer&&owner.stats().mortonRebuiltChunks==1&&owner.stats().refittedChunks==0&&
-  owner.stats().reusedChunks==1&&d.gatherOffsets.back()==2*n&&owner.stats().occupiedTriangles==3*n,
+  owner.stats().reusedChunks==1&&d.gatherOffsets.back()==0&&owner.stats().occupiedTriangles==3*n&&
+  owner.stats().scratchSlots==2&&owner.bytes()==budget&&
+  d.mortonDispatches[2*passes].bindings[0]!=d.mortonDispatches[0].bindings[0],
   "busy Morton generation gets a disjoint range");
  v.chunks[1].geometryRevision=3;tick(3,4,4,2);
  const auto before=d.mortonDispatches.size();
  auto moved=owner.publish(d,v,4,budget,refit+2);
  check(moved&&owner.stats().refittedChunks==1&&owner.stats().mortonRebuiltChunks==0&&
-  owner.stats().mergeRounds==0&&d.gatherOffsets.back()==n&&d.mortonDispatches.size()==before+1&&
-  d.mortonDispatches.back().pass=="AO Morton scatter","completed topology refit reuses its permutation");
+  owner.stats().mergeRounds==0&&d.gatherOffsets.back()==0&&d.mortonDispatches.size()==before+1&&
+  d.mortonDispatches.back().pass=="AO Morton ordinal scatter"&&d.mortonDispatches.back().params.offsets[1]==n,"completed topology refit reuses its permutation");
  // Both selected refit ranges must be protected before either update starts.
  v.chunks[0].geometryRevision=2;v.chunks[0].sources={src};
  v.chunks[1].geometryRevision=4;tick(4,5,5,4);
- check(bool(owner.publish(d,v,5,budget,2*refit+2))&&owner.stats().refittedChunks==2&&
+ owner.trimCompleted(persistent,d.completed);
+ check(owner.bytes()==persistent&&owner.stats().scratchBytes==0,"completed sort scratch can retire while BLAS stays cached");
+ check(bool(owner.publish(d,v,5,persistent+48ull*n,2*refit+2))&&owner.stats().refittedChunks==2&&
+  owner.stats().scratchBytes==48ull*n&&owner.stats().scratchSlots==1&&
   owner.stats().mergeRounds==0&&owner.stats().mortonRebuiltChunks==0,
   "multiple dirty chunks independently refit without evicting their candidates");
  v.chunks[0].sources.clear();v.chunks[1].geometryRevision=5;tick(5,6,6,5);
@@ -385,8 +396,8 @@ template<class Check>void instanceRegression(Check&& check,gfx::Backend backend,
   v.certificate.sceneToken=token;v.certificate.geometryRevision=revision;
   for(auto& c:v.chunks)for(auto& s:c.sources)s.submissionFence=fence;
  };
- const uint64_t budget=(8+10)*48+4*64+(spatial?8*64:0);
- const uint64_t transformWork=66,fullWork=(spatial?hybridAoGpuMortonPlan(tree).buildWork:tree.work)+1+transformWork;
+ const uint64_t budget=(8+10)*48+4*64+(spatial?8*4+n*64:0);
+ const uint64_t transformWork=66,fullWork=(spatial?hybridAoGpuMortonPlan(tree).buildWork+n:tree.work)+1+transformWork;
  tick(1,1,1,0);
  check(!owner.publish(d,v,1,budget-1,fullWork)&&!owner.bytes(),"instance arena memory budget");
  check(!owner.publish(d,v,1,budget,fullWork-1)&&!owner.bytes(),"instance build work budget");
