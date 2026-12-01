@@ -2,6 +2,7 @@
 #include "LumaWeaveHybridAoOwner.h"
 #include "LumaWeaveHybridAoComputeBackend.h"
 #include "HybridAoReactiveHistory.h"
+#include "LumaWeaveHybridAoPoseHistoryBounds.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -68,8 +69,9 @@ struct alignas(16) HybridAoTemporalUniforms {
  uint32_t control[4]; // max age, zero-to-one clip, motion mode, reactive box count
  float reactiveLo[kHybridAoReactiveBoxes][4]{};
  float reactiveHi[kHybridAoReactiveBoxes][4]{};
+ uint32_t gpuControl[4]{}; // extra pose-bounds trailer present, reserved
 };
-static_assert(kHybridAoReactiveBoxes==8&&sizeof(HybridAoTemporalUniforms)==368);
+static_assert(kHybridAoReactiveBoxes==8&&sizeof(HybridAoTemporalUniforms)==384);
 inline constexpr char hybridAoTemporalFunctions[]=R"S(
 bool aoValid(vec4 a,float minConfidence){
  return a.x>=0.0&&a.x<=1.0&&a.y>=minConfidence&&a.y<=1.0&&a.z>=0.0&&a.z<=a.w&&a.w<=1.0;
@@ -88,6 +90,14 @@ bool previousGuideValid(Motion m){
 }
 bool inReactiveBox(vec3 p,vec3 lo,vec3 hi){
  return p.x>=lo.x&&p.x<=hi.x&&p.y>=lo.y&&p.y<=hi.y&&p.z>=lo.z&&p.z<=hi.z;
+}
+bool inPoseSupport(vec3 p,History h){
+ // Empty is explicit. Any malformed/unknown GPU bound rejects history.
+ if(h.positionAge.w==0.0)return false;
+ if(h.positionAge.w!=1.0||h.normal.w!=1.0)return true;
+ for(uint k=0u;k<3u;++k)
+  if(!(h.positionAge[k]<=h.normal[k]&&abs(h.positionAge[k])<=2000000.0&&abs(h.normal[k])<=2000000.0))return true;
+ return inReactiveBox(p,h.positionAge.xyz,h.normal.xyz);
 }
 bool closeGuide(vec3 a,vec3 an,vec3 b,vec3 bn,vec4 s){
  vec3 d=b-a;
@@ -113,6 +123,10 @@ inline constexpr char hybridAoTemporalBody[]=R"S(
  // receiver has not moved. Keep current evidence and seed fresh age.
  for(uint k=0u;k<control.w;++k)
   if(inReactiveBox(pos,REACTIVE_LO(k).xyz,REACTIVE_HI(k).xyz))correspondence=false;
+ if(gpuControl.x==1u&&extent.z==1u){
+  uint trailer=extent.x*extent.y;
+  if(inPoseSupport(pos,outputHistory[trailer])||inPoseSupport(pos,previous[trailer]))correspondence=false;
+ }
  if(extent.z==1u&&correspondence){
   vec4 clip=previousViewProjection*vec4(priorPos,1.0);
   if(clip.w>1e-8){
@@ -125,6 +139,11 @@ inline constexpr char hybridAoTemporalBody[]=R"S(
     bool priorStable=true;
     for(uint k=0u;k<control.w;++k)
      if(inReactiveBox(h.positionAge.xyz,REACTIVE_LO(k).xyz,REACTIVE_HI(k).xyz))priorStable=false;
+    if(gpuControl.x==1u){
+     uint trailer=extent.x*extent.y;
+     if(inPoseSupport(h.positionAge.xyz,outputHistory[trailer])||
+        inPoseSupport(h.positionAge.xyz,previous[trailer]))priorStable=false;
+    }
     if(priorStable&&h.positionAge.w>=1.0&&h.positionAge.w<=float(control.x)&&h.normal.w==1.0&&
        aoValid(h.ao.visibility,settings.w)&&(control.z==0u||sameIdentity(outH.identity,h.identity))&&
        closeGuide(priorPos,priorNormal,h.positionAge.xyz,h.normal.xyz,settings)){
@@ -164,9 +183,9 @@ struct Motion{vec4 previousPosition,previousNormal;uvec4 identity;};
 layout(std430,binding=0) readonly buffer A{Ao current[];};
 layout(std430,binding=1) readonly buffer B{Receiver receivers[];};
 layout(std430,binding=2) readonly buffer C{History previous[];};
-layout(std430,binding=3) writeonly buffer D{History outputHistory[];};
+layout(std430,binding=3) buffer D{History outputHistory[];};
 layout(std430,binding=4) readonly buffer E{Motion motion[];};
-layout(std140,binding=8) uniform Params{mat4 previousViewProjection;uvec4 extent;vec4 settings;uvec4 control;vec4 reactiveLo[8];vec4 reactiveHi[8];};
+layout(std140,binding=8) uniform Params{mat4 previousViewProjection;uvec4 extent;vec4 settings;uvec4 control;vec4 reactiveLo[8];vec4 reactiveHi[8];uvec4 gpuControl;};
 #define REACTIVE_LO(k) reactiveLo[k]
 #define REACTIVE_HI(k) reactiveHi[k]
 )S")+hybridAoTemporalFunctions+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridAoTemporalBody+"}";
@@ -183,14 +202,14 @@ struct Ao{float4 visibility,bentNormal;};
 struct Receiver{float4 positionRadius,normalBias,settings;};
 struct History{Ao ao;float4 positionAge,normal;uint4 identity;};
 struct Motion{float4 previousPosition,previousNormal;uint4 identity;};
-struct Params{float4x4 previousViewProjection;uint4 extent;float4 settings;uint4 control;float4 reactiveLo[8];float4 reactiveHi[8];};
+struct Params{float4x4 previousViewProjection;uint4 extent;float4 settings;uint4 control;float4 reactiveLo[8];float4 reactiveHi[8];uint4 gpuControl;};
 #define REACTIVE_LO(k) p.reactiveLo[k]
 #define REACTIVE_HI(k) p.reactiveHi[k]
 )S")+hybridAoTemporalFunctions+R"S(
 kernel void cs_main(const device Ao* current [[buffer(0)]],const device Receiver* receivers [[buffer(1)]],
  const device History* previous [[buffer(2)]],device History* outputHistory [[buffer(3)]],
  const device Motion* motion [[buffer(4)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
- auto previousViewProjection=p.previousViewProjection;uint4 extent=p.extent,control=p.control;float4 settings=p.settings;
+ auto previousViewProjection=p.previousViewProjection;uint4 extent=p.extent,control=p.control,gpuControl=p.gpuControl;float4 settings=p.settings;
 )S"+hybridAoTemporalBody+"}";
 }
 inline gfx::ComputeHandle createHybridAoTemporal(gfx::Device& dev){
@@ -204,7 +223,9 @@ inline bool dispatchHybridAoTemporal(gfx::Device& dev,gfx::ComputeHandle p,Hybri
  HybridLightingBuffer motion={}){
  const uint64_t n=uint64_t(u.extent[0])*u.extent[1];
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!n||n>UINT32_MAX/4||
-  u.control[3]>kHybridAoReactiveBoxes||(u.control[2]&&u.control[3])||n>budget/(10+2ull*u.control[3])||
+  u.control[3]>kHybridAoReactiveBoxes||u.gpuControl[0]>1||
+  u.gpuControl[1]||u.gpuControl[2]||u.gpuControl[3]||
+  (u.control[2]&&(u.control[3]||u.gpuControl[0]))||n>budget/(10+2ull*u.control[3]+4ull*u.gpuControl[0])||
   u.extent[0]>16384||u.extent[1]>16384||u.extent[2]>1||u.extent[3]>1||u.control[1]>1||u.control[2]>1||
   !u.control[0]||u.control[0]>64||!(u.settings[0]>0&&u.settings[0]<=1e6&&u.settings[1]>=0&&u.settings[1]<=1&&
   u.settings[2]>=0&&u.settings[2]<1&&u.settings[3]>0&&u.settings[3]<=1))return false;
@@ -216,7 +237,9 @@ inline bool dispatchHybridAoTemporal(gfx::Device& dev,gfx::ComputeHandle p,Hybri
  }
  HybridLightingBuffer b[]={raw,receivers,prev,out};uint64_t stride[]={32,48,80,80};
  for(unsigned i=0;i<4;++i){
-  if(!b[i].handle.valid()||n>b[i].bytes/stride[i])return false;
+  const uint64_t records=n+(i>=2?u.gpuControl[0]:0u);
+  if(!b[i].handle.valid()||records>b[i].bytes/stride[i])return false;
+  if(i>=2&&u.gpuControl[0]){gfx::BufferInfo info{};if(!dev.bufferInfo(b[i].handle,info)||records>info.logicalBytes/80)return false;}
   for(unsigned j=0;j<i;++j)if(b[i].handle.id==b[j].handle.id)return false;
  }
  if(u.control[2]){
@@ -247,11 +270,11 @@ class HybridAoTemporalOwner {
   uint32_t traceSource{};
   uint32_t fullW{},fullH{},flip{},zeroToOne{},active{};
   float viewProjection[16]{};
-  bool valid{},allocated{},quarantined{};
+  bool valid{},allocated{},quarantined{},gpuBounds{};
  };
  std::array<Entry,4> entries_{};
  gfx::Device* device_{};
- gfx::ComputeHandle pipeline_{};
+ gfx::ComputeHandle pipeline_{},poseBoundsPipeline_{};
  bool busy_{},quarantined_{};
  static bool sameRequest(const HybridAoViewRequest& a,const HybridAoViewRequest& b){
   return a.width==b.width&&a.height==b.height&&a.samples==b.samples&&a.radius==b.radius&&a.bias==b.bias&&
@@ -285,27 +308,33 @@ public:
  template<class Consumer>
  HybridAoTemporalResult run(gfx::Device& dev,HybridLightingBuffer raw,HybridLightingBuffer receivers,
   const HybridAoViewRequest& request,const HybridAoTemporalSettings& settings,const HybridAoReceiverParams& receiver,
-  const float (&viewProjection)[16],uint64_t tableRevision,Consumer&& consume,const HybridAoMotionInput& motion={},uint32_t traceSource=0,const HybridAoReactiveHistory& reactive={}){
+  const float (&viewProjection)[16],uint64_t tableRevision,Consumer&& consume,const HybridAoMotionInput& motion={},uint32_t traceSource=0,const HybridAoReactiveHistory& reactive={},const HybridAoPoseHistoryInput& pose={}){
   HybridAoTemporalResult result{};
   const uint64_t n=uint64_t(request.width)*request.height,completed=dev.gpuCompletedFence(),fence=dev.gpuSubmissionFence();
   if(busy_||quarantined_||(device_&&device_!=&dev))return result;
+  const uint64_t poseWork=reactive.gpuBounds?1ull+reactive.poseSources:0;
+  const uint64_t pixelWork=10+2ull*reactive.count+(reactive.gpuBounds?4ull:0ull);
+  const uint64_t records=n+(reactive.gpuBounds?1ull:0ull);
   if(!settings.valid()||!request.baseValid()||!request.completeCoverage||!tableRevision||traceSource>9||
    !reactive.valid()||settings.reactiveGeometryCertified!=reactive.enabled()||
    (reactive.enabled()&&(!reactive.matches(settings.world,settings.sceneRevision,settings.sequence)||
     tableRevision!=reactive.revision||reactive.halo<double(request.radius)+request.bias+request.epsilon+request.distanceError+settings.worldTolerance))||
-   !fence||fence<=completed||!dev.gpuHealthy()||!n||n>SIZE_MAX/80||n>settings.memoryBudget/(3*80)||
+   !fence||fence<=completed||!dev.gpuHealthy()||!n||n>UINT32_MAX/80||records>SIZE_MAX/80||records>settings.memoryBudget/(3*80)||
+   (reactive.gpuBounds&&(!pose.matches(reactive,fence)||traceSource!=5))||
    (settings.motionGeometryCertified&&!motion.matches(settings,request.width,request.height,receiver.dimensions[2],receiver.dimensions[3]))||
-   n>settings.workBudget/(10+2ull*reactive.count)||request.width!=receiver.dimensions[0]||request.height!=receiver.dimensions[1]||
+   poseWork>settings.workBudget||n>(settings.workBudget-poseWork)/pixelWork||request.width!=receiver.dimensions[0]||request.height!=receiver.dimensions[1]||
    !raw.handle.valid()||!receivers.handle.valid()||n>raw.bytes/32||n>receivers.bytes/48){invalidate(settings.world,settings.camera);return result;}
   for(float x:viewProjection)if(!std::isfinite(x)){invalidate(settings.world,settings.camera);return result;}
   device_=&dev;
   if(!pipeline_.valid())pipeline_=createHybridAoTemporal(dev);
   if(!pipeline_.valid()){invalidate(settings.world,settings.camera);return result;}
-  const uint64_t need=n*3*80;
+  if(reactive.gpuBounds&&!poseBoundsPipeline_.valid())poseBoundsPipeline_=createHybridAoPoseHistoryBounds(dev);
+  if(reactive.gpuBounds&&!poseBoundsPipeline_.valid()){invalidate(settings.world,settings.camera);return result;}
+  const uint64_t need=records*3*80;
   Entry* e=nullptr;
   for(auto& v:entries_)if(v.allocated&&v.settings.world==settings.world&&v.settings.camera==settings.camera){e=&v;break;}
   if(e&&e->quarantined)return result;
-  if(e&&(e->request.width!=request.width||e->request.height!=request.height)){
+  if(e&&(e->request.width!=request.width||e->request.height!=request.height||e->gpuBounds!=reactive.gpuBounds)){
    e->valid=false;if(!retireable(*e,completed))return result;release(*e);
   }
   for(auto& v:entries_)if(&v!=e&&v.allocated&&retireable(v,completed)&&
@@ -317,10 +346,10 @@ public:
   if(e->allocated&&(e->settings.world!=settings.world||e->settings.camera!=settings.camera))release(*e);
   if(!e->allocated){
    if(need>settings.memoryBudget-bytes())return result;
-   e->allocated=true;e->bytes=need;e->settings=settings;e->request=request;
+   e->allocated=true;e->bytes=need;e->settings=settings;e->request=request;e->gpuBounds=reactive.gpuBounds;
    gfx::BufferDesc d{};d.type=gfx::BufferType::Storage;d.usage=gfx::Usage::Dynamic;
-   d.size=size_t(n*80);d.label="Native AO temporal history";
-   for(auto& s:e->slots){s.buffer={dev.createBuffer(d),n*80};if(!s.buffer.handle.valid()){e->quarantined=true;return result;}}
+   d.size=size_t(records*80);d.label="Native AO temporal history";
+   for(auto& s:e->slots){s.buffer={dev.createBuffer(d),records*80};if(!s.buffer.handle.valid()){e->quarantined=true;return result;}}
   }
   bool history=e->valid&&e->lastSequence!=UINT64_MAX&&settings.sequence==e->lastSequence+1&&
    sameSettings(e->settings,settings)&&sameRequest(e->request,request)&&e->tableRevision==tableRevision&&e->traceSource==traceSource&&
@@ -337,7 +366,7 @@ public:
   u.extent[0]=request.width;u.extent[1]=request.height;u.extent[2]=history?1u:0u;u.extent[3]=receiver.flags[0];
   u.settings[0]=settings.worldTolerance;u.settings[1]=settings.normalThreshold;u.settings[2]=settings.historyWeight;u.settings[3]=settings.minConfidence;
   u.control[0]=settings.maxFrames;u.control[1]=receiver.flags[1];u.control[2]=settings.motionGeometryCertified?1u:0u;
-  u.control[3]=reactive.count;
+  u.control[3]=reactive.count;u.gpuControl[0]=reactive.gpuBounds?1u:0u;
   for(uint32_t i=0;i<reactive.count;++i){
    std::copy_n(reactive.boxes[i].lo.begin(),3,u.reactiveLo[i]);
    std::copy_n(reactive.boxes[i].hi.begin(),3,u.reactiveHi[i]);
@@ -346,9 +375,19 @@ public:
   busy_=true;
   e->slots[prev].fence=std::max(e->slots[prev].fence,fence);e->slots[target].fence=fence;e->valid=false;
   try{
-   result.encoded=dispatchHybridAoTemporal(dev,pipeline_,raw,receivers,e->slots[prev].buffer,e->slots[target].buffer,u,settings.workBudget,motion.guides);
+   // Record CURRENT occupied support before any temporal read. Old support
+   // remains in the previous consumed slot, even if the actor despawned or
+   // the geometry arena has already retired/refit its previous TLAS leaf.
+   const bool bounded=!reactive.gpuBounds||encodeHybridAoPoseHistoryBounds(
+       dev,poseBoundsPipeline_,pose,reactive,e->slots[target].buffer,uint32_t(n));
+   if(bounded)result.encoded=dispatchHybridAoTemporal(dev,pipeline_,raw,receivers,e->slots[prev].buffer,e->slots[target].buffer,u,settings.workBudget-poseWork,motion.guides);
    result.historyUsed=result.encoded&&history;
-   if(result.encoded)result.consumed=consume(e->slots[target].buffer);
+   if(result.encoded){
+    // The trailer is not an AO pixel. Expose precisely the original ABI
+    // to the compositor, never the additional metadata record.
+    auto pixels=e->slots[target].buffer;pixels.bytes=n*80;
+    result.consumed=consume(pixels);
+   }
   }catch(...){result.consumed=false;}
   busy_=false;
   if(dev.gpuSubmissionFence()!=fence||!dev.gpuHealthy()){e->quarantined=quarantined_=true;return result;}
@@ -367,7 +406,8 @@ public:
  void shutdownAfterGpuIdle(){
   for(auto& e:entries_)release(e);
   if(device_&&pipeline_.valid())device_->destroyCompute(pipeline_);
-  pipeline_={};device_=nullptr;busy_=quarantined_=false;
+  if(device_&&poseBoundsPipeline_.valid())device_->destroyCompute(poseBoundsPipeline_);
+  pipeline_={};poseBoundsPipeline_={};device_=nullptr;busy_=quarantined_=false;
  }
 };
 }
