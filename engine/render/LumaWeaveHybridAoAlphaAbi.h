@@ -38,6 +38,13 @@ inline bool appendHybridAoAlphaRgba8(HybridAoAlphaAtlas& atlas,std::span<const u
  for(size_t i=3;i<rgba.size();i+=4)atlas.texels.push_back(uint32_t(rgba[i])*257u);
  offset=base;return true;
 }
+// Resolver identifies the coverage of the actual effective material image,
+// including any virtual-alpha replacement. No guessed mip/colour fallback.
+struct HybridAoAlphaPage {
+ uint32_t offset{},width{},height{},flags{};
+ float uvError{1e-6f},alphaError{1e-5f};
+ bool certified{};
+};
 struct HybridAoAlphaSource {
  bool enabled{},certified{};
  uint32_t offset{},width{},height{},uvWord{6},vertexAlphaWord{UINT32_MAX},flags{};
