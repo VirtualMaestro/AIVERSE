@@ -1,12 +1,14 @@
 #pragma once
 #include "LumaWeaveHybridAoRegionalArena.h"
+#include "LumaWeaveHybridAoInstanceBuild.h"
 #include "LumaWeaveHybridAoGeometryRing.h"
 #include <limits>
 
 namespace aiverse::render::hybrid {
 struct HybridAoRegionalStats {
  uint32_t cachedChunks{},reusedChunks{},builtChunks{},evictedChunks{};
- uint32_t activeTriangles{},activeNodes{},topNodes{};
+ uint32_t activeTriangles{},activeNodes{},topNodes{},activeInstances{};
+ uint64_t occupiedInstances{};
  bool topReused{};
  uint64_t logicalWork{},allocatedBytes{},occupiedTriangles{},occupiedNodes{};
 };
@@ -26,7 +28,7 @@ class HybridAoRegionalOwner {
   bool used()const{return triangles.valid();}
  };
  struct TopSlot {
-  HybridAoArenaRange nodes{};
+  HybridAoArenaRange nodes{},instances{};
   uint64_t fence{};
   bool used()const{return nodes.valid();}
  };
@@ -42,15 +44,16 @@ class HybridAoRegionalOwner {
  };
  std::array<ChunkSlot,kChunks> chunks_{};
  std::array<TopSlot,kTopSlots> tops_{};
- HybridAoArenaRanges<> triangleRanges_,nodeRanges_;
- HybridLightingBuffer triangles_{},nodes_{};
+ HybridAoArenaRanges<> triangleRanges_,nodeRanges_,instanceRanges_;
+ HybridLightingBuffer triangles_{},nodes_{},instances_{};
  gfx::Device* device_{};
- gfx::ComputeHandle gather_{},levels_{},top_{};
+ gfx::ComputeHandle gather_{},levels_{},top_{},instanceLeaves_{};
  uint64_t bytes_{},lastFence_{},serial_{},lastWorld_{},lastRevision_{};
  uint32_t lastRoot_{};
  size_t lastTop_{kNone};
  float lastOrigin_[3]{},lastNumerics_[4]{};
  std::vector<Signature> lastSignature_;
+ std::vector<HybridAoGpuInstance> lastInstances_;
  bool ready_{},quarantined_{};
  HybridAoPublicationStatus status_{HybridAoPublicationStatus::Idle};
  HybridAoRegionalStats stats_{};
@@ -64,34 +67,42 @@ class HybridAoRegionalOwner {
   }
   return true;
  }
- bool ensurePipelines(gfx::Device& d,bool needsTop){
+ bool ensurePipelines(gfx::Device& d,bool needsTop,bool instanced){
   if(!gather_.valid())gather_=createHybridAoGpuBuild(d,true);
   if(!levels_.valid())levels_=createHybridAoGpuBuild(d,false);
   if(needsTop&&!top_.valid())top_=createHybridAoGpuTop(d);
-  return gather_.valid()&&levels_.valid()&&(!needsTop||top_.valid());
+  if(instanced&&!instanceLeaves_.valid())instanceLeaves_=createHybridAoGpuInstanceLeaves(d);
+  return gather_.valid()&&levels_.valid()&&(!needsTop||top_.valid())&&(!instanced||instanceLeaves_.valid());
  }
  void resetStorage(){
   if(device_){
    if(triangles_.handle.valid())device_->destroyBuffer(triangles_.handle);
    if(nodes_.handle.valid())device_->destroyBuffer(nodes_.handle);
+   if(instances_.handle.valid())device_->destroyBuffer(instances_.handle);
   }
-  triangles_=nodes_={};bytes_=lastFence_=0;ready_=false;
+  triangles_=nodes_=instances_={};bytes_=lastFence_=0;ready_=false;
   for(auto& c:chunks_)c={};
   for(auto& t:tops_)t={};
-  triangleRanges_.reset(0);nodeRanges_.reset(0);
-  lastSignature_.clear();lastWorld_=lastRevision_=0;lastTop_=kNone;lastRoot_=0;
+  triangleRanges_.reset(0);nodeRanges_.reset(0);instanceRanges_.reset(0);
+  lastSignature_.clear();lastInstances_.clear();lastWorld_=lastRevision_=0;lastTop_=kNone;lastRoot_=0;
  }
- bool allocateStorage(gfx::Device& d,uint32_t tc,uint32_t nc,uint64_t fence){
-  bytes_=(uint64_t(tc)+nc)*48;lastFence_=fence;
-  triangleRanges_.reset(tc);nodeRanges_.reset(nc);
+ bool allocateStorage(gfx::Device& d,uint32_t tc,uint32_t nc,uint32_t ic,uint64_t fence){
+  bytes_=(uint64_t(tc)+nc)*48+uint64_t(ic)*64;lastFence_=fence;
+  triangleRanges_.reset(tc);nodeRanges_.reset(nc);instanceRanges_.reset(ic);
   gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.usage=gfx::Usage::Immutable;
   b.size=size_t(uint64_t(tc)*48);b.label="Hybrid AO regional triangle arena";
   triangles_={d.createBuffer(b),b.size};
   if(!triangles_.handle.valid())return false;
   b.size=size_t(uint64_t(nc)*48);b.label="Hybrid AO regional node arena";
   nodes_={d.createBuffer(b),b.size};
-  ready_=nodes_.handle.valid()&&nodes_.handle.id!=triangles_.handle.id;
-  return ready_;
+  if(!nodes_.handle.valid()||nodes_.handle.id==triangles_.handle.id)return false;
+  if(ic){
+   b.size=size_t(uint64_t(ic)*64);b.label="Hybrid AO instance arena";
+   instances_={d.createBuffer(b),b.size};
+   if(!instances_.handle.valid()||instances_.handle.id==nodes_.handle.id||
+      instances_.handle.id==triangles_.handle.id)return false;
+  }
+  ready_=true;return true;
  }
  bool releaseChunk(size_t i,uint64_t completed){
   auto& s=chunks_[i];
@@ -104,7 +115,7 @@ class HybridAoRegionalOwner {
  bool releaseTop(size_t i,uint64_t completed){
   auto& s=tops_[i];
   if(!s.used()||s.fence>completed)return false;
-  if(!nodeRanges_.release(s.nodes)){
+  if(!nodeRanges_.release(s.nodes)||(s.instances.valid()&&!instanceRanges_.release(s.instances))){
    quarantined_=true;status_=HybridAoPublicationStatus::Quarantined;return false;
   }
   s={};if(lastTop_==i)lastTop_=kNone;return true;
@@ -142,27 +153,36 @@ class HybridAoRegionalOwner {
   }
   return kNone;
  }
- size_t reserveTop(uint32_t count,uint64_t completed,uint64_t fence){
+ size_t reserveTop(uint32_t count,uint32_t records,uint64_t completed,uint64_t fence){
   if(!count)return kNone;
   size_t slot=kNone;
   for(size_t i=0;i<tops_.size();++i)if(!tops_[i].used()){slot=i;break;}
   if(slot==kNone)return kNone;
+  HybridAoArenaRange ir{};
+  if(records){
+   auto r=instanceRanges_.allocate(records);if(!r)return kNone;ir=*r;
+  }
   for(size_t attempt=0;attempt<=chunks_.size();++attempt){
    auto r=nodeRanges_.allocate(count);
    if(r){
-    tops_[slot]={*r,fence};lastFence_=std::max(lastFence_,fence);return slot;
+    tops_[slot]={*r,ir,fence};lastFence_=std::max(lastFence_,fence);return slot;
    }
    if(!evictOne(completed))break;
+  }
+  if(ir.valid()&&!instanceRanges_.release(ir)){
+   quarantined_=true;status_=HybridAoPublicationStatus::Quarantined;
   }
   return kNone;
  }
  bool buildChunk(gfx::Device& d,const Entry& e,const HybridAoGpuGeometrySnapshot& v,
                  ChunkSlot& s,uint64_t fence){
   s.world=v.sourceId;s.id=e.chunk->id;s.revision=e.chunk->geometryRevision;
-  std::copy_n(v.origin,3,s.origin);
+  // Object-local BLAS is independent of regional rebasing and instance motion.
+  const float localOrigin[3]{};const auto& origin=v.instances.empty()?v.origin:localOrigin;
+  std::copy_n(origin,3,s.origin);
   uint32_t offset=s.triangles.first;
   for(const auto& src:e.chunk->sources){
-   if(!encodeHybridAoGpuGather(d,gather_,src,v.origin,triangles_,offset,triangleRanges_.capacity()))return false;
+   if(!encodeHybridAoGpuGather(d,gather_,src,origin,triangles_,offset,triangleRanges_.capacity()))return false;
    offset+=src.indexCount/3;
   }
   if(offset!=s.triangles.end()||
@@ -170,13 +190,14 @@ class HybridAoRegionalOwner {
   if(!healthy(d,fence))return false;
   s.ready=true;return true;
  }
- bool sameTop(const HybridAoGpuGeometrySnapshot& v,const std::vector<Signature>& sig)const{
+ bool sameTop(const HybridAoGpuGeometrySnapshot& v,const std::vector<Signature>& sig,
+              const std::vector<HybridAoGpuInstance>& inst)const{
   const auto& c=v.certificate;
   return lastWorld_==v.sourceId&&lastRevision_==c.geometryRevision&&sameOrigin(lastOrigin_,v.origin)&&
    lastNumerics_[0]==c.boundsPadding&&lastNumerics_[1]==c.distanceError&&
    lastNumerics_[2]==c.barycentricGuard&&lastNumerics_[3]==c.parallelGuard&&
-   lastSignature_==sig&&lastRoot_<nodeRanges_.capacity()&&
-   (sig.size()==1||(lastTop_!=kNone&&tops_[lastTop_].used()));
+   lastSignature_==sig&&lastInstances_==inst&&lastRoot_<nodeRanges_.capacity()&&
+   ((inst.empty()&&sig.size()==1)||(lastTop_!=kNone&&tops_[lastTop_].used()));
  }
 public:
  HybridAoRegionalOwner()=default;
@@ -188,6 +209,7 @@ public:
   auto s=stats_;s.allocatedBytes=bytes_;
   s.occupiedTriangles=triangleRanges_.capacity()-triangleRanges_.available();
   s.occupiedNodes=nodeRanges_.capacity()-nodeRanges_.available();
+  s.occupiedInstances=instanceRanges_.capacity()-instanceRanges_.available();
   s.cachedChunks=0;for(auto& c:chunks_)if(c.ready)++s.cachedChunks;
   return s;
  }
@@ -205,27 +227,36 @@ public:
   stats_={};status_=HybridAoPublicationStatus::InvalidSnapshot;
   if(quarantined_){status_=HybridAoPublicationStatus::Quarantined;return std::nullopt;}
   auto cert=v.certificate;cert.uploadVersion=1;
+  const bool instanced=!v.instances.empty();
+  const float localOrigin[3]{};const auto& blasOrigin=instanced?localOrigin:v.origin;
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   const auto backend=d.info().backend;
   if((device_&&device_!=&d)||!v.sourceId||v.submissionFence!=fence||!fence||fence<=completed||
      !v.sources.empty()||v.chunks.empty()||v.chunks.size()>1024||
+     v.instances.size()>1024||(instanced!=(v.arenaInstances!=0))||v.arenaInstances>65536||
+     v.instances.size()>v.arenaInstances||
      v.ordering!=HybridAoGpuOrdering::SourceOrder||
      !v.arenaTriangles||!v.arenaNodes||v.arenaTriangles>4000000||v.arenaNodes>4000000||
      v.certificate.uploadVersion||!cert.valid()||cert.sceneToken!=token||
      !d.gpuHealthy()||!d.supportsCompute()||
      (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan))return std::nullopt;
   for(float x:v.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return std::nullopt;
-  const uint64_t need=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48;
+  const uint64_t need=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48+uint64_t(v.arenaInstances)*64;
   if(need>SIZE_MAX||need>memoryBudget){status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;}
-  const bool compatible=ready_&&triangleRanges_.capacity()==v.arenaTriangles&&nodeRanges_.capacity()==v.arenaNodes;
+  const bool compatible=ready_&&triangleRanges_.capacity()==v.arenaTriangles&&nodeRanges_.capacity()==v.arenaNodes&&
+   instanceRanges_.capacity()==v.arenaInstances;
   if(!compatible&&bytes_&&!canShutdown(completed)){
    status_=HybridAoPublicationStatus::InFlight;return std::nullopt;
   }
   try{
    std::vector<Entry> entries;entries.reserve(v.chunks.size());
    std::vector<Signature> sig;sig.reserve(v.chunks.size());
-   std::vector<uint32_t> roots;roots.reserve(v.chunks.size());
-   uint64_t activeTriangles=0,activeNodes=v.chunks.size()-1,sourceCount=0,work=0;
+   const uint32_t leafCount=uint32_t(instanced?v.instances.size():v.chunks.size());
+   const uint32_t topNodes=instanced?2*leafCount-1:leafCount-1;
+   std::vector<uint32_t> roots;roots.reserve(leafCount);
+   std::vector<HybridAoGpuInstance> orderedInstances;
+   std::vector<HybridAoGpuInstanceBuildRow> instanceRows;
+   uint64_t activeTriangles=0,activeNodes=topNodes,sourceCount=0,work=0;
    bool allCached=compatible;
    // Validate all current region entries before pinning or encoding any work.
    for(const auto& c:v.chunks){
@@ -241,7 +272,8 @@ public:
     for(const auto& src:c.sources){
      if(!src.valid(d,fence)||
        src.vertices.handle.id==triangles_.handle.id||src.indices.handle.id==triangles_.handle.id||
-       src.vertices.handle.id==nodes_.handle.id||src.indices.handle.id==nodes_.handle.id)return std::nullopt;
+       src.vertices.handle.id==nodes_.handle.id||src.indices.handle.id==nodes_.handle.id||
+       src.vertices.handle.id==instances_.handle.id||src.indices.handle.id==instances_.handle.id)return std::nullopt;
      sourceTriangles+=src.indexCount/3;
     }
     if(!c.sources.empty()&&sourceTriangles!=c.triangleCount)return std::nullopt;
@@ -252,7 +284,7 @@ public:
      if(s.revision>c.geometryRevision)return std::nullopt;
      if(s.revision!=c.geometryRevision)continue;
      if(s.triangles.count!=c.triangleCount||s.nodes.count!=tree.nodes)return std::nullopt;
-     if(sameOrigin(s.origin,v.origin))e.slot=i;
+     if(sameOrigin(s.origin,blasOrigin))e.slot=i;
     }
     if(e.slot==kNone){
      if(c.sources.empty())return std::nullopt; // cache miss is NOT stale fallback
@@ -262,25 +294,47 @@ public:
    }
    std::sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){return a.chunk->id<b.chunk->id;});
    for(size_t i=1;i<entries.size();++i)if(entries[i-1].chunk->id==entries[i].chunk->id)return std::nullopt;
-   std::sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){
+   if(instanced){
+    orderedInstances=v.instances;
+    std::sort(orderedInstances.begin(),orderedInstances.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+    std::vector<bool> referenced(entries.size(),false);
+    for(size_t i=0;i<orderedInstances.size();++i){
+     const auto& inst=orderedInstances[i];
+     if(!inst.id||!inst.geometryId||(i&&orderedInstances[i-1].id==inst.id))return std::nullopt;
+     auto it=std::lower_bound(entries.begin(),entries.end(),inst.geometryId,
+      [](const Entry& e,uint64_t id){return e.chunk->id<id;});
+     if(it==entries.end()||it->chunk->id!=inst.geometryId)return std::nullopt;
+     referenced[size_t(it-entries.begin())]=true;
+    }
+    if(std::find(referenced.begin(),referenced.end(),false)!=referenced.end())return std::nullopt;
+    std::sort(orderedInstances.begin(),orderedInstances.end(),[](const auto& a,const auto& b){
+     return a.spatialKey==b.spatialKey?a.id<b.id:a.spatialKey<b.spatialKey;
+    });
+    instanceRows.reserve(orderedInstances.size());
+    for(const auto& inst:orderedInstances){
+     auto row=hybridAoPrepareInstance(inst.world,v.origin);
+     if(!row)return std::nullopt;
+     instanceRows.push_back(*row);
+    }
+   }else std::sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){
     return a.chunk->spatialKey==b.chunk->spatialKey?a.chunk->id<b.chunk->id:a.chunk->spatialKey<b.chunk->spatialKey;
    });
    if(allCached)for(const auto& e:entries)
     sig.push_back({e.chunk->id,e.chunk->geometryRevision,e.chunk->spatialKey,chunks_[e.slot].nodes.first});
-   const bool reuseTop=allCached&&sameTop(v,sig);
-   if(!reuseTop)work+=2ull*(entries.size()-1);
+   const bool reuseTop=allCached&&sameTop(v,sig,orderedInstances);
+   if(!reuseTop)work+=2ull*(leafCount-1)+(instanced?32ull*leafCount:0);
    if(work>workBudget||(!reuseTop&&serial_==UINT64_MAX)){
     status_=HybridAoPublicationStatus::BudgetExceeded;return std::nullopt;
    }
    stats_.activeTriangles=uint32_t(activeTriangles);stats_.activeNodes=uint32_t(activeNodes);
-   stats_.topNodes=uint32_t(entries.size()-1);stats_.logicalWork=work;
+   stats_.topNodes=topNodes;stats_.activeInstances=instanced?leafCount:0;stats_.logicalWork=work;
    device_=&d;
-   if(!reuseTop&&!ensurePipelines(d,entries.size()>1)){
+   if(!reuseTop&&!ensurePipelines(d,leafCount>1,instanced)){
     status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;
    }
    if(!compatible){
     resetStorage();
-    const bool allocated=allocateStorage(d,v.arenaTriangles,v.arenaNodes,fence);
+    const bool allocated=allocateStorage(d,v.arenaTriangles,v.arenaNodes,v.arenaInstances,fence);
     if(!healthy(d,fence))return std::nullopt;
     if(!allocated){status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;}
    }
@@ -315,19 +369,40 @@ public:
     sig.clear();
     for(const auto& e:entries){
      const uint32_t root=chunks_[e.slot].nodes.first;
-     roots.push_back(root);sig.push_back({e.chunk->id,e.chunk->geometryRevision,e.chunk->spatialKey,root});
+     if(!instanced)roots.push_back(root);
+     sig.push_back({e.chunk->id,e.chunk->geometryRevision,e.chunk->spatialKey,root});
     }
     size_t topSlot=kNone;HybridAoArenaRange topRange{};
-    if(entries.size()>1){
-     topSlot=reserveTop(uint32_t(entries.size()-1),completed,fence);
+    if(topNodes){
+     topSlot=reserveTop(topNodes,instanced?leafCount:0,completed,fence);
      if(topSlot==kNone){
       if(!quarantined_)status_=HybridAoPublicationStatus::InFlight;return std::nullopt;
      }
      topRange=tops_[topSlot].nodes;
     }
+    if(instanced){
+     // Leaf and record ranges are versioned together. Repeated geometry IDs
+     // point to the same pinned local BLAS; only instance data is duplicated.
+     for(uint32_t i=0;i<leafCount;++i){
+      auto it=std::lower_bound(entries.begin(),entries.end(),orderedInstances[i].geometryId,
+       [](const Entry& e,uint64_t id){return e.chunk->id<id;});
+      if(it==entries.end()||it->chunk->id!=orderedInstances[i].geometryId){
+       status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;
+      }
+      auto& row=instanceRows[i];row.addresses[0]=topRange.first+i;
+      row.addresses[1]=chunks_[it->slot].nodes.first;
+      row.addresses[2]=tops_[topSlot].instances.first+i;
+      roots.push_back(row.addresses[0]);
+     }
+     const bool encoded=encodeHybridAoGpuInstanceLeaves(d,instanceLeaves_,nodes_,nodeRanges_.capacity(),
+      instances_,instanceRanges_.capacity(),instanceRows);
+     if(!healthy(d,fence))return std::nullopt;
+     if(!encoded){status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;}
+     topRange={topRange.first+leafCount,leafCount-1};
+    }
     auto plan=hybridAoGpuTopPlan(roots,topRange,nodeRanges_.capacity());
     if(!plan){status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;}
-    if(entries.size()>1){
+    if(leafCount>1){
      const bool encoded=encodeHybridAoGpuTop(d,top_,nodes_,nodeRanges_.capacity(),*plan);
      if(!healthy(d,fence))return std::nullopt;
      if(!encoded){status_=HybridAoPublicationStatus::UploadFailed;return std::nullopt;}
@@ -336,7 +411,7 @@ public:
     std::copy_n(v.origin,3,lastOrigin_);
     lastNumerics_[0]=cert.boundsPadding;lastNumerics_[1]=cert.distanceError;
     lastNumerics_[2]=cert.barycentricGuard;lastNumerics_[3]=cert.parallelGuard;
-    lastSignature_=std::move(sig);++serial_;
+    lastSignature_=std::move(sig);lastInstances_=std::move(orderedInstances);++serial_;
    }
    if(!healthy(d,fence))return std::nullopt;
    HybridAoSoftwareScene s{};
@@ -344,7 +419,8 @@ public:
    // Counts are arena extents, not active counts. Only allocated, pinned
    // roots are reachable from the published topology.
    s.nodeCount=nodeRanges_.capacity();s.triangleCount=triangleRanges_.capacity();s.rootIndex=lastRoot_;
-   s.maxVisits=cert.maxVisits;s.sceneToken=token;s.revision=serial_;s.submissionFence=fence;s.historySource=4;
+   s.maxVisits=cert.maxVisits;s.sceneToken=token;s.revision=serial_;s.submissionFence=fence;s.historySource=instanced?5u:4u;
+   if(instanced){s.instances=instances_;s.instanceCount=instanceRanges_.capacity();}
    std::copy_n(v.origin,3,s.origin);
    s.boundsPadding=cert.boundsPadding;s.distanceError=cert.distanceError;
    s.barycentricGuard=cert.barycentricGuard;s.parallelGuard=cert.parallelGuard;
@@ -361,8 +437,8 @@ public:
  }
  void shutdownAfterGpuIdle(){
   resetStorage();
-  if(device_)for(auto p:{gather_,levels_,top_})if(p.valid())device_->destroyCompute(p);
-  gather_=levels_=top_={};device_=nullptr;quarantined_=false;
+  if(device_)for(auto p:{gather_,levels_,top_,instanceLeaves_})if(p.valid())device_->destroyCompute(p);
+  gather_=levels_=top_=instanceLeaves_={};device_=nullptr;quarantined_=false;
   status_=HybridAoPublicationStatus::Idle;stats_={};
  }
 };
