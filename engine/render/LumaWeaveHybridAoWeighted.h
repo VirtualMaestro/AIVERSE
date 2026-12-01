@@ -61,8 +61,8 @@ kernel void weightedAo(const device Evidence* evidence [[buffer(0)]],const devic
 )S")+hybridAoWeightedBody+"}";
 }
 inline gfx::ComputeHandle createHybridAoWeighted(gfx::Device& dev){
- if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=hybridAoWeightedMetal(),g=hybridAoWeightedGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Weighted AO and bent normal";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ if(!hybridAoComputeBackend(dev,4))return {};
+ auto m=hybridAoWeightedMetal(),g=hybridAoWeightedGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Weighted AO and bent normal";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return createHybridAoPortableCompute(dev,d,15u,0u);
 }
 inline bool dispatchHybridAoWeighted(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer evidence,HybridLightingBuffer rays,HybridLightingBuffer ranges,HybridLightingBuffer output,const uint32_t (&counts)[4],uint64_t budget){
  if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!counts[0]||!counts[1]||!counts[2]||counts[2]>1024||counts[3]>1||counts[0]>budget/counts[2])return false;
