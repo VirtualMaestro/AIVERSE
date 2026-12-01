@@ -34,7 +34,7 @@ struct HybridAoSoftwareScene {
    !nodeCount||!triangleCount||rootIndex>=nodeCount||nodeCount>nodes.bytes/sizeof(SdfGpuNode)||triangleCount>triangles.bytes/sizeof(SdfGpuTriangle)||
    !maxVisits||maxVisits>65536)return false;
   if(instanced()){
-   if(!submissionFence||!instanceCount||!instances.handle.valid()||instanceCount>instances.bytes/sizeof(HybridAoGpuInstanceRecord)||
+   if(!submissionFence||!instanceCount||instanceCount>65536||!instances.handle.valid()||instanceCount>instances.bytes/sizeof(HybridAoGpuInstanceRecord)||
       instances.handle.id==nodes.handle.id||instances.handle.id==triangles.handle.id)return false;
   }else if(instanceCount||instances.handle.valid())return false;
   for(float v:origin)if(!std::isfinite(v)||std::abs(v)>1e6f)return false;
