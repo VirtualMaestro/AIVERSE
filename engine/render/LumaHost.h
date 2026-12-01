@@ -3,6 +3,7 @@
 #include "engine/render/LumaWeavePostProcess.h"
 #include "engine/render/LumaWeaveHybridHost.h"
 #include "engine/render/LumaWeaveDdgiHost.h"
+#include "engine/render/LumaWeaveHybridAoGeometryCooker.h"
 namespace aiverse::render {
 // Explicit native owner. Unsupported auto mode retains the existing LightSystem.
 // Settings (map/recipe "luma" block):
@@ -214,6 +215,24 @@ struct LumaHost {
                                       const hybrid::HybridAoPbrSettings& settings,
                                       uint64_t geometryBudget) {
         return enabled&&pipeline&&pipeline->configureHybridRendererAoPbr(request,settings,geometryBudget);
+    }
+    // Convenience for a snapshot cooked off-thread or from a bounded world
+    // geometry source. The immutable CPU packet is retained by the callback.
+    // Install after beginScene and beginView; no GPU work until render().
+    bool configureMobileRendererAoPbr(Renderer3D& renderer,
+                                      const hybrid::HybridAoViewRequest& request,
+                                      const hybrid::HybridAoPbrSettings& settings,
+                                      const hybrid::HybridAoGeometrySnapshot& snapshot,
+                                      uint64_t geometryBudget) {
+        if(!snapshot.packet||!snapshot.sourceId||!snapshot.certificate.sceneToken||
+           !configureMobileRendererAoPbr(request,settings,geometryBudget))return false;
+        try{
+            renderer.setOpaqueAoGeometryProvider([snapshot](uint64_t token,hybrid::HybridAoGeometrySnapshot& out){
+                if(token!=snapshot.certificate.sceneToken)return false;
+                out=snapshot;return true;
+            });
+        }catch(...){pipeline->cancelHybridNativeAo();return false;}
+        return true;
     }
     bool endMobileHybridFrame(uint64_t submittedFence) {
         return mobileHybridEnabled&&mobileHybrid.endFrame(submittedFence);
