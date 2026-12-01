@@ -6,16 +6,17 @@
 
 namespace aiverse::gfx {
 // Explicit portable compute subset: ordinary SSBOs, one std140 UBO,
-// sampler2D inputs. Never translate arbitrary Vulkan extensions, descriptor
-// tables, ray queries, push constants or image stores into supported GLES.
+// sampler2D inputs and an opt-in single write-only rgba16f image2D.
+// Never translate arbitrary Vulkan descriptors, ray queries or push constants.
 inline constexpr uint32_t kGlesComputeSlotMask=0xffu,kGlesComputeUniformBinding=8;
 inline uint32_t glesComputeBinding(uint32_t mask,uint32_t slot){
  return slot<8&&(mask&(1u<<slot))?uint32_t(std::popcount(mask&((1u<<slot)-1u))):UINT32_MAX;
 }
 inline std::string makeGlesComputeSource(std::string_view source,bool mixed,
- uint32_t buffers,uint32_t sampled){
- if(!buffers||(buffers&~kGlesComputeSlotMask)||(sampled&~kGlesComputeSlotMask)||(!mixed&&sampled))return {};
+ uint32_t buffers,uint32_t sampled,bool rgba16fOutput=false){
+ if(!buffers||(buffers&~kGlesComputeSlotMask)||(sampled&~kGlesComputeSlotMask)||(!mixed&&(sampled||rgba16fOutput)))return {};
  std::string out="#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
+ if(rgba16fOutput)out+="precision highp image2D;\n";
  constexpr std::string_view version="#version 450";
  if(source.starts_with(version)){
   const auto nl=source.find('\n');if(nl==source.npos)return {};
@@ -24,7 +25,7 @@ inline std::string makeGlesComputeSource(std::string_view source,bool mixed,
  // Callers opt in only for their own known compute shaders. The compact
  // physical binding namespace is distinct from the Vulkan binding layout.
  // Inactive preprocessor branches can contain unused slot declarations.
- size_t pos=0;uint32_t uniformBlocks=0;
+ size_t pos=0;uint32_t uniformBlocks=0,imageBlocks=0;
  while(pos<source.size()){
   const auto at=source.find("layout(",pos);
   if(at==source.npos){out.append(source.substr(pos));break;}
@@ -56,13 +57,17 @@ inline std::string makeGlesComputeSource(std::string_view source,bool mixed,
   const std::string bindingText="binding="+std::to_string(binding);
   if(storage&&compact!="std430,"+bindingText&&compact!=bindingText+",std430")return {};
   if(uniform&&compact!="std140,"+bindingText&&compact!=bindingText+",std140")return {};
+  const bool image=compact==bindingText+",rgba16f"||compact=="rgba16f,"+bindingText;
   if(!storage&&!uniform){
-   if(compact!=bindingText)return {};
+   if(!image&&compact!=bindingText)return {};
    auto tail=source.substr(end+1);
    const auto start=tail.find_first_not_of(" \t\r\n");
    if(start==tail.npos)return {};
    tail.remove_prefix(start);
-   if(!tail.starts_with("uniform sampler2D ")&&!tail.starts_with("uniform highp sampler2D "))return {};
+   if(image){
+    if(!mixed||!rgba16fOutput||binding!=0||++imageBlocks!=1||
+       (!tail.starts_with("writeonly uniform image2D ")&&!tail.starts_with("writeonly uniform highp image2D ")))return {};
+   }else if(!tail.starts_with("uniform sampler2D ")&&!tail.starts_with("uniform highp sampler2D "))return {};
   }
   if(storage&&uniform)return {};
   if(storage){
@@ -76,6 +81,8 @@ inline std::string makeGlesComputeSource(std::string_view source,bool mixed,
   }else if(uniform){
    if(binding!=(mixed?16u:8u)||++uniformBlocks!=1)return {};
    out+="layout(std140,binding=8)";
+  }else if(image){
+   out+="layout(rgba16f,binding=0)";
   }else{
    if(!mixed||binding<4||binding>=12)return {};
    const auto mapped=glesComputeBinding(sampled,binding-4);
@@ -84,6 +91,6 @@ inline std::string makeGlesComputeSource(std::string_view source,bool mixed,
   }
   pos=end+1;
  }
- return uniformBlocks==1?out:std::string{};
+ return uniformBlocks==1&&imageBlocks==(rgba16fOutput?1u:0u)?out:std::string{};
 }
 }
