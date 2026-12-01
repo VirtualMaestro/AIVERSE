@@ -109,14 +109,14 @@ public:
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if((device_&&device_!=&d)||!v.sourceId||v.submissionFence!=fence||
    !fence||fence<=completed||!v.chunks.empty()||!v.instances.empty()||v.arenaInstances||v.arenaTriangles||v.arenaNodes||v.sources.empty()||v.sources.size()>4096||
-   v.quality.enabled||v.certificate.uploadVersion||!cert.valid()||cert.sceneToken!=token||
+   v.quality.enabled||v.alphaAtlas||cert.alphaCutoutCertified||v.certificate.uploadVersion||!cert.valid()||cert.sceneToken!=token||
    !d.gpuHealthy()||!d.supportsCompute()||
    (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||
    (v.ordering!=HybridAoGpuOrdering::SourceOrder&&!morton(v.ordering)))return std::nullopt;
   for(float x:v.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return std::nullopt;
   uint64_t count=0;
   for(const auto& src:v.sources){
-   if(!src.valid(d,fence))return std::nullopt;
+   if(src.alpha.enabled||!src.valid(d,fence))return std::nullopt;
    count+=src.indexCount/3;
    // Conservative one-dimensional dispatch cap for portable Vulkan limits.
    if(count>4000000)return std::nullopt;
