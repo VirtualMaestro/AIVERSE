@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoOwner.h"
+#include "LumaWeaveHybridAoComputeBackend.h"
 #include "LumaWeaveHybridSdfBvh.h"
 #include "LumaWeaveHybridAoInstanceAbi.h"
 #include "LumaWeaveHybridAoAlphaAbi.h"
@@ -263,14 +264,14 @@ kernel void aoSoftwareTrace(const device Triangle* triangles [[buffer(0)]],const
 )S"+body+"}";
 }
 inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool instanced=false,bool alpha=false,bool transmission=false){
- if(!dev.gpuHealthy()||!dev.supportsCompute()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
+ if(!hybridAoComputeBackend(dev,4u+(instanced?1u:0u)+(alpha?2u:0u)))return {};
  auto g=hybridAoSoftwareTraceGLSL(instanced,alpha,transmission),m=hybridAoSoftwareTraceMetal(instanced,alpha,transmission);
  if(g.empty()||m.empty())return {};
  gfx::ComputeDesc d{};
  d.glsl=g.c_str();d.msl=m.c_str();d.label=transmission?(instanced?"LumaWeave instanced transmission BVH AO":"LumaWeave transmission BVH AO"):
   alpha?(instanced?"LumaWeave instanced cutout BVH AO":"LumaWeave cutout BVH AO"):
   instanced?"LumaWeave instanced software BVH AO":"LumaWeave software BVH AO";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return dev.createCompute(d);
+ d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return createHybridAoPortableCompute(dev,d,hybridAoTraceBufferMask(instanced,alpha));
 }
 inline bool dispatchHybridAoSoftwareTrace(gfx::Device& dev,gfx::ComputeHandle p,const HybridAoSoftwareScene& s,
  HybridLightingBuffer rays,HybridLightingBuffer output,uint32_t count,float error,float tolerance,uint64_t work){
