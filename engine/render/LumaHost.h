@@ -267,7 +267,7 @@ struct LumaHost {
                                         const hybrid::HybridAoAutomaticCaptureSettings& capture,
                                         uint64_t geometryBudget,uint64_t buildWorkBudget) {
         if(!enabled||!pipeline||capture.certificate.sceneToken!=pipeline->currentViewToken()||
-           !request.validForSoftware(capture.certificate.maxVisits,true)||
+           !request.validForSoftware(capture.certificate.maxVisits,true,bool(capture.alphaAtlas))||
            !renderer.beginAutomaticOpaqueAoGeometry(capture))return false;
         if(!configureMobileRendererGpuAoPbr(request,settings,geometryBudget,buildWorkBudget)){
             renderer.cancelAutomaticOpaqueAoGeometry();return false;
