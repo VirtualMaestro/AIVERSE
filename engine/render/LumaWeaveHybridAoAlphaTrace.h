@@ -24,7 +24,7 @@ inline constexpr char hybridAoAlphaTraceHit[]=R"S(
     if(meta>=counts.y)return;
     AlphaTriangle am=alphaTriangles[meta];
     uint page=am.page.x,aw=am.page.y,ah=am.page.z,af=am.page.w;
-    if(aw==0u||ah==0u||aw>4096u||ah>4096u||(af&~15u)!=0u||
+    if(aw==0u||ah==0u||aw>4096u||ah>4096u||(af&~31u)!=0u||((af&16u)!=0u&&((af&1u)==0u||aw>64u||ah>64u))||
        page>=traversal.z||aw*ah>traversal.z-page)return;
     bool fractional=(af&8u)!=0u;
 #ifndef AO_TRANSMISSION
@@ -57,6 +57,21 @@ inline constexpr char hybridAoAlphaTraceHit[]=R"S(
     if(!(abs(pLo.x)<=8e6&&abs(pLo.y)<=8e6&&abs(pHi.x)<=8e6&&abs(pHi.y)<=8e6&&
          pLo.x<=pHi.x&&pLo.y<=pHi.y))return;
     vec2 cell=floor(pLo),cellHi=floor(pHi);
+    if((af&16u)!=0u){
+     if(cellHi.x-cell.x>1.0||cellHi.y-cell.y>1.0){uncertain=true;continue;}
+     // The stored cell hull already includes every possible source
+     // filter tap/mip for the closed cell. Union neighbouring cells
+     // when a bounded UV guard straddles a cell edge or repeat seam.
+     interval=vec2(1.0,0.0);
+     for(int sy=int(cell.y);sy<=int(cellHi.y);++sy)
+      for(int sx=int(cell.x);sx<=int(cellHi.x);++sx){
+       int ax=alphaAddress(sx,int(aw),(af&2u)!=0u);
+       int ay=alphaAddress(sy,int(ah),(af&4u)!=0u);
+       vec2 q=alphaInterval(alphaTexels[page+uint(ay)*aw+uint(ax)]);
+       if(q.x<0.0)return;
+       interval=vec2(min(interval.x,q.x),max(interval.y,q.y));
+      }
+    }else{
     if(cell.x!=cellHi.x||cell.y!=cellHi.y){uncertain=true;continue;}
     int ix=int(cell.x),iy=int(cell.y);
     int x0=alphaAddress(ix,int(aw),(af&2u)!=0u);
@@ -78,6 +93,7 @@ inline constexpr char hybridAoAlphaTraceHit[]=R"S(
      vec2 s2=alphaLinear(interval,b1,c1,d1,fLo.x,fHi.y);
      vec2 s3=alphaLinear(interval,b1,c1,d1,fHi.x,fHi.y);
      interval=vec2(min(min(s0.x,s1.x),min(s2.x,s3.x)),max(max(s0.y,s1.y),max(s2.y,s3.y)));
+    }
     }
     }
     float va=a0*w+a1*u+a2*v,vaGuard=g*(abs(a1-a0)+abs(a2-a0));
