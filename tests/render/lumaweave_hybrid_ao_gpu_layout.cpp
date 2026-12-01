@@ -43,7 +43,7 @@ class RecordingDevice final : public gfx::Device {
  std::map<uint32_t,Buffer> buffers_;
  std::map<uint32_t,std::string> pipelines_;
  uint32_t next_{1};gfx::ComputeHandle active_{};
- std::array<gfx::BufferHandle,5> bindings_{};
+ std::array<gfx::BufferHandle,7> bindings_{};
  std::string error_;
  std::vector<uint8_t> uniforms_;
 public:
@@ -59,7 +59,8 @@ public:
  std::vector<HybridAoGpuTopLink> topLinks;
  std::vector<HybridAoGpuInstanceBuildRow> instanceRows;
  std::vector<HybridAoSoftwareTraceParams> traceParams;
- struct MortonDispatch {std::string pass;HybridAoGpuMortonParams params;std::array<gfx::BufferHandle,5> bindings;};
+ std::vector<HybridAoGpuAlphaGatherParams> alphaGathers;
+ struct MortonDispatch {std::string pass;HybridAoGpuMortonParams params;std::array<gfx::BufferHandle,7> bindings;};
  std::vector<MortonDispatch> mortonDispatches;
  explicit RecordingDevice(gfx::Backend backend){info_.backend=backend;}
  const gfx::DeviceInfo& info()const override{return info_;}
@@ -128,13 +129,20 @@ public:
  bool dispatchChecked(uint32_t x,uint32_t y)override{
   if(!active_.valid()||!x||y!=1)return false;
   const auto& label=pipelines_.at(active_.id);dispatches.push_back(label);
+  const bool regionalCutout=label=="LumaWeave cutout BVH AO";
   const unsigned needed=label=="Hybrid AO regional TLAS"?1u:
+   (regionalCutout||label=="LumaWeave instanced cutout BVH AO")?7u:
    label=="LumaWeave instanced software BVH AO"?5u:
-   label=="LumaWeave software BVH AO"?4u:
+   (label=="LumaWeave software BVH AO"||label=="Hybrid AO cutout gather")?4u:
    (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge"||label=="AO Morton compact permutation"||label=="Hybrid AO instance leaves"||label=="Hybrid AO BVH quality")?2u:3u;
   if(label=="Hybrid AO GPU triangle gather"){
    HybridAoGpuGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);gatherOffsets.push_back(u.counts[1]);
+  }else if(label=="Hybrid AO cutout gather"){
+   HybridAoGpuAlphaGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);
+   if(u.geometry.counts[0]!=x)return false;
+   alphaGathers.push_back(u);gatherOffsets.push_back(u.geometry.counts[1]);
   }else if(label=="Hybrid AO GPU BVH level"){
    HybridAoGpuBuildParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);nodeBases.push_back(u.offsets[1]);
@@ -155,11 +163,13 @@ public:
    HybridAoGpuInstanceParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x||x>kHybridAoInstanceBatch)return false;
    instanceRows.insert(instanceRows.end(),u.rows,u.rows+x);
-  }else if(label=="LumaWeave instanced software BVH AO"||label=="LumaWeave software BVH AO"){
+  }else if(label=="LumaWeave instanced software BVH AO"||label=="LumaWeave software BVH AO"||
+           regionalCutout||label=="LumaWeave instanced cutout BVH AO"){
    HybridAoSoftwareTraceParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);traceParams.push_back(u);
   }
   for(unsigned i=0;i<needed;++i){
+   if(regionalCutout&&i==4)continue;
    auto it=buffers_.find(bindings_[i].id);
    if(it==buffers_.end()){badBindings=true;return false;}
    it->second.lastUse=fence;
@@ -343,6 +353,115 @@ template<class Check>void mortonScratchRegression(Check&& check,gfx::Backend bac
  check(bool(pool.prepare(d,n,true,full)),"scratch allocation recovers after failure");
  d.completed=6;pool.shutdownAfterGpuIdle();
  check(!pool.bytes()&&!d.badLifetime&&!d.badBindings,"scratch pool shutdown");
+}
+
+template<class Check>void alphaMaterialRegression(Check&& check){
+ using namespace aiverse::render;
+ HybridAoAlphaAtlas atlas{};atlas.revision=1;atlas.certified=true;
+ const std::array<uint8_t,8> rgba{0,0,0,0,255,255,255,255};
+ uint32_t offset=99;
+ check(appendHybridAoAlphaRgba8(atlas,rgba,offset)&&offset==0&&atlas.texels==std::vector<uint32_t>{0,65535},
+  "RGBA alpha coverage packing");
+ const std::array<uint8_t,2> lo{10,60},hi{20,50};
+ const auto before=atlas.texels;
+ check(!appendHybridAoAlphaTexels(atlas,lo,hi,offset)&&atlas.texels==before,"invalid coverage interval leaves atlas unchanged");
+ HybridAoAlphaPage page{0,2,1,kHybridAoAlphaRepeatU,1e-6f,1e-5f,true};
+ Material mat{};mat.alpha=AlphaMode::Mask;mat.uvScale={2,3};mat.uvOffset={4,5};
+ mat.uvRotation=0.5f;mat.baseColor.w=0.75f;mat.alphaCutoff=0.4f;
+ auto a=makeHybridAoModelAlphaSource(mat,page,uint32_t(atlas.texels.size()));
+ check(a&&a->enabled&&a->vertexAlphaWord==12&&a->factor==.75f&&a->cutoff==.4f&&
+  std::abs(a->uvTransform[0]-2*std::cos(.5f))<1e-6f&&std::abs(a->uvTransform[4]-3*std::cos(.5f))<1e-6f&&
+  a->uvTransform[2]==4&&a->uvTransform[5]==5,"material UV/vertex alpha parity");
+ mat.vertexOcclusion=true;a=makeHybridAoModelAlphaSource(mat,page,2);
+ check(a&&a->vertexAlphaWord==UINT32_MAX,"baked vertex AO is not opacity");
+ mat.shading=ShadingModel::Hair;mat.humanProfile.x=2;
+ check(!makeHybridAoModelAlphaSource(mat,page,2),"procedural hair mask not certified as texture-only");
+ mat.shading=ShadingModel::Pbr;mat.team=TeamMode::BaseAlpha;
+ check(!makeHybridAoModelAlphaSource(mat,page,2),"special team-alpha semantics refused");
+ mat.team=TeamMode::None;page.certified=false;
+ check(!makeHybridAoModelAlphaSource(mat,page,2),"uncertified texture coverage refused");
+}
+template<class Check>void alphaRegionalRegression(Check&& check,gfx::Backend backend,bool spatial,bool instanced){
+ RecordingDevice d(backend);HybridAoRegionalOwner owner;
+ gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.size=3*60;
+ auto vb=d.createBuffer(bd);bd.size=3*4;auto ib=d.createBuffer(bd);
+ HybridAoGpuIndexedSource plain{};plain.vertices={vb,3*60};plain.indices={ib,3*4};
+ plain.vertexCount=3;plain.indexCount=3;plain.storageBindable=true;
+ HybridAoGpuIndexedSource mask=plain;mask.alpha.enabled=mask.alpha.certified=true;
+ mask.alpha.width=mask.alpha.height=2;mask.alpha.vertexAlphaWord=12;
+ auto atlas=std::make_shared<HybridAoAlphaAtlas>();atlas->revision=1;atlas->certified=true;
+ atlas->texels={0,65535,0,65535};
+ HybridAoGpuGeometrySnapshot v{};v.sourceId=17;v.arenaTriangles=8;v.arenaNodes=16;
+ v.chunks={{10,1,1,1,{plain},1},{20,1,2,1,{mask},1}};
+ v.ordering=spatial?HybridAoGpuOrdering::Morton:HybridAoGpuOrdering::SourceOrder;
+ v.alphaAtlas=atlas;v.certificate.alphaCutoutCertified=true;
+ v.certificate.snapshotCertified=v.certificate.opaqueTwoSided=v.certificate.completeCoverage=v.certificate.numericsCertified=true;
+ if(instanced){
+  v.arenaInstances=4;v.instances.resize(2);v.instances[0].id=100;v.instances[0].geometryId=10;
+  v.instances[1].id=200;v.instances[1].geometryId=20;
+ }
+ auto tick=[&](uint64_t revision,uint64_t token,uint64_t fence,uint64_t completed){
+  d.fence=fence;d.completed=completed;v.submissionFence=fence;
+  v.certificate.sceneToken=token;v.certificate.geometryRevision=revision;
+  for(auto& c:v.chunks)for(auto& s:c.sources)s.submissionFence=fence;
+ };
+ const uint64_t persistent=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48+uint64_t(v.arenaInstances)*64+
+  (spatial?uint64_t(v.arenaTriangles)*4:0)+hybridAoAlphaBytes(v.arenaTriangles,4);
+ const uint64_t memory=persistent+(spatial?64:0);
+ const auto tree=hybridAoGpuTreeLayout(1);
+ const auto plan=hybridAoGpuMortonPlan(tree);
+ const uint64_t build=(spatial?plan.buildWork+1:tree.work)+1,top=instanced?66:2;
+ const uint64_t work=2*build+8+top;
+ tick(1,1,1,0);
+ v.certificate.alphaCutoutCertified=false;
+ check(!owner.publish(d,v,1,memory,work)&&!owner.bytes(),"cutout atlas requires explicit certificate");
+ v.certificate.alphaCutoutCertified=true;v.chunks[1].sources[0].alpha.offset=1;
+ check(!owner.publish(d,v,1,memory,work)&&!owner.bytes(),"cutout page extent validation");
+ v.chunks[1].sources[0].alpha.offset=0;
+ check(!owner.publish(d,v,1,memory-1,work)&&!owner.bytes(),"cutout metadata and atlas memory admission");
+ check(!owner.publish(d,v,1,memory,work-1)&&!owner.bytes(),"cutout gather work admission");
+ auto first=owner.publish(d,v,1,memory,work);
+ check(first&&first->cutout()&&first->instanced()==instanced&&first->alphaTexelCount==4&&
+  owner.stats().alphaBytes==hybridAoAlphaBytes(8,4)&&owner.stats().activeAlphaTriangles==1&&
+  d.alphaGathers.size()==1&&owner.bytes()==memory,"mixed opaque and alpha region published");
+ if(!d.alphaGathers.empty()){
+  const auto& g=d.alphaGathers.back();
+  check(g.alphaFlags[2]==1&&g.geometry.counts[1]==(spatial?0u:1u)&&g.alphaRange[3]==6&&g.alphaFlags[1]==12,
+   "source-ordinal metadata remains absolute even with zero-offset Morton scratch");
+ }
+ bd.size=32;auto ray=d.createBuffer(bd),evidence=d.createBuffer(bd);
+ auto trace=createHybridAoSoftwareTrace(d,instanced,true);
+ if(first){
+  const auto rayWork=first->visitWork()*first->maxVisits;
+  check(!dispatchHybridAoSoftwareTrace(d,trace,*first,{ray,32},{evidence,32},1,0,0.01f,rayWork-1),"cutout ray work admission");
+  check(dispatchHybridAoSoftwareTrace(d,trace,*first,{ray,32},{evidence,32},1,0,0.01f,rayWork)&&
+   !d.traceParams.empty()&&d.traceParams.back().traversal[2]==4&&d.traceParams.back().traversal[3]==(instanced?7u:6u),
+   "cutout trace binds metadata and atlas with correct scene domain");
+ }
+ tick(1,2,2,1);
+ v.chunks[1].sources[0].alpha.cutoff=.7f;
+ check(!owner.publish(d,v,2,memory,work),"same geometry revision cannot change cutout material");
+ v.chunks[1].geometryRevision=2;v.chunks[0].sources.clear();tick(2,2,2,1);
+ auto updated=owner.publish(d,v,2,memory,work);
+ check(updated&&owner.stats().builtChunks==1&&owner.stats().reusedChunks==1&&d.alphaGathers.size()==2&&
+  d.alphaGathers.back().alphaControl[1]==.7f&&owner.stats().activeAlphaTriangles==1,
+  "changed cutoff revision regenerates only its BLAS metadata");
+ v.chunks[1].sources.clear();tick(2,3,3,1);
+ check(bool(owner.publish(d,v,3,memory,0))&&owner.stats().topReused&&owner.stats().activeAlphaTriangles==1,
+  "cached cutout region reuses immutable metadata without source buffers");
+ auto nextAtlas=std::make_shared<HybridAoAlphaAtlas>(*atlas);nextAtlas->revision=2;nextAtlas->texels[0]=65535;
+ v.alphaAtlas=nextAtlas;tick(3,4,4,2);
+ check(!owner.publish(d,v,4,memory,work)&&owner.status()==HybridAoPublicationStatus::InFlight,
+  "atlas replacement cannot invalidate old in-flight cutout BLAS");
+ tick(3,5,5,3);
+ check(!owner.publish(d,v,5,memory,work),"new atlas generation requires current source descriptors");
+ v.chunks[0].sources={plain};v.chunks[1].sources={mask};v.chunks[1].geometryRevision=3;
+ tick(3,5,5,3);
+ check(bool(owner.publish(d,v,5,memory,work))&&owner.stats().builtChunks==2,
+  "new atlas builds fresh arena after previous readers complete");
+ d.completed=5;owner.shutdownAfterGpuIdle();d.destroyCompute(trace);
+ d.destroyBuffer(ray);d.destroyBuffer(evidence);d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!owner.bytes()&&!d.badLifetime&&!d.badBindings,"cutout atlas and metadata retired safely");
 }
 
 template<class Check>void qualityRegression(Check&& check,gfx::Backend backend){
@@ -788,6 +907,12 @@ int main(){
  instanceRegression(check,aiverse::gfx::Backend::Vulkan);
  mortonScratchRegression(check,aiverse::gfx::Backend::Metal);
  mortonScratchRegression(check,aiverse::gfx::Backend::Vulkan);
+ alphaMaterialRegression(check);
+ for(auto backend:{aiverse::gfx::Backend::Metal,aiverse::gfx::Backend::Vulkan}){
+  alphaRegionalRegression(check,backend,false,false);
+  alphaRegionalRegression(check,backend,true,false);
+  alphaRegionalRegression(check,backend,true,true);
+ }
  qualityRegression(check,aiverse::gfx::Backend::Metal);
  qualityRegression(check,aiverse::gfx::Backend::Vulkan);
  regionalMortonRegression(check,aiverse::gfx::Backend::Metal);
