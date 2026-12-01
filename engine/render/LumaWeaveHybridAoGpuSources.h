@@ -13,7 +13,8 @@ inline std::optional<HybridAoAlphaSource> makeHybridAoModelAlphaSource(
  bool fractional=false,float drawOpacity=1.0f){
  // Fractional automatic capture is ordinary straight-alpha blend only.
  // A custom thin-sheet producer may instead publish explicit alpha sources.
- if((fractional?(m.alpha!=AlphaMode::Blend||!(drawOpacity>=0&&drawOpacity<=1)):
+ if((fractional?(m.alpha!=AlphaMode::Blend||!(drawOpacity>=0&&drawOpacity<=1)||
+                     !(m.baseColor.w>=0&&m.baseColor.w<=1)):
       (m.alpha!=AlphaMode::Mask||m.transparent))||m.coverageFringe||m.shaderGraph||
     m.team==TeamMode::BaseAlpha||m.team==TeamMode::VertexAlpha||
     m.shading==ShadingModel::Eye||
