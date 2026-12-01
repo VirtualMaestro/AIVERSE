@@ -15,6 +15,7 @@ class SceneAoController {
  uint64_t sourceId_{},sequence_{};
  bool admitted_{};
  std::string status_{"off"};
+ gfx::Backend backend_{gfx::Backend::GL33};
  // High namespace reserved for automatic presentation hosts. Monotonic
  // across map/doc reloads and independently owned controllers.
  inline static std::atomic<uint64_t> nextDomain_{uint64_t(1)<<63};
@@ -88,7 +89,7 @@ public:
     post.cancelHybridNativeAo();renderer.cancelAutomaticOpaqueAoGeometry();
     status_="view request rejected";return false;
    }
-   admitted_=true;status_="pending";return true;
+   backend_=d.info().backend;admitted_=true;status_="pending";return true;
   }catch(...){
    renderer.cancelAutomaticOpaqueAoGeometry();
    if(host.pipeline)host.pipeline->cancelHybridNativeAo();
@@ -104,6 +105,8 @@ public:
   const auto stats=post.hybridNativeAoStats();
   if(stats.consumed){
    status_=post.hybridAoBackend()==HybridTraceBackend::NativeRayQuery?"native RT":"software compute";
+   status_+=backend_==gfx::Backend::Metal?" / Metal":backend_==gfx::Backend::Vulkan?" / Vulkan":
+            backend_==gfx::Backend::GLES3?" / GLES":"";
    status_+=" "+std::to_string(plan_.width)+"x"+std::to_string(plan_.height);
   }else if(capture.rejected)status_="geometry coverage rejected";
   else if(!capture.published)status_="geometry publication unavailable";
