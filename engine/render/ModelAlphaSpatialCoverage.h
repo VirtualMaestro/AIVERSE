@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <utility>
 
 namespace aiverse::render {
 // Exact uploaded mip data, not a reconstruction of opaque driver-generated
