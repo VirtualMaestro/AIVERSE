@@ -172,11 +172,13 @@ inline std::string hybridAoSoftwareTraceBodyFor(bool alpha){
  std::string body=hybridAoSoftwareTraceBody;
  if(alpha){
   const auto at=body.find("   if(!found||t<best)");
-  if(at!=std::string::npos)body.insert(at,hybridAoAlphaTraceHit);
+  if(at==std::string::npos)return {};
+  body.insert(at,hybridAoAlphaTraceHit);
  }
  return body;
 }
 inline std::string hybridAoSoftwareTraceGLSL(bool instanced=false,bool alpha=false){
+ const auto body=hybridAoSoftwareTraceBodyFor(alpha);if(body.empty())return {};
  return std::string("#version 450\n")+(instanced?"#define AO_INSTANCED 1\n":"")+
   (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+R"S(
 layout(local_size_x=64) in;
@@ -196,9 +198,10 @@ layout(std430,binding=5) readonly buffer AT{AlphaTriangle alphaTriangles[];};
 layout(std430,binding=6) readonly buffer AC{uint alphaTexels[];};
 #endif
 layout(std140,binding=8) uniform Params{uvec4 counts;vec4 originPadding,settings;uvec4 traversal;};
-)S"+(alpha?hybridAoAlphaTraceMath:"")+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridAoSoftwareTraceBodyFor(alpha)+"}";
+)S"+(alpha?hybridAoAlphaTraceMath:"")+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+body+"}";
 }
 inline std::string hybridAoSoftwareTraceMetal(bool instanced=false,bool alpha=false){
+ const auto body=hybridAoSoftwareTraceBodyFor(alpha);if(body.empty())return {};
  return std::string(instanced?"#define AO_INSTANCED 1\n":"")+
   (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+R"S(#include <metal_stdlib>
 using namespace metal;
@@ -226,11 +229,13 @@ kernel void aoSoftwareTrace(const device Triangle* triangles [[buffer(0)]],const
 #endif
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts,traversal=p.traversal;float4 originPadding=p.originPadding,settings=p.settings;
-)S"+hybridAoSoftwareTraceBodyFor(alpha)+"}";
+)S"+body+"}";
 }
 inline gfx::ComputeHandle createHybridAoSoftwareTrace(gfx::Device& dev,bool instanced=false,bool alpha=false){
  if(!dev.gpuHealthy()||!dev.supportsCompute()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto g=hybridAoSoftwareTraceGLSL(instanced,alpha),m=hybridAoSoftwareTraceMetal(instanced,alpha);gfx::ComputeDesc d{};
+ auto g=hybridAoSoftwareTraceGLSL(instanced,alpha),m=hybridAoSoftwareTraceMetal(instanced,alpha);
+ if(g.empty()||m.empty())return {};
+ gfx::ComputeDesc d{};
  d.glsl=g.c_str();d.msl=m.c_str();d.label=alpha?(instanced?"LumaWeave instanced cutout BVH AO":"LumaWeave cutout BVH AO"):
   instanced?"LumaWeave instanced software BVH AO":"LumaWeave software BVH AO";
  d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return dev.createCompute(d);
