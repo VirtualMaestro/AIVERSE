@@ -2870,6 +2870,16 @@ if(_aiverse_test_hosted_view)
             "${PROJECT_SOURCE_DIR}/demos/client-command-controls" "${PROJECT_SOURCE_DIR}/engine/assets")
         set_tests_properties(client_controls_frame PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
             ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_AUDIO=off;AIVERSE_SHADOWS=off")
+        add_executable(aiverse_client_hybrid_ao_frame tests/render/client_hybrid_ao_frame.cpp)
+        target_link_libraries(aiverse_client_hybrid_ao_frame PRIVATE aiverse_client_runtime aiverse_hosted_client)
+        add_test(NAME client_hybrid_ao_frame COMMAND aiverse_client_hybrid_ao_frame
+            "${PROJECT_SOURCE_DIR}/tests/render/fixtures/hybrid-ao-client"
+            "${PROJECT_SOURCE_DIR}/engine/assets"
+            "${CMAKE_CURRENT_BINARY_DIR}/hybrid-ao-client-captures")
+        set_tests_properties(client_hybrid_ao_frame PROPERTIES
+            LABELS "Lighting;LumaWeave;HybridTracing;GPU;Metal"
+            TIMEOUT 180 RUN_SERIAL TRUE
+            ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_AUDIO=off;AIVERSE_SHADOWS=off;AIVERSE_SEED=7")
     endif()
     add_test(NAME aiverse_hosted_view_tests COMMAND aiverse_hosted_view_tests)
 endif()

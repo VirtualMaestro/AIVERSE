@@ -62,6 +62,10 @@ The skill audit regex now recognizes whitespace/newlines between registerOp's op
 
 Current source changes are reviewed, not yet compiled on the Mac. Rerun the same isolated build. A green run must still prove real AO consumption; pipeline compilation alone is insufficient. No main merge.
 
+## Recorded Mac acceptance of base native scene-host gate
+
+User supplied the successful integration-run tail from the isolated Mac Studio worktree after 4c502386. The reported evidence directory is /Volumes/KINGSTON/AIVERSE-builds/lumaweave-isolated/evidence.4LPkIc. The pasted tail does not include head.txt; the exact SHA is inferred from the prior checkout instructions and not independently read from that directory. 15/15 required CTest cases passed in 27.42 s, zero failed; studio_metal_lighting passed in 10.86 s, studio_render_lighting in 3.65 s. The runner's final PASS also requires the 23/23 Metal pipeline compilation marker. Real Studio Hybrid AO reported software compute / Metal 40x40, preceded and followed by coverage not certified, with GI off and standard direct lighting; admission, consumption, revocation and off PASS. Existing baked lighting, direct Luma, viewport transition/export and idle-frame tests remained green. Catalog, routing, audit, GameClient controls and CPU/source fixtures passed. This is native Studio consumption/host acceptance, not quantitative pixel accuracy, physical mobile/Vulkan acceptance or GameClient AO consumption.
+
 ## Verification and remaining gates
 
 Changes reviewed against the base GitHub source and CMake test registrations. The native and web suites, actual compiler/shader validation and real GPU execution have not been performed in the connector-only editing session. Do not mark the integration gate green without the runner evidence. A passing Studio test confirms consumption, not native/portable parity, pixel accuracy, or GameClient AO coverage. No new skill or catalog schema was introduced.

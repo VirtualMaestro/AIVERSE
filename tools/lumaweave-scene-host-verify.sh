@@ -99,8 +99,8 @@ studio=OFF
 if [[ "$platform" == Darwin ]]; then
   studio=ON
   targets+=(aiverse_studio aiverse_studio_render_lighting_tests
-    aiverse_studio_metal_lighting_tests aiverse_client_controls_frame)
-  tests+=(studio_render_lighting studio_metal_lighting client_controls_frame)
+    aiverse_studio_metal_lighting_tests aiverse_client_controls_frame aiverse_client_hybrid_ao_frame)
+  tests+=(studio_render_lighting studio_metal_lighting client_controls_frame client_hybrid_ao_frame)
 else
   targets+=(aiverse_lumaweave_gles_compute_test aiverse_lumaweave_gles_pbr_test)
   tests+=(lumaweave_gles_compute lumaweave_gles_pbr)
@@ -148,5 +148,6 @@ PY
 if [[ "$platform" == Darwin ]]; then
   grep -Fq '[hybrid-ao-metal-pipeline] 23/23 compiled' "$run/ctest.log"
   grep -Fq '[hybrid-ao-studio] admission, consumption, revocation and off PASS' "$run/ctest.log"
+  grep -Fq '[hybrid-ao-client] map override, refusal, reset, invalid policy and re-enable PASS' "$run/ctest.log"
 fi
 echo "Scene-host integration checks PASS: $run"

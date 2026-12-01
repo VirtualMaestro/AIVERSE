@@ -334,6 +334,7 @@ void GameClient::toMenu() {
     audio_.stopAll(0.2f, combatBuses());
     noticeEvents_.reset();
     city_.reset(); sim_.reset();
+    hybridAoFrame_={};hybridAoPolicyInvalid_=false;
     setScreen(Screen::Menu);
     menuMusic();
 }
@@ -548,6 +549,7 @@ void GameClient::shutdown() {
         (void)hybridAoHost_.release();
     }
     hybridAoHost_.reset();hybridAoController_.reset();hybridAoLastStatus_.clear();
+    hybridAoFrame_={};hybridAoPolicyInvalid_=false;
     prisma_.shutdown();
     r3d_.setBakedLighting(nullptr);
     baked_.release();
@@ -606,12 +608,13 @@ void GameClient::natureStop() { nature_.stop(natureTargets()); }
 void GameClient::configureHybridAo(const Json& map) {
     // Map settings override the project default. Invalid optional
     // presentation settings do not prevent loading an otherwise valid map.
+    hybridAoFrame_={};hybridAoPolicyInvalid_=false;
     render::hybrid::SceneAoPolicy policy{};
     try {
         const auto& local=map["renderLighting"];
         const auto& project=manifest_["renderLighting"];
         policy=render::sceneAoPolicy(local.has("hybridAo")?local["hybridAo"]:project["hybridAo"]);
-    }catch(const std::exception& e){std::fprintf(stderr,"[hybrid-ao] %s\n",e.what());}
+    }catch(const std::exception& e){hybridAoPolicyInvalid_=true;std::fprintf(stderr,"[hybrid-ao] %s\n",e.what());}
     if(!hybridAoController_)hybridAoController_=std::make_unique<render::hybrid::SceneAoController>();
     hybridAoController_->configure(policy);
     hybridAoLastStatus_.clear();
@@ -630,12 +633,38 @@ render::PostProcess* GameClient::beginHybridAo(uint32_t width,uint32_t height,bo
 }
 
 void GameClient::finishHybridAo(){
-    if(!hybridAoController_||!hybridAoController_->requested()||!hybridAoHost_)return;
-    hybridAoController_->finish(*hybridAoHost_,r3d_);
-    const auto& status=hybridAoController_->status();
-    if(status!=hybridAoLastStatus_){
-        hybridAoLastStatus_=status;
-        std::fprintf(stderr,"[hybrid-ao] %s\n",status.c_str());
+    HybridAoFrameDiagnostics report{};
+    report.serial=++hybridAoPrimarySerial_;
+    report.mapIndex=mapIndex_;report.submissionFence=dev_->gpuSubmissionFence();
+    report.invalidPolicy=hybridAoPolicyInvalid_;
+    report.status="off";
+    if(hybridAoController_){
+        auto& controller=*hybridAoController_;
+        report.requested=controller.requested();
+        report.admitted=controller.admitted();
+        if(report.admitted&&hybridAoHost_){
+            // Snapshot this exact view before finish cancels the capture
+            // provider. Never borrow last-view stats for a refused/off map.
+            const auto capture=r3d_.automaticOpaqueAoStats();
+            report.primitives=capture.primitives;report.uniqueGeometry=capture.uniqueGeometry;
+            report.published=capture.published;report.rejected=capture.rejected;
+            if(hybridAoHost_->pipeline){
+                const auto& post=*hybridAoHost_->pipeline;
+                const auto result=post.hybridNativeAoStats();
+                report.encoded=result.encoded;report.consumed=result.consumed;report.fenced=result.fenced;
+                report.software=result.consumed&&post.hybridAoBackend()==render::hybrid::HybridTraceBackend::SoftwareCompute;
+                report.legacyDirect=!hybridAoHost_->enabled&&!post.enabled();
+            }
+            const auto& plan=controller.plan();
+            report.width=plan.width;report.height=plan.height;report.divisor=plan.divisor;
+            controller.finish(*hybridAoHost_,r3d_);
+        }
+        report.status=controller.status();
+    }
+    hybridAoFrame_=std::move(report);
+    if(hybridAoFrame_.requested&&hybridAoFrame_.status!=hybridAoLastStatus_){
+        hybridAoLastStatus_=hybridAoFrame_.status;
+        std::fprintf(stderr,"[hybrid-ao] %s\n",hybridAoLastStatus_.c_str());
     }
 }
 
