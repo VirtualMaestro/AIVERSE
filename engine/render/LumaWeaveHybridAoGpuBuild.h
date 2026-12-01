@@ -7,7 +7,7 @@
 
 namespace aiverse::render::hybrid {
 // GPU source contract: float32 XYZ, uint32 indices, affine column-major world.
-// Vulkan inputs MUST be storage-bindable; Metal can also use vertex/index
+// Vulkan/GLES inputs MUST be storage-bindable; Metal can also use vertex/index
 // buffers. All producer writes must be encoded before gather, and resources
 // must remain valid through the current submission. Never use a camera cut
 // or an indirect command count as a certificate of full world coverage.
@@ -18,12 +18,12 @@ struct HybridAoGpuIndexedSource {
  uint32_t firstValidVertex{}; // reject indices outside the evaluated pose span
  float world[16]{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
  uint64_t submissionFence{};
- bool storageBindable{}; // required on Vulkan, attested by producer
+ bool storageBindable{}; // required on Vulkan/GLES, attested by producer
  HybridAoAlphaSource alpha{}; // only regional cutout publication may consume it
  bool valid(gfx::Device& d,uint64_t fence)const{
   if(!vertices.handle.valid()||!indices.handle.valid()||vertices.handle.id==indices.handle.id||
    submissionFence!=fence||!fence||!vertexCount||firstValidVertex>=vertexCount||vertexStrideWords<3||
-   !indexCount||indexCount%3||(d.info().backend==gfx::Backend::Vulkan&&!storageBindable))return false;
+   !indexCount||indexCount%3||((d.info().backend==gfx::Backend::Vulkan||d.info().backend==gfx::Backend::GLES3)&&!storageBindable))return false;
   if(!alpha.valid(kHybridAoAlphaMaxTexels,vertexStrideWords))return false;
   uint32_t tail=3;
   if(alpha.enabled){
@@ -37,7 +37,8 @@ struct HybridAoGpuIndexedSource {
   if(world[3]!=0||world[7]!=0||world[11]!=0||world[15]!=1)return false;
   gfx::BufferInfo vb{},ib{};
   return d.bufferInfo(vertices.handle,vb)&&d.bufferInfo(indices.handle,ib)&&
-   v*4<=vb.logicalBytes&&i*4<=ib.logicalBytes;
+   v*4<=vb.logicalBytes&&i*4<=ib.logicalBytes&&
+   (d.info().backend!=gfx::Backend::GLES3||(vb.computeStorageBindable&&ib.computeStorageBindable));
  }
 };
 enum class HybridAoGpuOrdering : uint8_t { SourceOrder, Morton };
