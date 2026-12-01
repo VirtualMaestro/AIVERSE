@@ -109,6 +109,15 @@ public:
         return true;
     }
 
+    // AO-only wrapper: no Luma direct-light producer, no ownership of
+    // legacy lights. The downstream HDR/tone-map pipeline stays intact.
+    bool initializeSoftwareAoOnly(gfx::Device& dev) {
+        if(!hybrid::hybridAoCompositeBackend(dev)||!shutdown())return false;
+        const auto pipeline=hybrid::createHybridAoComposite(dev);
+        if(!pipeline.valid())return false;
+        dev_=&dev;nativeAoCompositePipeline_=pipeline;aoOnly_=true;return true;
+    }
+
     // Host must prove full graphics GPU idle before releasing the remaining
     // ACTIVE program/targets. An uncollected retired texture is never freed
     // just because the compute readback completed or CPU frames advanced.
@@ -152,7 +161,7 @@ public:
         surface_={};surfaceReceiverDepth_={};
         surfaceMaterialWidth_=surfaceMaterialHeight_=0;
         sceneToken_=materialToken_=surfaceToken_=0;frameCounter_=0;
-        sourcesPublished_=geometryPublished_=enabled_=false;
+        sourcesPublished_=geometryPublished_=enabled_=aoOnly_=false;
         rtPacket_.reset();
         requestedQuality_=quality_=LumaWeaveQuality::Balanced;
         adaptiveEnabled_=false;composeWithStaticGrid_=false;
@@ -187,10 +196,12 @@ public:
     }
 
     bool ready() const{return dev_ && producer_.ready() && pipeline_.valid();}
+    bool softwareAoOnly()const{return aoOnly_;}
+    bool aoReady()const{return dev_&&(ready()||aoOnly_)&&hybrid::hybridAoCompositeBackend(*dev_);}
     // See the header: the host owns the disjointness of grid and Luma sources.
     void setStaticGridComposition(bool on){composeWithStaticGrid_=on;}
     bool staticGridComposition() const{return composeWithStaticGrid_;}
-    void setEnabled(bool on){enabled_=on;}
+    void setEnabled(bool on){enabled_=on&&!aoOnly_;}
     bool enabled() const{return enabled_;}
     void setQuality(LumaWeaveQuality q) {
         // Called by the native coordinator EVERY frame. Never reset the
@@ -339,7 +350,7 @@ public:
     }
     // RT reflections (RtReflections.h) are composited by the downstream PRISMA.
     bool wantsRayTracedReflections() const override {return downstream_.wantsRayTracedReflections();}
-    bool wantsRayTracingScene() const override {return hybridNativeRequested_ || (nativeAoPending()&&(!nativeAoPbr_.valid()||(!nativeAoPbr_.softwareOnly&&dev_&&dev_->info().rayTracingHardware))) || downstream_.wantsRayTracingScene();}
+    bool wantsRayTracingScene() const override {return hybridNativeRequested_ || (nativeAoPending()&&dev_&&dev_->info().rayTracingHardware&&(!nativeAoPbr_.valid()||!nativeAoPbr_.softwareOnly)) || downstream_.wantsRayTracingScene();}
     // Explicit opt-in; renderer builds the existing RT scene through its
     // scene request path. AO/batch-only requests must not suppress forward SSR.
     void requestHybridNativeScene(bool enabled) {hybridNativeRequested_=enabled;}
@@ -380,13 +391,15 @@ public:
     // Explicit certificate and budgets remain mandatory.
     bool configureHybridNativeAoPbr(const hybrid::HybridAoViewRequest& request,
                                     const hybrid::HybridAoPbrSettings& settings) {
-        if(!ready()||nativeAoPending()||!settings.valid()||request.clearDepth!=1.f||
+        if(!aoReady()||nativeAoPending()||!settings.valid()||request.clearDepth!=1.f||
+           (dev_->info().backend==gfx::Backend::GLES3&&settings.rigidMotion.enabled)||
            !dev_->supportsCompute()||!dev_->gpuHealthy())return false;
         const bool native=!settings.softwareOnly&&!settings.software.transmission()&&dev_->info().rayTracingHardware&&dev_->info().rayTracing&&request.valid();
-        const bool software=settings.software.matchesView(sceneToken_,dev_->gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced(),settings.software.cutout(),settings.software.transmission());
+        const bool software=hybrid::hybridAoTraceBackend(*dev_,settings.software.instanced(),settings.software.cutout())&&
+            settings.software.matchesView(sceneToken_,dev_->gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced(),settings.software.cutout(),settings.software.transmission());
         if(!native&&!software)return false;
         nativeAoRequest_=request;nativeAoPbr_=settings;
-        if(settings.software.transmission())nativeAoPbr_.softwareOnly=true;
+        if(settings.software.transmission()||aoOnly_||dev_->info().backend==gfx::Backend::GLES3)nativeAoPbr_.softwareOnly=true;
         nativeAoStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;return true;
     }
     // Share a producer-owned BVH, pinning its exact published content through
@@ -395,7 +408,7 @@ public:
                                     hybrid::HybridAoPbrSettings settings,
                                     hybrid::SdfBvhUpload& upload,
                                     const hybrid::HybridAoSoftwareCertificate& certificate) {
-        if(!ready()||nativeAoPending()||!sceneToken_||
+        if(!aoReady()||nativeAoPending()||!sceneToken_||
            !request.validForSoftware(certificate.maxVisits))return false;
         auto scene=hybrid::borrowHybridAoSoftwareScene(*dev_,upload,certificate,sceneToken_);
         if(!scene)return false;
@@ -408,12 +421,12 @@ public:
     bool configureHybridRendererAoPbr(const hybrid::HybridAoViewRequest& request,
                                       const hybrid::HybridAoPbrSettings& settings,
                                       uint64_t geometryBudget) {
-        if(!ready()||nativeAoPending()||!sceneToken_||!settings.baseValid()||
+        if(!aoReady()||nativeAoPending()||!sceneToken_||!settings.baseValid()||
+           (dev_->info().backend==gfx::Backend::GLES3&&settings.rigidMotion.enabled)||
            settings.software.valid()||!request.baseValid()||!request.completeCoverage||
            request.clearDepth!=1.f||!geometryBudget||!dev_->supportsCompute()||!dev_->gpuHealthy())return false;
-        const auto backend=dev_->info().backend;
-        if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
         deferredAo_={request,settings,sceneToken_,geometryBudget};
+        if(aoOnly_||dev_->info().backend==gfx::Backend::GLES3)deferredAo_.settings.softwareOnly=true;
         publicationStatus_=hybrid::HybridAoPublicationStatus::Idle;
         nativeAoStats_={};aoBackend_=hybrid::HybridTraceBackend::Disabled;
         return true;
@@ -430,7 +443,7 @@ public:
         auto settings=pending.settings;
         settings.software={};
         publicationStatus_=hybrid::HybridAoPublicationStatus::InvalidSnapshot;
-        if(ready()&&sceneToken_==pending.token){
+        if(aoReady()&&sceneToken_==pending.token){
             try{
                 const uint64_t completed=dev_->gpuCompletedFence();
                 if(pending.buildWork){
@@ -492,12 +505,12 @@ public:
     hybrid::HybridAoRegionalStats hybridAoRegionalStats()const{return aoRegionalOwner_.stats();}
     uint64_t opaqueIndirectDiffuseTargetBudget() const override {
         // Charge the four reconstruction taps before allocating MRT textures.
-        if(!nativeAoPbr_.valid()||!downstream_.linearScene())return 0;
+        if(!nativeAoPbr_.valid()||!aoReady()||!downstream_.linearScene())return 0;
         return std::min(nativeAoPbr_.targetBudget/16,nativeAoPbr_.workBudget/4)*16;
     }
     hybrid::HybridAoReflectionReplayRequest opaqueAoReflectionReplayRequest() const override {
         const auto& s=nativeAoPbr_;
-        if(!s.valid()||!s.allowReflectionReplay||!downstream_.linearScene())return {};
+        if(!s.valid()||!aoReady()||!s.allowReflectionReplay||!dev_->supportsExactDepthReplay()||!downstream_.linearScene())return {};
         return {std::min(s.targetBudget/24,s.workBudget/4)*24,s.replayTriangleBudget,s.maxReplayDraws,s.maxReplayInstances};
     }
     void acceptOpaqueAoReplayReference(gfx::TextureHandle surface) override {nativeAoReplayReference_=surface;}
@@ -532,6 +545,8 @@ public:
         resources.nativeSceneReady=hybridNativeScene_.available&&hybridNativeScene_.textureCapacity&&d.textureTableCaps().supported;
         resources.nativeKernelReady=true; // owner creates/validates actual kernels before encoding
         resources.softwareReady=settings.software.matchesView(sceneToken_,d.gpuSubmissionFence())&&request.validForSoftware(settings.software.maxVisits,settings.software.instanced(),settings.software.cutout(),settings.software.transmission());
+        resources.softwareGlesReady=d.info().backend==gfx::Backend::GLES3&&hybrid::hybridAoCompositeBackend(d)&&
+            hybrid::hybridAoTraceBackend(d,settings.software.instanced(),settings.software.cutout());
         aoBackend_=hybrid::selectHybridBackend(d,backendRequest,resources);
         const bool software=aoBackend_==hybrid::HybridTraceBackend::SoftwareCompute;
         const uint64_t revision=software?settings.software.revision:hybridNativeScene_.tableRevision;
@@ -1028,7 +1043,7 @@ private:
     uint32_t surfaceMaterialWidth_=0,surfaceMaterialHeight_=0;
     int viewWidth_=0,viewHeight_=0;
     uint64_t sceneToken_=0,materialToken_=0,surfaceToken_=0,frameCounter_=0,autoViewSerial_=0;
-    bool enabled_=false,sourcesPublished_=false,geometryPublished_=false;
+    bool enabled_=false,sourcesPublished_=false,geometryPublished_=false,aoOnly_=false;
     std::shared_ptr<const LumaGpuInputPacket> rtPacket_;
     LumaWeaveQuality quality_=LumaWeaveQuality::Balanced;
     LumaWeaveQuality requestedQuality_=LumaWeaveQuality::Balanced;
