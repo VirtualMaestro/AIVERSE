@@ -70,7 +70,7 @@ inline gfx::ComputeHandle createHybridAoGpuInstanceLeaves(gfx::Device& d){
  const auto g=hybridAoGpuInstanceGlsl(),m=hybridAoGpuInstanceMsl();
  gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Hybrid AO instance leaves";
  desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return d.createCompute(desc);
+ desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,3u);
 }
 inline bool encodeHybridAoGpuInstanceLeaves(gfx::Device& d,gfx::ComputeHandle pipeline,
  HybridLightingBuffer nodes,uint32_t nc,HybridLightingBuffer instances,uint32_t ic,
