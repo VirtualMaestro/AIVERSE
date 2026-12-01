@@ -15,3 +15,16 @@ Each of the three slots includes one extra record only in the GPU-bounds mode (2
 ## Native scene-host policy
 
 The opt-in deformedTemporal field defaults false and is effective only with temporal=true and reactiveTemporal=true. The ordinary geometry path still has to admit and publish the exact current snapshot. The provisional history request and capture settings agree on whether GPU pose bounds are required. The published pose packet must match the current fence, view and all expected leaves. If the optional proof cannot be established, the host invalidates history and retains ordinary raw AO. The memory planner accounts for the extra history record per slot. The existing region/alpha/custom restrictions remain intact; no pose-tracking authorization is inferred merely from a model being animated. No test run or merge.
+
+## Studio and diagnostics
+
+The normalized native schema, Studio web authoring types and Lighting panel
+expose deformedTemporal=false by default, effective only when both temporal
+and reactiveTemporal are enabled. GameClient reports reactivePoseSources
+from its current capture and the scene host status includes the pose-source
+count when temporal is consumed. These counts describe the submitted proof,
+not the number of GPU pixels that reused history. The existing skill and
+handoff index are updated. The source path is wired; compilation, Metal/
+Vulkan/GLES shader and image acceptance, history disappearance/overflow,
+budget pressure and validation of all supported pose variants are deferred
+until the feature phase ends. No build/test run and no main merge.

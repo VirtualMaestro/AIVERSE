@@ -164,7 +164,10 @@ public:
     const auto t=post.hybridNativeAoTemporalStats();
     if(t.consumed){
      status_+=t.historyUsed?" · history available":" · history seeded";
-     if(capture.reactiveHistoryRevision)status_+=" · reactive boxes="+std::to_string(capture.reactiveBoxes);
+     if(capture.reactiveHistoryRevision){
+       status_+=" · reactive boxes="+std::to_string(capture.reactiveBoxes);
+       if(policy_.deformedTemporal)status_+=" · pose sources="+std::to_string(capture.reactivePoseSources);
+      }
     }
     else status_+=" · raw AO (history unavailable)";
    }

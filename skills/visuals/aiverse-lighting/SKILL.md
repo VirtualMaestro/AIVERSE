@@ -158,3 +158,17 @@ approximate skinned bound with unchanged AO transport. Deformed, alpha,
 custom and partial-region domains retain raw AO or the existing exact static
 route until their respective proof is available. See
 `docs/LumaWeaveMobileHybridAoReactiveHistory.md`.
+
+### GPU posed reactive temporal history
+Enable temporal, reactiveTemporal and deformedTemporal together for certified
+complete opaque presentations. Skinning, baked palettes, sparse morphs and
+supported VIVID compute vertex streams use the actual gathered TLAS leaf
+bounds, not approximate CPU pose/culling bounds. The union of current posed
+support is stored in each fenced history slot and invalidates history
+together with the previous consumed slot's support. Empty current support
+does not discard the old occupied region. Up to 128 posed primitive
+instances; excess, unproved sources or missing leaf mappings disable
+temporal proof, never truncate occluders. This path preserves history
+outside the changed support; it does not claim per-vertex motion history
+on the deforming surface itself. No CPU readback or additional pose
+evaluation. See `docs/LumaWeaveMobileHybridAoDeformedHistory.md`.

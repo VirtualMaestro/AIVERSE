@@ -107,3 +107,5 @@ These stages are implemented in source, not a new tested acceptance baseline.
   bounded full cube-sphere visual leaves and native HDR diffuse replay.
 - [Reactive temporal history](LumaWeaveMobileHybridAoReactiveHistory.md):
   independent history revision with conservative old/new rigid occluder bounds and local rejection.
+- [GPU posed reactive history](LumaWeaveMobileHybridAoDeformedHistory.md):
+  current and previous exact TLAS pose support, retained in fenced history slots.

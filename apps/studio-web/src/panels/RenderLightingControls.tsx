@@ -162,7 +162,14 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
                 <option value="on">Keep history outside moving occluders</option>
               </StudioSelect>
             </StudioField>
-            <StudioAlert>Reactive history resets around old and new bounds of moving rigid geometry. Deformed or unproved sources, missing coverage, camera jumps and exhausted budgets use raw AO or exact static history.</StudioAlert>
+            {ao.reactiveTemporal && <StudioField label="Deformed occluders" htmlFor="hybrid-ao-deformed">
+              <StudioSelect id="hybrid-ao-deformed" value={ao.deformedTemporal ? 'on' : 'off'} disabled={busy}
+                onChange={event => updateAo({ deformedTemporal: event.target.value === 'on' })}>
+                <option value="off">Rigid sources only</option>
+                <option value="on">Use exact GPU pose bounds</option>
+              </StudioSelect>
+            </StudioField>}
+            <StudioAlert>Reactive history resets around old and new rigid bounds and, when enabled, the union of actual GPU pose bounds. At most 128 posed primitives. Missing proof, unsupported geometry, camera jumps and exhausted budgets use raw AO or exact static history.</StudioAlert>
             {([['historyMiB','History memory (MiB)',1,512,1],['historyMegaWork','History work (million units)',1,4096,1],
                ['historyFrames','Maximum history frames',1,64,1],['historyWeight','History blend',0,.99,.01]] as const).map(([key,label,min,max,step]) =>
               <StudioField key={key} label={label} htmlFor={'hybrid-ao-'+key}>

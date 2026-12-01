@@ -207,7 +207,7 @@ public:
         uint64_t staticSceneRevision{};
         bool reusedStaticRevision{},temporalRequested{},temporalConsumed{},historyAvailable{};
         uint64_t reactiveHistoryRevision{};
-        uint32_t reactiveBoxes{};
+        uint32_t reactiveBoxes{},reactivePoseSources{};
         bool regionalCoverage{},planetaryCoverage{};
         std::array<float,4> receiverRegion{};
         bool receiverYBounded{};
