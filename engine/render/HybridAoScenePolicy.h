@@ -26,7 +26,7 @@ struct SceneAoPolicy {
  float historyWeight{.85f};
  bool secondaryViews{};
  uint32_t secondaryMaxViews{2};
- bool regionalWorld{};
+ bool regionalWorld{},planetaryWorld{};
  uint32_t regionHalfExtent{32},regionHalfHeight{8};
  bool valid()const{
   return (mode==SceneAoMode::Off||mode==SceneAoMode::Auto||mode==SceneAoMode::Software)&&

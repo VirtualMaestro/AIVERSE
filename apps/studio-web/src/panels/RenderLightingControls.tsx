@@ -100,6 +100,14 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
               <option value="transmission">Scalar transmission</option>
             </StudioSelect>
           </StudioField>
+          <StudioField label="Planetary terrain" htmlFor="hybrid-ao-planetary">
+            <StudioSelect id="hybrid-ao-planetary" value={ao.planetaryWorld ? 'on' : 'off'} disabled={busy}
+              onChange={event => updateAo({ planetaryWorld: event.target.value === 'on' })}>
+              <option value="off">Ordinary planet renderer</option>
+              <option value="on">Complete exact cube-sphere</option>
+            </StudioSelect>
+          </StudioField>
+          {ao.planetaryWorld && <StudioAlert>GameClient / hosted Play: bounded single dry surface body, all six finest faces, no fog, vegetation, atmosphere, cave cuts or incompatible opaque custom draws. Requires native exact HDR depth replay. Unready geometry uses ordinary rendering.</StudioAlert>}
           <StudioField label="Streamed receiver region" htmlFor="hybrid-ao-regional">
             <StudioSelect id="hybrid-ao-regional" value={ao.regionalWorld ? 'on' : 'off'} disabled={busy}
               onChange={event => updateAo({ regionalWorld: event.target.value === 'on' })}>

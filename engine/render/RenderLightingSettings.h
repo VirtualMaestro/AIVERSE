@@ -8,7 +8,7 @@ namespace aiverse::render {
 // numerical/material correctness. An author must explicitly certify the
 // presented scene domain and all custom opaque providers when applicable.
 inline Json renderHybridAoSettings(const Json& input) {
-    Json result=Json::parse(R"({"mode":"off","alpha":"opaque","certified":false,"customSourcesCertified":false,"divisor":4,"samples":2,"maxVisits":128,"triangles":65536,"nodes":65536,"instances":2048,"geometryMiB":64,"scratchMiB":32,"targetMiB":64,"poseMiB":16,"traceMegaWork":128,"buildMegaWork":64,"maxPrimitives":1024,"radius":2,"bias":0.01,"epsilon":0.001,"boundsPadding":0.005,"distanceError":0.005,"barycentricGuard":0.00001,"parallelGuard":0.000001,"strength":1,"temporal":false,"historyMiB":16,"historyMegaWork":8,"historyFrames":16,"historyWeight":0.85,"secondaryViews":false,"secondaryMaxViews":2,"regionalWorld":false,"regionHalfExtent":32,"regionHalfHeight":8})");
+    Json result=Json::parse(R"({"mode":"off","alpha":"opaque","certified":false,"customSourcesCertified":false,"divisor":4,"samples":2,"maxVisits":128,"triangles":65536,"nodes":65536,"instances":2048,"geometryMiB":64,"scratchMiB":32,"targetMiB":64,"poseMiB":16,"traceMegaWork":128,"buildMegaWork":64,"maxPrimitives":1024,"radius":2,"bias":0.01,"epsilon":0.001,"boundsPadding":0.005,"distanceError":0.005,"barycentricGuard":0.00001,"parallelGuard":0.000001,"strength":1,"temporal":false,"historyMiB":16,"historyMegaWork":8,"historyFrames":16,"historyWeight":0.85,"secondaryViews":false,"secondaryMaxViews":2,"regionalWorld":false,"regionHalfExtent":32,"regionHalfHeight":8,"planetaryWorld":false})");
     if(input.isNull())return result;
     if(!input.isObject())throw std::invalid_argument("hybridAo must be an object");
     for(const auto& [key,v]:input.members()){
@@ -18,7 +18,7 @@ inline Json renderHybridAoSettings(const Json& input) {
             if(!v.isString()||(key=="mode"?(s!="off"&&s!="auto"&&s!="software"):
                 (s!="opaque"&&s!="cutout"&&s!="transmission")))
                 throw std::invalid_argument("Invalid hybridAo mode: "+key);
-        }else if(key=="certified"||key=="customSourcesCertified"||key=="temporal"||key=="secondaryViews"||key=="regionalWorld"){
+        }else if(key=="certified"||key=="customSourcesCertified"||key=="temporal"||key=="secondaryViews"||key=="regionalWorld"||key=="planetaryWorld"){
             if(v.type()!=Json::Type::Bool)throw std::invalid_argument("hybridAo certificate must be boolean: "+key);
         }else{
             if(!v.isNumber()||!std::isfinite(v.toDouble()))throw std::invalid_argument("Invalid hybridAo number: "+key);
@@ -41,7 +41,7 @@ inline hybrid::SceneAoPolicy sceneAoPolicy(const Json& input) {
     p.alpha=alpha=="cutout"?hybrid::SceneAoAlpha::Cutout:alpha=="transmission"?hybrid::SceneAoAlpha::Transmission:hybrid::SceneAoAlpha::Opaque;
     p.certified=j.getBool("certified");p.customSourcesCertified=j.getBool("customSourcesCertified");
     p.temporal=j.getBool("temporal");p.secondaryViews=j.getBool("secondaryViews");
-    p.regionalWorld=j.getBool("regionalWorld");
+    p.regionalWorld=j.getBool("regionalWorld");p.planetaryWorld=j.getBool("planetaryWorld");
 #define AIVERSE_AO_UINT(name) p.name=uint32_t(j[#name].toDouble())
     AIVERSE_AO_UINT(divisor);AIVERSE_AO_UINT(samples);AIVERSE_AO_UINT(maxVisits);
     AIVERSE_AO_UINT(triangles);AIVERSE_AO_UINT(nodes);AIVERSE_AO_UINT(instances);

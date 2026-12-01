@@ -103,3 +103,5 @@ These stages are implemented in source, not a new tested acceptance baseline.
   explicit manifest bounds, halo residency and GPU receiver/reconstruction masking.
 - [Bounded Caverns visual coverage](LumaWeaveMobileHybridAoCaverns.md):
   current 3D lattice and active GPU shard proof, combined world/cave budget.
+- [Exact planetary terrain](LumaWeaveMobileHybridAoPlanet.md):
+  bounded full cube-sphere visual leaves and native HDR diffuse replay.

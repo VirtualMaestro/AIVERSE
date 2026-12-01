@@ -158,6 +158,7 @@ export interface HybridAoSceneSettings {
   temporal: boolean; historyMiB: number; historyMegaWork: number; historyFrames: number; historyWeight: number;
   secondaryViews: boolean; secondaryMaxViews: number;
   regionalWorld: boolean; regionHalfExtent: number; regionHalfHeight: number;
+  planetaryWorld: boolean;
   divisor: number; samples: number; maxVisits: number;
   triangles: number; nodes: number; instances: number;
   geometryMiB: number; scratchMiB: number; targetMiB: number; poseMiB: number;

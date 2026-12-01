@@ -136,3 +136,13 @@ and active GPU shard revisions. It uses the stitched visual models, never
 collision meshes or pending replacements. Ordinary STRATA, chart/rim and
 planet cave views remain outside this exact-source contract. See
 `docs/LumaWeaveMobileHybridAoCaverns.md`.
+
+### Exact finite planetary AO
+Enable renderLighting.hybridAo.planetaryWorld explicitly (default false) in
+the native GameClient/hosted Play scene, with opaque certified software AO.
+The first producer admits a single bounded dry surface body with no fog,
+atmosphere, vegetation, cave cuts or incompatible opaque immediate draws.
+It warms the actual six-face finest leaf VB/IB stream under the same geometry
+limits, disables CDLOD morph for admitted views and uses its native
+depth-equal HDR diffuse sideband. Never certify a collision mesh or an
+arbitrary custom callback. See `docs/LumaWeaveMobileHybridAoPlanet.md`.

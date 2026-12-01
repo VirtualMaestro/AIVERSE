@@ -631,7 +631,18 @@ render::PostProcess* GameClient::beginHybridAo(uint32_t width,uint32_t height,bo
     const auto primitiveBudget=policy.maxPrimitives;
     coverageReady=coverageReady&&scene_.objects.size()<=primitiveBudget;
     render::hybrid::HybridAoReceiverRegion region{};
-    if(coverageReady&&(worldScene_||cavernsVisual_)){
+    if(coverageReady&&planet()){
+        // Independent, opt-in curved presentation producer. Do not warm
+        // expensive leaf buffers on an uncertified or unsupported request.
+        coverageReady=policy.certified&&policy.planetaryWorld&&!policy.cutout()&&
+            !policy.customSourcesCertified&&!worldScene_&&!cavernsVisual_&&
+            prisma_.active()&&!prisma_.wantsSpecularGBuffer()&&
+            render::hybrid::hybridAoCompositeBackend(*dev_)&&
+            render::hybrid::hybridAoTraceBackend(*dev_,true,false)&&
+            render::hybrid::planSceneAo(policy,width,height,true,true,false).ready()&&
+            view_.preparePlanetHybridAoCoverage(scene_,
+                primitiveBudget-uint32_t(scene_.objects.size()),policy.triangles);
+    }else if(coverageReady&&(worldScene_||cavernsVisual_)){
         const auto remaining=primitiveBudget-uint32_t(scene_.objects.size());
         coverageReady=!cavernsVisual_&&(!worldScene_||worldScene_->completeHybridAoCoverage(remaining));
         if(!coverageReady&&policy.regionalWorld&&!policy.cutout()&&!policy.customSourcesCertified){
@@ -681,6 +692,7 @@ void GameClient::finishHybridAo(){
             report.reusedStaticRevision=capture.reusedStaticRevision;
             const auto region=r3d_.automaticOpaqueAoReceiverRegion();
             report.regionalCoverage=region.enabled;
+            report.planetaryCoverage=planet()&&capture.published&&!capture.rejected;
             report.receiverRegion=region.bounds;report.receiverYBounded=region.boundedY;
             report.receiverYBounds=region.yBounds;
             if(hybridAoHost_->pipeline){
@@ -2195,8 +2207,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         r3d_.beginScene(renderCam,renderW,renderH);
         // WorldScene proves either all authored cells or a bounded receiver
         // column and its ray-support halo. Caverns proves a current 3D box.
-        // Planet bodies still require a distinct curved-domain producer.
-        auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),!planet());
+        // A bounded dry planet may use its own exact six-face source proof.
+        auto* mainPost=beginHybridAo(uint32_t(renderW),uint32_t(renderH),true);
         if (worldScene_ && !planet()) worldScene_->draw(r3d_, world::Cell{0, 0, 0}, 1);
         if (cavernsVisual_ && !planet()) cavernsVisual_->draw(r3d_);
         auto& gs = mod().state(*sim_);

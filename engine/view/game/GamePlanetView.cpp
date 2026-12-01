@@ -335,9 +335,15 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
         }
         std::fprintf(stderr, "[planet] t=%.0f transit %d orbit-units %d on-other-bodies %d\n", s.seconds, tr, orbit, moon);
     }
+    if(r.wantsAutomaticOpaqueAoGeometry()&&
+       (planetCaveDraw_||!planetFlora_.instances().empty()||!s.planetForest.plants.empty()||fogOn))
+        r.rejectAutomaticOpaqueAoSource();
     planets_.draw(r, pframe_, s.seconds, planetCam_.body(), blend);
     drawPlanetCaves(r,pframe_,s.seconds);
-    if (dev_ && rules_ && planetGroundFx_.draw(*dev_, r, planets_, pframe_, s, time, vision, grid, groundFx_, *rules_))
+    if (dev_ && rules_ && planetGroundFx_.draw(*dev_, r, planets_, pframe_, s, time, vision, grid, groundFx_, *rules_)) {
+        // Terrain publication changed after the surface source was queued.
+        // Never gather borrowed buffers from the earlier surface revision.
+        r.rejectAutomaticOpaqueAoSource();
         for (size_t bi = 0; bi < Wd.bodies.size(); ++bi) { // rock dug out (seen): the terrain under it becomes ground
             if (!Wd.bodies[bi].surface()) continue;
             const int N = Wd.bodies[bi].faceSize;
@@ -350,6 +356,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
                     }
             planets_.updateFlags(int(bi), fl);
         }
+    }
     handleEvents(s);
     const float3 eye = r.camera().eye();
     const PlanetWorld& W = planets_.world();
@@ -482,7 +489,10 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
             place.at(0, 2) = S.x; place.at(1, 2) = S.y; place.at(2, 2) = S.z;
             place.at(0, 3) = P.x; place.at(1, 3) = P.y; place.at(2, 3) = P.z;
         } else {
-            if (!placeObject(o, body, g, up, east, south, lift)) continue;
+            if (!placeObject(o, body, g, up, east, south, lift)) {
+                if(o.visible)r.rejectAutomaticOpaqueAoSource();
+                continue;
+            }
             place = frameAt(body, g + up * lift, up, east, south);
         }
         const float3 pv = place.transformPoint({0, 0, 0});
@@ -509,7 +519,10 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
             }
             continue;
         }
-        if (o.modelType() >= looks_.size()) continue;
+        if (o.modelType() >= looks_.size() || (r.wantsAutomaticOpaqueAoGeometry()&&!typeLoaded(o.modelType()))) {
+            if(o.visible)r.rejectAutomaticOpaqueAoSource();
+            continue;
+        }
         // the object in its tangent frame (flat-map style vectors: x east, y up, z south), so the flat
         // animation code (speed, yaw, aim) works unchanged; the frame turns slowly with the position
         SceneObject lo = o;
