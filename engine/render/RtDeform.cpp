@@ -206,7 +206,8 @@ uint32_t RtDeform::addJob(const RtDeformJob& job) {
 bool RtDeform::supported(const gfx::Device& dev, bool storageSource) const {
     const auto& info = dev.info();
     return dev.supportsCompute() && (info.backend == gfx::Backend::Metal ||
-           (info.backend == gfx::Backend::Vulkan && (storageSource || info.rayTracing)));
+           (info.backend == gfx::Backend::Vulkan && (storageSource || info.rayTracing))||
+           (info.backend == gfx::Backend::GLES3 && storageSource && dev.supportsGlesComputeResources(3,2)));
 }
 
 void RtDeform::retire(gfx::Device& dev, Pose& p) {
@@ -264,6 +265,7 @@ bool RtDeform::ensurePipeline(gfx::Device& dev, bool storageSource) {
         cd.msl = kMsl;
         cd.label = storageSource?"RtDeform storage":"RtDeform";
         cd.vulkanLayout = gfx::VulkanComputeLayout::TextureResources;
+        cd.glesPortable=storageSource;cd.glesBufferMask=7u;cd.glesSampledMask=3u;
         pipeline = dev.createCompute(cd);
         if (!pipeline.valid()) {
             failed = true;
@@ -322,7 +324,8 @@ bool RtDeform::dispatch(gfx::Device& dev, uint32_t jobIndex, bool checkedUpload)
        ((metal||storageSource)&&endVertex*15>UINT32_MAX-j->sourceOffset/4))
         return fail("deform source range invalid");
     gfx::BufferInfo sourceInfo{};
-    if(!dev.bufferInfo(j->source,sourceInfo)||j->sourceOffset>sourceInfo.logicalBytes||
+    if(!dev.bufferInfo(j->source,sourceInfo)||
+       (dev.info().backend==gfx::Backend::GLES3&&!sourceInfo.computeStorageBindable)||j->sourceOffset>sourceInfo.logicalBytes||
        endVertex*60>sourceInfo.logicalBytes-j->sourceOffset)
         return fail("deform source buffer too small");
     auto it = poses_.find(j->poseKey);
