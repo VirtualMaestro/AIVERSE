@@ -47,7 +47,7 @@ inline constexpr char hybridAoGpuQualityBody[]=R"S(
  if(i>=counts.x)return;
  results[i]=vec4(0.0);
  uvec4 r=RANGE(i);
- if(r.y==0u||r.x>=counts.y||r.z>counts.y-r.x||r.y>(r.z-1u)/2u)return;
+ if(r.y==0u||r.z==0u||r.x>=counts.y||r.z>counts.y-r.x||r.y>(r.z-1u)/2u)return;
  if(!goodBox(nodes[r.x]))return;
  uint samples=min(r.y,64u);
  float cost=0.0,overlap=0.0;
@@ -144,6 +144,10 @@ public:
  uint64_t bytes()const{
   uint64_t n=0;for(auto& b:batches_)n+=b.output.bytes;return n;
  }
+ uint64_t pinnedBytes(uint64_t completed)const{
+  if(device_)completed=std::min(completed,device_->gpuCompletedFence());
+  uint64_t n=0;for(auto& b:batches_)if(b.fence>completed)n+=b.output.bytes;return n;
+ }
  bool aliases(gfx::BufferHandle h)const{
   for(auto& b:batches_)if(h.valid()&&h.id==b.output.handle.id)return true;return false;
  }
@@ -182,7 +186,7 @@ public:
   HybridAoGpuQualityParams u{};u.counts[0]=uint32_t(tickets.size());u.counts[1]=capacity;
   for(size_t i=0;i<tickets.size();++i){
    const auto& t=tickets[i];const auto& r=t.range;
-   if(!t.sortEpoch||!t.revision||!r.internal||r.nodes!=2*r.internal+1||
+   if(!t.sortEpoch||!t.revision||!r.internal||uint64_t(r.nodes)!=2ull*r.internal+1||
       uint64_t(r.root)+r.nodes>capacity)return false;
    u.ranges[i]=r;
   }
