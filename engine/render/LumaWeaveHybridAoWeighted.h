@@ -9,20 +9,30 @@ inline constexpr char hybridAoWeightedBody[]=R"S(
  if(i>=counts.x)return;
  uvec4 range=ranges[i];Output o;o.visibility=vec4(1.0,0.0,0.0,1.0);o.bentNormal=vec4(0.0);
  if(range.y>0u&&range.y<=counts.z&&range.x<=counts.y&&range.y<=counts.y-range.x){
- float sum=0.0;uint known=0u;vec3 bent=vec3(0.0);
+ float sum=0.0,sumLo=0.0,sumHi=0.0;uint known=0u;vec3 bent=vec3(0.0);
  for(uint j=0u;j<range.y;++j){
  uint k=range.x+j;Evidence e=evidence[k];Ray r=rays[k];
  float len=length(r.directionEpsilon.xyz),radius=r.originMax.w;
- if(e.validity.x!=1u||e.validity.y>1u||e.validity.w!=0u||!(len>0.0&&len<3.402823e38&&radius>0.0&&radius<=1e6))continue;
- float v=1.0;
- if(e.validity.y==1u){
- if(e.validity.z!=1u||!(e.distance.x>=0.0&&e.distance.x<=radius))continue;
- float t=e.distance.x/radius;v=t*t*(3.0-2.0*t);
+ if(e.validity.x!=1u||e.validity.w!=0u||!(len>0.0&&len<3.402823e38&&radius>0.0&&radius<=1e6))continue;
+ float v=1.0,low=1.0,high=1.0;
+ if(counts.w==1u){
+  // Fractional evidence is never interpreted as an opaque hit distance.
+  if(e.validity.y!=2u||e.validity.z!=1u||
+     !(e.distance.y>=0.0&&e.distance.y<=e.distance.x&&e.distance.x<=e.distance.z&&
+       e.distance.z<=1.0&&e.distance.w>=0.0&&e.distance.w<=1.0))continue;
+  v=e.distance.x;low=e.distance.y;high=e.distance.z;
+ }else{
+  if(counts.w!=0u||e.validity.y>1u)continue;
+  if(e.validity.y==1u){
+   if(e.validity.z!=1u||!(e.distance.x>=0.0&&e.distance.x<=radius))continue;
+   float t=e.distance.x/radius;v=t*t*(3.0-2.0*t);
+  }
+  low=v;high=v;
  }
- ++known;sum+=v;bent+=r.directionEpsilon.xyz*(v/len);
+ ++known;sum+=v;sumLo+=low;sumHi+=high;bent+=r.directionEpsilon.xyz*(v/len);
  }
  float inv=1.0/float(range.y);
- o.visibility=vec4(known>0u?sum/float(known):1.0,float(known)*inv,sum*inv,(sum+float(range.y-known))*inv);
+ o.visibility=vec4(known>0u?sum/float(known):1.0,float(known)*inv,sumLo*inv,(sumHi+float(range.y-known))*inv);
  float len=length(bent);
  if(len>1e-6)o.bentNormal=vec4(bent/len,float(known)*inv);
  }
@@ -55,7 +65,7 @@ inline gfx::ComputeHandle createHybridAoWeighted(gfx::Device& dev){
  auto m=hybridAoWeightedMetal(),g=hybridAoWeightedGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Weighted AO and bent normal";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
 }
 inline bool dispatchHybridAoWeighted(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer evidence,HybridLightingBuffer rays,HybridLightingBuffer ranges,HybridLightingBuffer output,const uint32_t (&counts)[4],uint64_t budget){
- if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!counts[0]||!counts[1]||!counts[2]||counts[2]>1024||counts[0]>budget/counts[2])return false;
+ if(!p.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!counts[0]||!counts[1]||!counts[2]||counts[2]>1024||counts[3]>1||counts[0]>budget/counts[2])return false;
  HybridLightingBuffer b[]={evidence,rays,ranges,output};uint64_t sizes[]={uint64_t(counts[1])*32,uint64_t(counts[1])*32,uint64_t(counts[0])*16,uint64_t(counts[0])*32};
  for(unsigned i=0;i<4;++i){if(!b[i].handle.valid()||b[i].bytes<sizes[i])return false;for(unsigned j=0;j<i;++j)if(b[i].handle.id==b[j].handle.id)return false;}
  if(!dev.beginCompute(p))return false;
@@ -63,7 +73,7 @@ inline bool dispatchHybridAoWeighted(gfx::Device& dev,gfx::ComputeHandle p,Hybri
  for(unsigned i=0;i<4;++i)dev.setComputeBuffer(i,b[i].handle);
  dev.setComputeUniforms(counts,sizeof counts);return dev.dispatchChecked(counts[0]);
 }
-// Dedicated evidence ABI: known, occluded, certified nearest distance,
-// conflict. Host must populate; not interchangeable with SDF evidence.
+// Dedicated evidence ABI: known, occluded or fractional mode (2),
+// certified nearest distance or bounded visibility, conflict. Host must populate; not interchangeable with SDF evidence.
 // Bent direction is a visibility-weighted cosine-sample estimate.
 }
