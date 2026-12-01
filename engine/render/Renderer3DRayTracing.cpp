@@ -140,8 +140,11 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
         if(capture.failed())return false;
         // Generic custom geometry is not discoverable from opaque callbacks.
         // Require an explicit host assertion that corresponding sources exist.
-        if((!custom_.empty()||!customOpaque_.empty()||!tris_.empty()||!lines_.empty())&&
-           !capture.config().customSourcesCertified){capture.reject();return false;}
+        const auto& cfg=capture.config();
+        const bool late=!custom_.empty()||!tris_.empty()||!lines_.empty();
+        if((!customOpaque_.empty()||(late&&!cfg.excludePostOpaqueOverlays)||
+            (cfg.certificate.transmissionCertified&&!custom_.empty()))&&
+           !cfg.customSourcesCertified){capture.reject();return false;}
         // Providers may add sources even with native RT disabled. When a native
         // scene is already collecting this view, deliver the same provider
         // records to both consumers rather than invoking it a second time.
@@ -163,7 +166,7 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
         // Offscreen registrations supplement the pre-culling draw list. A
         // submitted persistent entity supersedes its registered bind pose.
         std::vector<uint64_t> ids;ids.reserve(rtRegistered_.size());
-        for(const auto& [id,o]:rtRegistered_){(void)o;ids.push_back(id);}
+        if(cfg.includeRegisteredSources)for(const auto& [id,o]:rtRegistered_){(void)o;ids.push_back(id);}
         std::sort(ids.begin(),ids.end());
         for(uint64_t id:ids){
             if(capture.failed())break;
