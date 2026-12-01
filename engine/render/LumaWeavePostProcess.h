@@ -258,6 +258,7 @@ public:
     // The caller must publish this material texture for EXACTLY this scene
     // token; the texture must be filled during the same view's renderer pass.
     // In particular an old material G-buffer from another viewport is unsafe.
+    uint64_t currentViewToken()const{return sceneToken_;}
     void beginView(uint64_t sceneToken) {
         if(!sceneToken)throw std::invalid_argument("LumaWeave requires nonzero view serial");
         if(sceneToken_&&sceneToken_!=sceneToken&&nativeAoPending())cancelHybridNativeAo();
