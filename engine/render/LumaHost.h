@@ -206,7 +206,7 @@ struct LumaHost {
                                     const hybrid::HybridAoPbrSettings& settings) {
         return mobileAoAvailable()&&pipeline->configureHybridNativeAoPbr(request,settings);
     }
-    // Same PBR AO pipeline on non-RT Metal/Vulkan. Caller owns the existing
+    // Same PBR AO pipeline on non-RT Metal/Vulkan/GLES. Caller owns the existing
     // certified BVH snapshot through the complete GPU fence.
     bool configureMobileSoftwareAoPbr(const hybrid::HybridAoViewRequest& request,hybrid::HybridAoPbrSettings settings,
                                       const hybrid::HybridAoSoftwareScene& scene) {
@@ -314,7 +314,7 @@ struct LumaHost {
         if(mobileDdgi){mobileDdgi->shutdownAfterGpuIdle();mobileDdgi.reset();}
         pipeline->pollGpu();
         if(!pipeline->drainRetiredAfterGpuIdle() || !pipeline->shutdown())return false;
-        pipeline.reset();enabled=false;return true;
+        pipeline.reset();enabled=softwareAoOnlyEnabled=published=false;return true;
     }
 };
 }
