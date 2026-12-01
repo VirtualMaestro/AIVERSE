@@ -4474,7 +4474,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     // Certify only the current native preview representation. Pending asset
     // loads, alternate planet/cavern/sparse domains and streamed scenery
     // are not a complete snapshot for this initial integration.
-    const bool aoCoverage=lightingRevision_==doc.revision&&!modelsPending_&&!map.worldSpace&&
+    const bool aoCoverage=lightingRevision_==doc.revision&&!modelsPending_&&hidden_.empty()&&!map.worldSpace&&
         !map.planet()&&!planetaryChart&&!sparseTerrain&&!caveAuthored&&
         !cavernsPreview_.isolate()&&!(staticScenery_&&staticScenery_->loaded)&&
         (!showTerrain||lightingModel_!=nullptr)&&!bakedScene;
