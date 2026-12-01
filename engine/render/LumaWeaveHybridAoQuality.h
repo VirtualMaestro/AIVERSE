@@ -23,7 +23,7 @@ static_assert(sizeof(HybridAoGpuQualitySample)==16);
 struct HybridAoGpuQualityState {
  HybridAoGpuQualitySample baseline{},latest{};
  bool wantsRebuild(const HybridAoGpuQualityPolicy& p,uint32_t refits)const{
-  if(!p.enabled||refits<p.minRefits||!baseline.usable()||!latest.usable()||
+  if(!p.enabled||!p.valid()||refits<p.minRefits||!baseline.usable()||!latest.usable()||
      baseline.samples!=latest.samples)return false;
   return (latest.cost>=baseline.cost*p.costGrowth&&latest.cost-baseline.cost>=0.05f)||
          latest.overlap-baseline.overlap>=p.overlapGrowth;
