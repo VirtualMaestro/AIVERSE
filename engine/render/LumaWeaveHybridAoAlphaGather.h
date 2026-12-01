@@ -47,7 +47,7 @@ inline gfx::ComputeHandle createHybridAoGpuAlphaGather(gfx::Device& d){
  const auto g=hybridAoGpuAlphaGatherGlsl(),m=hybridAoGpuAlphaGatherMsl();
  gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Hybrid AO cutout gather";
  desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return d.createCompute(desc);
+ desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,15u);
 }
 inline bool encodeHybridAoGpuAlphaGather(gfx::Device& d,gfx::ComputeHandle p,
  const HybridAoGpuIndexedSource& src,const float (&origin)[3],
