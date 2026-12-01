@@ -245,6 +245,15 @@ else()
             add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-error=dangling-pointer>)
         endif()
     endif()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        # Clang only (Linux clang, Emscripten, NDK, Apple). Embedded shader sources exceed the C++ minimum string
+        # length (65536) that -Wpedantic checks; Clang accepts them (MSVC's own limit: tools/msvc/check_string_limits.py).
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-overlength-strings>)
+    endif()
+    if(EMSCRIPTEN)
+        # EM_ASM blocks name their arguments $0, $1...; -Wpedantic flags each as a '$' in an identifier.
+        add_compile_options(-Wno-dollar-in-identifier-extension)
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
