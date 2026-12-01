@@ -234,6 +234,29 @@ struct LumaHost {
         }catch(...){pipeline->cancelHybridNativeAo();return false;}
         return true;
     }
+    // GPU producer runs in the pre-RT render hook: it may encode deformation
+    // and streaming preparation before supplying storage-bindable streams.
+    bool configureMobileRendererGpuAoPbr(const hybrid::HybridAoViewRequest& request,
+                                         const hybrid::HybridAoPbrSettings& settings,
+                                         uint64_t geometryBudget,uint64_t buildWorkBudget) {
+        return enabled&&pipeline&&pipeline->configureHybridRendererGpuAoPbr(
+            request,settings,geometryBudget,buildWorkBudget);
+    }
+    bool configureMobileRendererGpuAoPbr(Renderer3D& renderer,
+                                         const hybrid::HybridAoViewRequest& request,
+                                         const hybrid::HybridAoPbrSettings& settings,
+                                         const hybrid::HybridAoGpuGeometrySnapshot& snapshot,
+                                         uint64_t geometryBudget,uint64_t buildWorkBudget) {
+        if(snapshot.sources.empty()||!snapshot.sourceId||!snapshot.certificate.sceneToken||
+           !configureMobileRendererGpuAoPbr(request,settings,geometryBudget,buildWorkBudget))return false;
+        try{
+            renderer.setOpaqueAoGpuGeometryProvider([snapshot](uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
+                if(token!=snapshot.certificate.sceneToken)return false;
+                out=snapshot;return true;
+            });
+        }catch(...){pipeline->cancelHybridNativeAo();return false;}
+        return true;
+    }
     bool endMobileHybridFrame(uint64_t submittedFence) {
         return mobileHybridEnabled&&mobileHybrid.endFrame(submittedFence);
     }
