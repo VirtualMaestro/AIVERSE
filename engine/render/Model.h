@@ -124,6 +124,9 @@ struct Image {
     // Only configured before upload and owned by the model; the normal
     // TextureCache must never receive either reduced texture.
     bool virtualFallbackPreserveAlpha = false;
+    // Opt-in deterministic CPU-authored R8 mips for spatial ray coverage.
+    // Default keeps the existing backend-generated mip policy.
+    bool virtualAlphaExplicitMips = false;
     gfx::TextureHandle virtualAlphaMask;
     // Derived before first upload for ordinary uncompressed alpha-test base
     // images. Cache identity includes the threshold; source alpha is unchanged.
