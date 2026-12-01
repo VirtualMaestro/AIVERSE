@@ -46,13 +46,13 @@ inline std::optional<HybridAoGpuInstanceBuildRow> hybridAoPrepareInstance(
   -a[0][1]*(a[1][0]*a[2][2]-a[1][2]*a[2][0])
   +a[0][2]*(a[1][0]*a[2][1]-a[1][1]*a[2][0]);
  if(!std::isfinite(det)||det==0)return std::nullopt;
- double inv[3][3]{},invNorm2=0;
+ double invNorm2=0;
  for(unsigned r=0;r<3;++r)for(unsigned c=0;c<3;++c){
   // Transposed cofactor. Cyclic row/column order incorporates the sign.
   const unsigned i=(c+1)%3,j=(c+2)%3,k=(r+1)%3,l=(r+2)%3;
   const double x=(a[i][k]*a[j][l]-a[i][l]*a[j][k])/det;
   if(!std::isfinite(x)||std::abs(x)>128)return std::nullopt;
-  inv[r][c]=x;out.record.inverse[r][c]=float(x);invNorm2+=x*x;
+  out.record.inverse[r][c]=float(x);invNorm2+=x*x;
  }
  if(!(invNorm2>0&&invNorm2<=128.0*128.0&&norm2*invNorm2<=256.0*256.0))return std::nullopt;
  double roundedNorm2=0;
