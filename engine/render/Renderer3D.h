@@ -647,7 +647,7 @@ public:
     // immutable current-world geometry, including all relevant offscreen
     // occluders and evaluated deformation. No certification from draw lists.
     using OpaqueAoGeometryProvider=std::function<bool(uint64_t,hybrid::HybridAoGeometrySnapshot&)>;
-    void setOpaqueAoGeometryProvider(OpaqueAoGeometryProvider source){opaqueAoGpuGeometryProvider_={};opaqueAoGeometryProvider_=std::move(source);}
+    void setOpaqueAoGeometryProvider(OpaqueAoGeometryProvider source){cancelAutomaticOpaqueAoGeometry();opaqueAoGpuGeometryProvider_={};opaqueAoGeometryProvider_=std::move(source);}
     bool queryOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGeometrySnapshot& out)const{
         return token&&opaqueAoGeometryProvider_&&opaqueAoGeometryProvider_(token,out);
     }
@@ -655,7 +655,7 @@ public:
     // indexed streams after their deformation/streaming writes are encoded.
     using OpaqueAoGpuGeometryProvider=std::function<bool(uint64_t,hybrid::HybridAoGpuGeometrySnapshot&)>;
     void setOpaqueAoGpuGeometryProvider(OpaqueAoGpuGeometryProvider source){
-        opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_=std::move(source);
+        cancelAutomaticOpaqueAoGeometry();opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_=std::move(source);
     }
     bool queryOpaqueAoGpuGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out)const{
         return token&&opaqueAoGpuGeometryProvider_&&opaqueAoGpuGeometryProvider_(token,out);
@@ -2477,8 +2477,9 @@ private:
     OpaqueAoGeometryProvider opaqueAoGeometryProvider_{};
     OpaqueAoGpuGeometryProvider opaqueAoGpuGeometryProvider_{};
     std::shared_ptr<hybrid::HybridAoRendererCapture> automaticAoCapture_;
-    bool automaticAoCaptureAllowed_{},automaticAoProviders_{};
+    bool automaticAoCaptureAllowed_{};
     bool automaticAoCaptureActive()const;
+    void captureAutomaticAoModel(const ModelDraw& d,bool deformableStream) noexcept;
     bool publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out);
     void resetAutomaticOpaqueAoGeometry() noexcept;
     void invalidateAutomaticAoModels();
