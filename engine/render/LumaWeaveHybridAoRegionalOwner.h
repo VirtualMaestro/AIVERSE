@@ -339,7 +339,9 @@ public:
     auto& s=chunks_[t.slot];
     if(!s.ready||s.sortEpoch!=t.sortEpoch||s.nodes.first!=t.range.root||s.nodes.count!=t.range.nodes||
        (!t.baseline&&s.revision!=t.revision)) {++stats_.qualityStale;return;}
-    if(!feedback.sample.usable()){++stats_.qualityInvalid;return;}
+    if(!feedback.sample.usable()||feedback.sample.samples!=float(std::min(t.range.internal,kHybridAoQualitySamples))){
+     ++stats_.qualityInvalid;return;
+    }
     if(t.baseline)s.quality.baseline=feedback.sample;
     else{
      s.quality.latest=feedback.sample;
