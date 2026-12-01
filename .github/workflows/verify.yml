@@ -1,0 +1,194 @@
+# Fork-only quick verification (never part of a PR). Lives on the fork branch ci/verify so every run
+# shares one ccache scope; the tested branch is checked out via the `ref` input.
+# Steps, flags and test filters mirror ci.yml; ccache makes repeat builds incremental.
+name: Verify (fork)
+
+on:
+  push:
+    branches: [ci/verify]          # seeds the cache from this branch (upstream main + this file)
+  workflow_dispatch:
+    inputs:
+      ref:       { description: 'Branch or SHA to test', required: true }
+      platforms: { description: 'linux-gcc,linux-clang,linux-arm64,mingw,web,android', default: 'linux-gcc' }
+      targets:   { description: 'CMake targets, space separated (empty = all)', default: '' }
+      ctest:     { description: 'CTest -R regex (empty = all non-GPU tests)', default: '' }
+      bots:      { description: 'Run headless bot matches (headless-checksums.sh)', type: boolean, default: false }
+
+concurrency:
+  group: verify-${{ inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  AIVERSE_TEMPLATES_DIR: ${{ github.workspace }}/.aiverse-templates
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+  CTEST_GPU_LABELS: '^(GPU|METAL|Metal|MetalGPU)$'
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 2G
+  REF: ${{ inputs.ref || github.sha }}
+  PLATFORMS: ${{ inputs.platforms || 'linux-gcc' }}
+  TARGETS: ${{ inputs.targets }}
+  CTEST_RE: ${{ inputs.ctest }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      linux: ${{ steps.p.outputs.linux }}
+      mingw: ${{ steps.p.outputs.mingw }}
+      web: ${{ steps.p.outputs.web }}
+      android: ${{ steps.p.outputs.android }}
+    steps:
+      - id: p
+        shell: python
+        run: |
+          import json, os
+          want = {p.strip() for p in os.environ["PLATFORMS"].split(",") if p.strip()}
+          rows = {"linux-gcc":   {"os": "ubuntu-24.04",     "arch": "x64",   "cc": "gcc",   "cxx": "g++"},
+                  "linux-clang": {"os": "ubuntu-24.04",     "arch": "x64",   "cc": "clang", "cxx": "clang++"},
+                  "linux-arm64": {"os": "ubuntu-24.04-arm", "arch": "arm64", "cc": "gcc",   "cxx": "g++"}}
+          unknown = want - set(rows) - {"mingw", "web", "android"}
+          if unknown: raise SystemExit(f"unknown platforms: {sorted(unknown)}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as o:
+              o.write("linux=" + json.dumps({"include": [rows[k] for k in rows if k in want]}) + "\n")
+              for k in ("mingw", "web", "android"): o.write(f"{k}={'true' if k in want else 'false'}\n")
+
+  linux:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.linux).include[0] != null
+    name: Linux ${{ matrix.arch }} ${{ matrix.cc }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.linux) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.REF }}" }
+      - name: Template packages
+        run: python3 tools/pkg/fetch_templates.py
+      - name: Dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev xvfb mesa-vulkan-drivers ccache
+      - uses: actions/cache/restore@v4
+        with: { path: .ccache, key: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}-${{ github.run_id }}", restore-keys: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}-" }
+      - name: Configure
+        run: cmake --preset linux-release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - name: Build
+        run: ccache -z && cmake --build build/linux-release ${TARGETS:+--target $TARGETS}
+      - name: Tests
+        run: xvfb-run -a ctest --test-dir build/linux-release --output-on-failure -j4 -LE "$CTEST_GPU_LABELS" ${CTEST_RE:+-R "$CTEST_RE"}
+      - name: Bot matches
+        if: inputs.bots
+        run: .github/scripts/headless-checksums.sh build/linux-release/aiverse_headless checksums-linux-${{ matrix.arch }}-${{ matrix.cc }}.txt
+      - name: ccache stats
+        if: always()
+        run: ccache -s
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: .ccache, key: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}-${{ github.run_id }}" }
+
+  mingw:
+    needs: plan
+    if: needs.plan.outputs.mingw == 'true'
+    name: Windows MinGW (cross, Wine)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.REF }}" }
+      - name: Template packages
+        run: python3 tools/pkg/fetch_templates.py
+      - name: Dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build mingw-w64 wine64 ccache
+      - uses: actions/cache/restore@v4
+        with: { path: .ccache, key: "ccache-mingw-${{ github.run_id }}", restore-keys: "ccache-mingw-" }
+      - name: Build
+        run: |
+          ccache -z
+          cmake -S . -B build/mingw -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=platform/cmake/mingw-w64.cmake -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/mingw ${TARGETS:+--target $TARGETS}
+      - name: Tests and bot matches under Wine
+        env: { WINEDEBUG: -all }
+        run: |
+          if [ -f build/mingw/aiverse_tests.exe ]; then wine build/mingw/aiverse_tests.exe; fi
+          if [ "${{ inputs.bots }}" = "true" ]; then .github/scripts/headless-checksums.sh "wine build/mingw/aiverse_headless.exe" checksums-windows-mingw.txt; fi
+      - name: ccache stats
+        if: always()
+        run: ccache -s
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: .ccache, key: "ccache-mingw-${{ github.run_id }}" }
+
+  # Web and Android are not cached yet (Emscripten and the Gradle-driven build need their own setup).
+  web:
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
+    name: Web (Emscripten) + Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { CMAKE_C_COMPILER_LAUNCHER: '', CMAKE_CXX_COMPILER_LAUNCHER: '' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.REF }}" }
+      - name: Template packages
+        run: python3 tools/pkg/fetch_templates.py
+      - uses: mymindstorm/setup-emsdk@v14
+        with: { version: 3.1.74 }
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/web
+      - name: Smoke test in headless Chromium
+        run: |
+          npm install --no-save playwright@1.48.2
+          npx playwright install --with-deps chromium
+          node platform/web/smoke.mjs build/web web-smoke
+
+  android:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    name: Android APK + emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { CMAKE_C_COMPILER_LAUNCHER: '', CMAKE_CXX_COMPILER_LAUNCHER: '' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.REF }}" }
+      - name: Template packages
+        run: python3 tools/pkg/fetch_templates.py
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: Host tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF
+          cmake --build build/host --target aiversebuild
+      - name: Native library (NDK, arm64)
+        run: |
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          cmake --preset android-arm64 -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/android-arm64
+      - name: APK (aiversebuild → Gradle)
+        run: build/host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --target android --out dist
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash .github/scripts/android-smoke.sh dist/android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-smoke, path: android-smoke/ }
