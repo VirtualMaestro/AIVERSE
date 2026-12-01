@@ -109,14 +109,17 @@ class HybridAoRendererCapture {
   bool operator==(const StaticEntry&)const=default;
  };
  struct StaticScene {
-  uint64_t source{},revision{},lastToken{};
+  uint64_t source{},revision{},lastToken{},seen{};
   std::array<float,3> origin{};
   std::array<float,4> numerics{};
   uint32_t visits{};
   std::vector<StaticEntry> entries;
  };
- StaticScene lastStatic_{};
- void forgetStatic() noexcept {lastStatic_={};}
+ // One shared Renderer3D may submit several ECS cameras in a GPU frame.
+ // Retain distinct bounded proofs by source namespace (primary + LENS).
+ std::map<uint64_t,StaticScene> staticScenes_;
+ void forgetStatic() noexcept {staticScenes_.erase(config_.sourceId);}
+ void forgetAllStatic() noexcept {staticScenes_.clear();}
  void recordStaticRevision(HybridAoGpuGeometrySnapshot& next,uint64_t token){
   // Never reuse raw/custom/alpha/deformed sources, excluded depth geometry
   // or unknown material normals. Comparison is exact, not a hash.
@@ -126,7 +129,7 @@ class HybridAoRendererCapture {
    forgetStatic();return;
   }
   StaticScene current{};
-  current.source=config_.sourceId;current.lastToken=token;current.revision=token;
+  current.source=config_.sourceId;current.lastToken=token;current.revision=token;current.seen=epoch_;
   std::copy_n(config_.origin,3,current.origin.begin());
   const auto& c=config_.certificate;
   current.numerics={c.boundsPadding,c.distanceError,c.barycentricGuard,c.parallelGuard};
@@ -138,15 +141,22 @@ class HybridAoRendererCapture {
    }
    current.entries.push_back({item.id,item.world,item.staticMaterial});
   }
-  const bool same=lastStatic_.source==current.source&&lastStatic_.revision&&
-   token>lastStatic_.lastToken&&lastStatic_.origin==current.origin&&
-   lastStatic_.numerics==current.numerics&&lastStatic_.visits==current.visits&&
-   lastStatic_.entries==current.entries;
-  if(same)current.revision=lastStatic_.revision;
-  lastStatic_=std::move(current);
-  next.certificate.geometryRevision=lastStatic_.revision;
-  next.staticSceneRevision=lastStatic_.revision;
-  stats_.staticSceneRevision=lastStatic_.revision;stats_.reusedStaticRevision=same;
+  auto previous=staticScenes_.find(current.source);
+  bool same=false;
+  if(previous!=staticScenes_.end()){
+   const auto& old=previous->second;
+   same=old.revision&&token>old.lastToken&&old.origin==current.origin&&
+    old.numerics==current.numerics&&old.visits==current.visits&&old.entries==current.entries;
+   if(same)current.revision=old.revision;
+  }else if(staticScenes_.size()>=8){
+   auto oldest=std::min_element(staticScenes_.begin(),staticScenes_.end(),
+    [](const auto& a,const auto& b){return a.second.seen<b.second.seen;});
+   staticScenes_.erase(oldest);
+  }
+  const auto revision=current.revision;
+  staticScenes_.insert_or_assign(current.source,std::move(current));
+  next.certificate.geometryRevision=revision;next.staticSceneRevision=revision;
+  stats_.staticSceneRevision=revision;stats_.reusedStaticRevision=same;
  }
  HybridAoAutomaticCaptureSettings config_{};
  HybridAoAutomaticCaptureStats stats_{};
@@ -209,7 +219,7 @@ public:
   config_.alphaPageResolver=nullptr;config_.alphaAtlas.reset();autoAlpha_.cancel();
  }
  void invalidateModels(){
-  identities_.clear();forgetStatic();if(active_)reject(HybridAoCaptureRejection::Invalidated);
+  identities_.clear();forgetAllStatic();if(active_)reject(HybridAoCaptureRejection::Invalidated);
  }
  bool begin(gfx::Device& d,const HybridAoAutomaticCaptureSettings& cfg){
   const uint64_t fence=d.gpuSubmissionFence();
@@ -377,7 +387,7 @@ public:
   out=std::move(next);return true;
  }
  void shutdown(gfx::Device& d){
-  deform_.releaseAll(d);resetScene();forgetStatic();autoAlpha_.reset();identities_.clear();device_=nullptr;
+  deform_.releaseAll(d);resetScene();forgetAllStatic();autoAlpha_.reset();identities_.clear();device_=nullptr;
  }
 };
 }

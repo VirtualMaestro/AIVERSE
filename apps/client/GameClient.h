@@ -225,6 +225,9 @@ public:
     bool lensTargetInfo(uint64_t key,int& w,int& h,bool& hdr) const {
         return lensCamerasActive_&&lensCameras_.targetInfo(key,w,h,hdr);
     }
+    std::string lensHybridAoStatus(uint64_t cameraEntity)const{
+        return lensCamerasActive_?lensCameras_.host().postFx().hybridAoStatus(Entity::fromPacked(cameraEntity)):"off";
+    }
     bool bindLensColorTarget(int slot,uint64_t key) const {
         return lensCamerasActive_&&dev_&&lensCameras_.bindColorTarget(*dev_,slot,key);
     }

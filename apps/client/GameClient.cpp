@@ -617,6 +617,7 @@ void GameClient::configureHybridAo(const Json& map) {
     }catch(const std::exception& e){hybridAoPolicyInvalid_=true;std::fprintf(stderr,"[hybrid-ao] %s\n",e.what());}
     if(!hybridAoController_)hybridAoController_=std::make_unique<render::hybrid::SceneAoController>();
     hybridAoController_->configure(policy);
+    if(lensCamerasActive_)lensCameras_.host().postFx().configureHybridAo(policy);
     hybridAoLastStatus_.clear();
 }
 
@@ -2311,6 +2312,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         const auto published=view_.publishedVisualFrame();
         const render::CameraVisualFrameId visualId{
             uint64_t(sim_->tick()),published.id,time_};
+        // Current primary proof + the exact same published visual epoch.
+        // Initial LENS AO admits only complete rigid opaque snapshots;
+        // dynamic/terrain/custom/streamed/planet paths retain ordinary LENS.
+        const bool secondaryAoCoverage=hybridAoController_&&hybridAoController_->policy().secondaryViews&&
+            hybridAoFrame_.consumed&&hybridAoFrame_.published&&hybridAoFrame_.staticSceneRevision&&
+            !hybridAoFrame_.rejected&&lensModelSnapshot_.dropped()==0&&
+            !worldScene_&&!cavernsVisual_&&!planet();
         const auto result=lensCameras_.renderPrepared(
             lensModelSnapshot_,visualId,float(dt),
             [&](const render::CameraModelSnapshot& snapshot,
@@ -2338,7 +2346,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 // into each camera's still-open draw pass. No FX tick/event.
                 fx_.renderPrepared(camera.camera,renderer.viewProj(),
                                    width,height,renderer.lighting,&renderer);
-            });
+            },secondaryAoCoverage);
         if(std::getenv("AIVERSE_LENS_LOG") && !result.diagnostics.empty())
             std::fprintf(stderr,"[lens] submitted=%zu skipped=%zu diagnostics=%zu\n",
                 result.submitted,result.skipped,result.diagnostics.size());

@@ -100,6 +100,19 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
               <option value="transmission">Scalar transmission</option>
             </StudioSelect>
           </StudioField>
+          <StudioField label="LENS secondary cameras" htmlFor="hybrid-ao-secondary">
+            <StudioSelect id="hybrid-ao-secondary" value={ao.secondaryViews ? 'on' : 'off'} disabled={busy}
+              onChange={event => updateAo({ secondaryViews: event.target.value === 'on' })}>
+              <option value="off">Primary only</option>
+              <option value="on">Certified prepared cameras</option>
+            </StudioSelect>
+          </StudioField>
+          {ao.secondaryViews && <StudioField label="Maximum secondary AO owners" htmlFor="hybrid-ao-secondaryMaxViews">
+            <StudioSelect id="hybrid-ao-secondaryMaxViews" value={String(ao.secondaryMaxViews)} disabled={busy}
+              onChange={event => updateAo({ secondaryMaxViews: Number(event.target.value) })}>
+              {[1,2,3,4].map(n => <option key={n} value={String(n)}>{n}</option>)}
+            </StudioSelect>
+          </StudioField>}
           <StudioField label="Temporal AO" htmlFor="hybrid-ao-temporal">
             <StudioSelect id="hybrid-ao-temporal" value={ao.temporal ? 'on' : 'off'} disabled={busy}
               onChange={event => updateAo({ temporal: event.target.value === 'on' })}>
