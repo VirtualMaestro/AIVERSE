@@ -52,6 +52,18 @@ inline std::string makeGlesComputeSource(std::string_view source,bool mixed,
   if(stop==digit)return {};
   const bool storage=compact.find("std430")!=compact.npos;
   const bool uniform=compact.find("std140")!=compact.npos;
+  // Do not discard extra qualifiers such as image formats or nonzero sets.
+  const std::string bindingText="binding="+std::to_string(binding);
+  if(storage&&compact!="std430,"+bindingText&&compact!=bindingText+",std430")return {};
+  if(uniform&&compact!="std140,"+bindingText&&compact!=bindingText+",std140")return {};
+  if(!storage&&!uniform){
+   if(compact!=bindingText)return {};
+   auto tail=source.substr(end+1);
+   const auto start=tail.find_first_not_of(" \t\r\n");
+   if(start==tail.npos)return {};
+   tail.remove_prefix(start);
+   if(!tail.starts_with("uniform sampler2D ")&&!tail.starts_with("uniform highp sampler2D "))return {};
+  }
   if(storage&&uniform)return {};
   if(storage){
    if(binding<(mixed?12u:0u)||binding>=(mixed?20u:8u))return {};
