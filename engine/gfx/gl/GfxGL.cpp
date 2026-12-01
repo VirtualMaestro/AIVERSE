@@ -2236,7 +2236,11 @@ public:
                src->samples!=1||dst->samples!=1||src->w!=dst->w||src->h!=dst->h)return false;
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
             if(compute_.active())return false;
-            if(src->storage)compute_.memoryBarrier();
+            if(src->storage){
+                drainPendingGlErrors();if(!gpuHealthy())return false;
+                compute_.memoryBarrier();
+                if(glGetError()!=GL_NO_ERROR){compute_.fail();error_="GL: HDR copy visibility barrier failed";return false;}
+            }
 #endif
         }
         int sw = fbW_, sh = fbH_;
