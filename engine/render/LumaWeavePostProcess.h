@@ -26,6 +26,7 @@
 #include "LumaWeaveHybridAoOwner.h"
 #include "LumaWeaveHybridAoComposite.h"
 #include "LumaWeaveHybridAoGpuGeometryOwner.h"
+#include "LumaWeaveHybridAoRegionalOwner.h"
 #include <functional>
 #include <utility>
 #include <cstring>
@@ -123,10 +124,11 @@ public:
            !nativeAoRigidMotionOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
            !softwareAoOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
            !aoGeometryRing_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
-           !aoGpuGeometryOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
+           !aoGpuGeometryOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0)||
+           !aoRegionalOwner_.canShutdown(dev_?lumaWeaveCompletedFence(*dev_):0))return false;
         if(!producer_.shutdown())return false;
         nativeAoOwner_.shutdown(dev_?lumaWeaveCompletedFence(*dev_):0);
-        nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();aoGpuGeometryOwner_.shutdownAfterGpuIdle();
+        nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();aoGpuGeometryOwner_.shutdownAfterGpuIdle();aoRegionalOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();nativeAoFrame_=0;
         if(dev_&&nativeAoCompositePipeline_.valid())dev_->destroyCompute(nativeAoCompositePipeline_);
         nativeAoCompositePipeline_={};
@@ -178,7 +180,7 @@ public:
         if(producer_.busy() || !producer_.drainRetiredAfterGpuIdle())return false;
         if(dev_)retiredTextures_.drainAfterGpuIdle(
             [this](gfx::TextureHandle h){dev_->destroyTexture(h);});
-        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();aoGpuGeometryOwner_.shutdownAfterGpuIdle();
+        nativeAoOwner_.shutdownAfterGpuIdle();nativeAoTemporalOwner_.shutdownAfterGpuIdle();nativeAoRigidMotionOwner_.shutdownAfterGpuIdle();softwareAoOwner_.shutdownAfterGpuIdle();aoGeometryRing_.shutdownAfterGpuIdle();aoGpuGeometryOwner_.shutdownAfterGpuIdle();aoRegionalOwner_.shutdownAfterGpuIdle();
         cancelHybridNativeAo();
         graphicsUse_.afterGpuIdle();
         return true;
@@ -433,11 +435,21 @@ public:
                     if(renderer.queryOpaqueAoGpuGeometry(sceneToken_,snapshot)&&
                        pending.request.validForSoftware(snapshot.certificate.maxVisits)){
                         aoGeometryRing_.trimCompleted(0,completed);
-                        if(aoGeometryRing_.bytes()>=pending.budget)
+                        const bool regional=!snapshot.chunks.empty()||snapshot.arenaTriangles||snapshot.arenaNodes;
+                        if(regional)aoGpuGeometryOwner_.trimCompleted(0,completed);
+                        else aoRegionalOwner_.trimCompleted(0,completed);
+                        const uint64_t other=aoGeometryRing_.bytes()+
+                            (regional?aoGpuGeometryOwner_.bytes():aoRegionalOwner_.bytes());
+                        if(other>=pending.budget)
                             publicationStatus_=hybrid::HybridAoPublicationStatus::BudgetExceeded;
-                        else{
+                        else if(regional){
+                            auto scene=aoRegionalOwner_.publish(*dev_,snapshot,sceneToken_,
+                                pending.budget-other,pending.buildWork);
+                            publicationStatus_=aoRegionalOwner_.status();
+                            if(scene)settings.software=*scene;
+                        }else{
                             auto scene=aoGpuGeometryOwner_.publish(*dev_,snapshot,sceneToken_,
-                                pending.budget-aoGeometryRing_.bytes(),pending.buildWork);
+                                pending.budget-other,pending.buildWork);
                             publicationStatus_=aoGpuGeometryOwner_.status();
                             if(scene)settings.software=*scene;
                         }
@@ -447,11 +459,13 @@ public:
                     if(renderer.queryOpaqueAoGeometry(sceneToken_,snapshot)&&
                        pending.request.validForSoftware(snapshot.certificate.maxVisits)){
                         aoGpuGeometryOwner_.trimCompleted(0,completed);
-                        if(aoGpuGeometryOwner_.bytes()>=pending.budget)
+                        aoRegionalOwner_.trimCompleted(0,completed);
+                        const uint64_t other=aoGpuGeometryOwner_.bytes()+aoRegionalOwner_.bytes();
+                        if(other>=pending.budget)
                             publicationStatus_=hybrid::HybridAoPublicationStatus::BudgetExceeded;
                         else{
                             auto scene=aoGeometryRing_.publish(*dev_,snapshot,sceneToken_,
-                                pending.budget-aoGpuGeometryOwner_.bytes());
+                                pending.budget-other);
                             publicationStatus_=aoGeometryRing_.status();
                             if(scene)settings.software=*scene;
                         }
@@ -466,8 +480,9 @@ public:
             nativeAoTemporalOwner_.invalidate(settings.temporal.world,settings.temporal.camera);
     }
     hybrid::HybridAoPublicationStatus hybridAoPublicationStatus()const{return publicationStatus_;}
-    uint64_t hybridAoGeometryBytes()const{return aoGeometryRing_.bytes()+aoGpuGeometryOwner_.bytes();}
+    uint64_t hybridAoGeometryBytes()const{return aoGeometryRing_.bytes()+aoGpuGeometryOwner_.bytes()+aoRegionalOwner_.bytes();}
     hybrid::HybridAoGpuBuildStats hybridAoGpuBuildStats()const{return aoGpuGeometryOwner_.stats();}
+    hybrid::HybridAoRegionalStats hybridAoRegionalStats()const{return aoRegionalOwner_.stats();}
     uint64_t opaqueIndirectDiffuseTargetBudget() const override {
         // Charge the four reconstruction taps before allocating MRT textures.
         if(!nativeAoPbr_.valid()||!downstream_.linearScene())return 0;
@@ -847,6 +862,7 @@ private:
     DeferredAo deferredAo_{};
     hybrid::HybridAoGeometryRing aoGeometryRing_;
     hybrid::HybridAoGpuGeometryOwner aoGpuGeometryOwner_;
+    hybrid::HybridAoRegionalOwner aoRegionalOwner_;
     hybrid::HybridAoPublicationStatus publicationStatus_{hybrid::HybridAoPublicationStatus::Idle};
     hybrid::HybridTraceBackend aoBackend_{hybrid::HybridTraceBackend::Disabled};
     hybrid::HybridAoTemporalOwner nativeAoTemporalOwner_;
