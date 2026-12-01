@@ -14,12 +14,13 @@ struct HybridAoGpuIndexedSource {
  HybridLightingBuffer vertices{},indices{};
  uint32_t vertexOffsetWords{},vertexStrideWords{15},vertexCount{};
  uint32_t firstIndex{},indexCount{};
+ uint32_t firstValidVertex{}; // reject indices outside the evaluated pose span
  float world[16]{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
  uint64_t submissionFence{};
  bool storageBindable{}; // required on Vulkan, attested by producer
  bool valid(gfx::Device& d,uint64_t fence)const{
   if(!vertices.handle.valid()||!indices.handle.valid()||vertices.handle.id==indices.handle.id||
-   submissionFence!=fence||!fence||!vertexCount||vertexStrideWords<3||
+   submissionFence!=fence||!fence||!vertexCount||firstValidVertex>=vertexCount||vertexStrideWords<3||
    !indexCount||indexCount%3||(d.info().backend==gfx::Backend::Vulkan&&!storageBindable))return false;
   const uint64_t v=uint64_t(vertexOffsetWords)+uint64_t(vertexCount-1)*vertexStrideWords+3;
   const uint64_t i=uint64_t(firstIndex)+indexCount;
@@ -56,7 +57,7 @@ inline HybridAoGpuTreeLayout hybridAoGpuTreeLayout(uint32_t triangles){
 }
 struct alignas(16) HybridAoGpuGatherParams {
  uint32_t ranges[4]; // vertex offset/stride/count, index offset
- uint32_t counts[4]; // triangle count, output offset, total triangles, reserved
+ uint32_t counts[4]; // triangle count, output offset, total triangles, first valid vertex
  float rows[3][4];   // affine transform rows
  float origin[4];
 };
@@ -77,7 +78,7 @@ inline constexpr char hybridAoGpuGatherBody[]=R"S(
  uint ids[3];ids[0]=indices[j];ids[1]=indices[j+1u];ids[2]=indices[j+2u];
  vec4 p[3];
  for(uint k=0u;k<3u;++k){
-  if(ids[k]>=ranges.z)return;
+  if(ids[k]<counts.w||ids[k]>=ranges.z)return;
   uint at=ranges.x+ids[k]*ranges.y;
   vec4 v=vec4(BITS(vertices[at]),BITS(vertices[at+1u]),BITS(vertices[at+2u]),1.0);
   vec3 q=vec3(dot(row0,v),dot(row1,v),dot(row2,v))-origin.xyz;
@@ -177,7 +178,7 @@ inline bool encodeHybridAoGpuGather(gfx::Device& d,gfx::ComputeHandle p,
    triangles.handle.id==src.vertices.handle.id||triangles.handle.id==src.indices.handle.id||
    uint64_t(total)*48>triangles.bytes||offset>total||src.indexCount/3>total-offset)return false;
  HybridAoGpuGatherParams u{{src.vertexOffsetWords,src.vertexStrideWords,src.vertexCount,src.firstIndex},
-  {src.indexCount/3,offset,total,0},{},{origin[0],origin[1],origin[2],0}};
+  {src.indexCount/3,offset,total,src.firstValidVertex},{},{origin[0],origin[1],origin[2],0}};
  for(unsigned row=0;row<3;++row)for(unsigned col=0;col<4;++col)u.rows[row][col]=src.world[col*4+row];
  if(!d.beginCompute(p))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
