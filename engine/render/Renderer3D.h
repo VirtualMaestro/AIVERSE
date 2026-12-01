@@ -1171,6 +1171,16 @@ public:
         customSurfaceReceiver_.push_back(std::move(fn));
     }
     void drawCustomOpaque(CustomDraw fn) { customOpaque_.push_back(std::move(fn)); }
+    // Audited custom producer, not a global customSourcesCertified bypass.
+    // Always queue the ordinary draw. During automatic AO the indexed
+    // sources must describe its complete opaque domain. Replay writes
+    // identical HDR colour, oct normal and indirect diffuse in the existing
+    // three-attachment depth-equal, read-only-depth pass.
+    using CustomAoReplay=std::function<bool(gfx::Device&)>;
+    void drawCustomOpaqueAo(CustomDraw draw,std::span<const RtSourceItem> sources,
+                            CustomAoReplay replay);
+    // Audited non-occluding background: depth writes disabled.
+    void drawCustomAoBackground(CustomDraw draw);
     // Optional rigid-model feedback. Animated/skinned/morphed model
     // primitives require a matching deformation pipeline and are excluded
     // until such a pipeline is registered. Callback supplies UV/material
@@ -2159,6 +2169,9 @@ private:
     void endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
     std::vector<CustomDraw> customMaterialReceiver_,customSurfaceReceiver_;
     std::vector<CustomDraw> custom_, customOpaque_, customShadow_;
+    std::vector<CustomAoReplay> customAoReplays_;
+    size_t customAoCertifiedOpaque_{};
+    bool customAoReplayFailed_{};
     std::vector<FeedbackCustomDraw> customFeedback_;
     VirtualTextureFeedbackScheduler feedbackScheduler_;
     gfx::VirtualTextureFeedbackPass* feedbackPass_ = nullptr; // non-owning

@@ -629,6 +629,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();automaticAoCaptureAllowed_=true;
     items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
+    customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
@@ -677,6 +678,7 @@ void Renderer3D::discardSceneSubmission() noexcept {
     heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
     custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
@@ -2900,7 +2902,7 @@ bool Renderer3D::executeAoReplay(gfx::TextureHandle depth,int w,int h){
 
 bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h) {
     SurfaceGBufferStatus& st = surfaceGBufferStatus_;
-    st = {};resetAoReplay();
+    st = {};resetAoReplay();customAoReplayFailed_=false;
     st.requested = surfaceGBufferRequested_ || (post_ && post_->wantsSurfaceGBuffer());
     // RT reflections also need the specular G-buffer (W, E) of the same pass (SurfaceGBuffer.h).
     const bool specular = post_ && post_->wantsSpecularGBuffer();
@@ -2912,6 +2914,10 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     bool indirect=(!specular||(dev_->supportsExactDepthReplay()&&replay.admits(w,h))) && indirectBudget && !indirectDiffuseGBufferBroken_ && !drawCallDebug_ && studioDebugMode_<2 &&
         dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D) &&
         w>0 && h>0 && w<=16384 && h<=16384 && uint64_t(w)*uint64_t(h)<=indirectBudget/16;
+    // Initial custom receivers use the native exact-depth three-colour
+    // pass only, not the independent specular or motion replay.
+    if(!customAoReplays_.empty()&&(specular||!dev_->supportsExactDepthReplay()))
+        indirect=false;
     st.requested = st.requested || specular || indirect;
     auto retireIndirect=[&](){
         retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);retireRenderTargets(aoReplaySurface_);
@@ -2980,7 +2986,7 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
         if(!aoReplaySurface_.valid()||!prepareAoReplay(replay)){retireIndirect();indirect=false;st.aoReplayReason="AO replay resources unavailable";}
     }
     const auto motionRequest=indirect&&post_?post_->opaqueAoMotionRasterRequest(w,h):hybrid::HybridAoMotionRasterRequest{};
-    bool motion=indirect&&!aoMotionRasterBroken_&&motionRequest.valid()&&uint64_t(w)*uint64_t(h)<=motionRequest.targetBudget/motionRequest.targetStride()&&
+    bool motion=indirect&&customAoReplays_.empty()&&!aoMotionRasterBroken_&&motionRequest.valid()&&uint64_t(w)*uint64_t(h)<=motionRequest.targetBudget/motionRequest.targetStride()&&
         (!motionRequest.includeDeformed||dev_->supports(gfx::PixelFormat::RGBA32F))&&prepareAoMotionRows(motionRequest);
     if(motion&&aoMotionIdentity_.valid()&&aoMotionIdentityFloat32_!=motionRequest.includeDeformed){retireRenderTargets(aoMotionIdentity_);aoMotionIdentity_={};}
     if(motion&&!aoMotionIdentity_.valid()){
@@ -3033,6 +3039,14 @@ bool Renderer3D::beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureH
     specularGBufferPass_ = specular;
     aoReplayCapture_=specular&&indirect;aoReplayMotion_=aoReplayCapture_&&motion;aoReplayDeformed_=aoReplayMotion_&&motionRequest.includeDeformed;
     indirectDiffuseGBufferPass_=indirect&&!specular;aoMotionRasterPass_=motion&&!specular;aoMotionDeformedRasterPass_=aoMotionRasterPass_&&motionRequest.includeDeformed;
+    if(indirectDiffuseGBufferPass_&&!customAoReplays_.empty()){
+        for(auto& draw:customAoReplays_){
+            try{
+                if(!draw(*dev_)||!dev_->gpuHealthy()){customAoReplayFailed_=true;break;}
+            }catch(...){customAoReplayFailed_=true;break;}
+        }
+        uploadFrameUniforms(false);bindShadowMap(0);
+    }
     return true;
 }
 
@@ -3053,7 +3067,8 @@ void Renderer3D::endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHan
     // The visible opaque fragment wrote the sideband in the same pass.
     // Apply BEFORE the reopened pass draws outlines, mirrors, water,
     // blended geometry and overlays. Never modify them using opaque data.
-    if(indirect && !indirectDiffuseGBufferBroken_ && !(motion&&aoMotionRasterBroken_) && !surfaceGBufferBroken_ && post_){
+    if(customAoReplayFailed_)surfaceGBufferStatus_.reason="custom AO receiver replay unavailable";
+    if(indirect && !customAoReplayFailed_ && !indirectDiffuseGBufferBroken_ && !(motion&&aoMotionRasterBroken_) && !surfaceGBufferBroken_ && post_){
         if(motion)post_->acceptOpaqueAoMotionRaster(aoMotionIdentity_,aoMotionRows_);
         post_->resolveOpaqueIndirectDiffuse(*dev_,color,depth,surfaceGBuffer_,
             indirectDiffuseGBuffer_,indirectDiffuseOutput_,viewProj_,w,h);

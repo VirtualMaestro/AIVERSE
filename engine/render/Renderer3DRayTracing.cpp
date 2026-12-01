@@ -145,8 +145,20 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
         // Require an explicit host assertion that corresponding sources exist.
         const auto& cfg=capture.config();
         const bool late=!custom_.empty()||!tris_.empty()||!lines_.empty();
+        // Individually certified custom draws do not authorize any other
+        // callback. The first custom receiver route has one exact replay;
+        // raw immediate opaque meshes could otherwise share its depth.
+        if(!customAoReplays_.empty()){
+            if(customAoReplays_.size()!=1||customOpaque_.size()!=customAoCertifiedOpaque_||
+               !dev_->supportsExactDepthReplay()||cfg.certificate.alphaCutoutCertified||
+               cfg.customSourcesCertified){
+                capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;
+            }
+            for(const auto& item:items_)
+                if(item.color.w>=.99f){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
+        }
         if(!cfg.customSourcesCertified){
-            if(!customOpaque_.empty()){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
+            if(customOpaque_.size()!=customAoCertifiedOpaque_){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
             if(!cfg.includeRegisteredSources&&!rtProviders_.empty()){capture.reject(hybrid::HybridAoCaptureRejection::ExternalProvider);return false;}
             if((late&&!cfg.excludePostOpaqueOverlays)||
                (cfg.certificate.transmissionCertified&&!custom_.empty())){
@@ -192,6 +204,30 @@ bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridA
 void Renderer3D::addRayTracingSource(const RtSourceItem& item,bool includeAutomatic) {
     if (rtScene_) rtScene_->add(item);   // frame-scoped (cleared at the next beginScene)
     if(includeAutomatic)addAutomaticOpaqueAoSource(item);
+}
+void Renderer3D::drawCustomOpaqueAo(CustomDraw draw,std::span<const RtSourceItem> sources,
+                                    CustomAoReplay replay){
+    drawCustomOpaque(std::move(draw));
+    if(!automaticAoCaptureActive())return;
+    auto& capture=*automaticAoCapture_;
+    try{
+        if(!dev_||!dev_->supportsExactDepthReplay()||sources.empty()||!replay||
+           !customAoReplays_.empty()||capture.config().certificate.alphaCutoutCertified){
+            capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return;
+        }
+        for(const auto& item:sources){
+            if(item.mask!=gfx::kAccelMaskOpaque||!item.geometry.opaque||
+               item.deformable||item.deforming||!capture.beginDraw(item.objectId)||
+               !capture.append(*dev_,item,item.objectId,false)){
+                capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return;
+            }
+        }
+        customAoReplays_.push_back(std::move(replay));++customAoCertifiedOpaque_;
+    }catch(...){capture.reject(hybrid::HybridAoCaptureRejection::Exception);}
+}
+void Renderer3D::drawCustomAoBackground(CustomDraw draw){
+    drawCustomOpaque(std::move(draw));
+    if(automaticAoCaptureActive())++customAoCertifiedOpaque_;
 }
 void Renderer3D::rejectAutomaticOpaqueAoSource() noexcept{
     if(automaticAoCaptureActive())automaticAoCapture_->reject();
