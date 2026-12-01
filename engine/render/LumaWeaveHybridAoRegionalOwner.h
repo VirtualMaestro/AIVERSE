@@ -397,7 +397,7 @@ public:
   const uint32_t atlasCount=cutout?uint32_t(v.alphaAtlas->texels.size()):0;
   const float localOrigin[3]{};const auto& blasOrigin=instanced?localOrigin:v.origin;
   const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
-  const auto backend=d.info().backend;
+
   if((device_&&device_!=&d)||!v.sourceId||v.submissionFence!=fence||!fence||fence<=completed||
      !v.sources.empty()||v.chunks.empty()||v.chunks.size()>1024||
      v.instances.size()>1024||(instanced!=(v.arenaInstances!=0))||v.arenaInstances>65536||
@@ -407,7 +407,7 @@ public:
      !v.arenaTriangles||!v.arenaNodes||v.arenaTriangles>4000000||v.arenaNodes>4000000||
      v.certificate.uploadVersion||!cert.valid()||cert.sceneToken!=token||
      !d.gpuHealthy()||!d.supportsCompute()||
-     (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan))return std::nullopt;
+     !hybridAoTraceBackend(d,instanced,cutout))return std::nullopt;
   for(float x:v.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return std::nullopt;
   const uint64_t need=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48+uint64_t(v.arenaInstances)*64+
    (spatial?uint64_t(v.arenaTriangles)*4:0)+(cutout?hybridAoAlphaBytes(v.arenaTriangles,atlasCount):0);
