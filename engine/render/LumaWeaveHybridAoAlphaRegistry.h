@@ -75,8 +75,11 @@ public:
   const bool envelope=src->hasMips&&policy_.mode!=HybridAoResourceAlphaMode::BaseLevel;
   if(texelCount()>policy_.maxTexels||serial_==UINT64_MAX)return std::nullopt;
   const uint32_t remaining=policy_.maxTexels-texelCount();
+  const uint16_t globalWord=uint16_t(uint16_t(src->mipLo)|(uint16_t(src->mipHi)<<8));
   const bool spatial=envelope&&policy_.mode==HybridAoResourceAlphaMode::SpatialMipEnvelope&&
-   src->spatial.valid()&&src->spatial.cells.size()<=remaining&&src->mipLo!=src->mipHi;
+   src->spatial.valid()&&src->spatial.cells.size()<=remaining&&src->mipLo!=src->mipHi&&
+   std::any_of(src->spatial.cells.begin(),src->spatial.cells.end(),
+    [&](uint16_t word){return word!=globalWord;});
   const bool constant=!spatial&&(envelope||src->alpha.size()==1);
   const uint32_t count=spatial?uint32_t(src->spatial.cells.size()):constant?1:uint32_t(src->alpha.size());
   if(count>remaining)return std::nullopt;
