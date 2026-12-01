@@ -1175,7 +1175,8 @@ template<class Check>void nativePlanAndTimingRegression(Check&& check,gfx::Backe
   for(uint32_t k=n;;){
    const uint32_t next=(k+127)/128;reduction+=uint64_t(k)+next;
    if(next==1)break;
-   ((pass++&1u)?bWords:aWords)=next;k=next;
+   auto& capacity=(pass++&1u)?bWords:aWords;
+   capacity=std::max(capacity,next);k=next;
   }
   const auto validity=hybridAoNativeValidityLayout(n);
   const auto diagnostic=hybridAoNativeDiagnosticLayout(n);
