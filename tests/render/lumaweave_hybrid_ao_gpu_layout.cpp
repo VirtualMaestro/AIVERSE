@@ -60,6 +60,7 @@ public:
  std::vector<HybridAoGpuTopLink> topLinks;
  std::vector<HybridAoGpuInstanceBuildRow> instanceRows;
  std::vector<HybridAoSoftwareTraceParams> traceParams;
+ std::vector<std::array<uint32_t,4>> weightedParams;
  std::vector<HybridAoGpuAlphaGatherParams> alphaGathers;
  struct MortonDispatch {std::string pass;HybridAoGpuMortonParams params;std::array<gfx::BufferHandle,7> bindings;};
  std::vector<MortonDispatch> mortonDispatches;
@@ -135,11 +136,12 @@ public:
  bool dispatchChecked(uint32_t x,uint32_t y)override{
   if(!active_.valid()||!x||y!=1)return false;
   const auto& label=pipelines_.at(active_.id);dispatches.push_back(label);
-  const bool regionalCutout=label=="LumaWeave cutout BVH AO";
+  const bool regionalCutout=label=="LumaWeave cutout BVH AO"||label=="LumaWeave transmission BVH AO";
+  const bool instancedCutout=label=="LumaWeave instanced cutout BVH AO"||label=="LumaWeave instanced transmission BVH AO";
   const unsigned needed=label=="Hybrid AO regional TLAS"?1u:
-   (regionalCutout||label=="LumaWeave instanced cutout BVH AO")?7u:
+   (regionalCutout||instancedCutout)?7u:
    label=="LumaWeave instanced software BVH AO"?5u:
-   (label=="LumaWeave software BVH AO"||label=="Hybrid AO cutout gather")?4u:
+   (label=="LumaWeave software BVH AO"||label=="Hybrid AO cutout gather"||label=="Weighted AO and bent normal")?4u:
    (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge"||label=="AO Morton compact permutation"||label=="Hybrid AO instance leaves"||label=="Hybrid AO BVH quality")?2u:3u;
   if(label=="Hybrid AO GPU triangle gather"){
    HybridAoGpuGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
@@ -170,9 +172,13 @@ public:
    std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x||x>kHybridAoInstanceBatch)return false;
    instanceRows.insert(instanceRows.end(),u.rows,u.rows+x);
   }else if(label=="LumaWeave instanced software BVH AO"||label=="LumaWeave software BVH AO"||
-           regionalCutout||label=="LumaWeave instanced cutout BVH AO"){
+           regionalCutout||instancedCutout){
    HybridAoSoftwareTraceParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);traceParams.push_back(u);
+  }
+  if(label=="Weighted AO and bent normal"){
+   std::array<uint32_t,4> u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(u.data(),uniforms_.data(),sizeof u);weightedParams.push_back(u);
   }
   for(unsigned i=0;i<needed;++i){
    if(regionalCutout&&i==4)continue;
@@ -386,6 +392,13 @@ template<class Check>void alphaMaterialRegression(Check&& check){
  check(!makeHybridAoModelAlphaSource(mat,page,2),"special team-alpha semantics refused");
  mat.team=TeamMode::None;page.certified=false;
  check(!makeHybridAoModelAlphaSource(mat,page,2),"uncertified texture coverage refused");
+ page.certified=true;mat.alpha=AlphaMode::Blend;mat.baseColor.w=.75f;
+ a=makeHybridAoModelAlphaSource(mat,page,2,true,.4f);
+ check(a&&a->fractional()&&a->cutoff==0&&std::abs(a->factor-.3f)<1e-6f,"straight alpha blend includes draw opacity");
+ check(!makeHybridAoModelAlphaSource(mat,page,2),"ordinary binary adapter refuses blended materials");
+ mat.thinTransmission=.5f;check(!makeHybridAoModelAlphaSource(mat,page,2,true,1),"artist thin backlight is not fractional opacity");
+ mat.thinTransmission=0;check(!makeHybridAoModelAlphaSource(mat,page,2,true,-1),"invalid fractional draw opacity rejected");
+ page.flags|=kHybridAoAlphaFractional;check(!makeHybridAoModelAlphaSource(mat,page,2,true,1),"page resolver cannot select material mode");
 }
 template<class Check>void alphaCaptureRegression(Check&& check,gfx::Backend backend){
  using namespace aiverse::render;
@@ -417,6 +430,40 @@ template<class Check>void alphaCaptureRegression(Check&& check,gfx::Backend back
   "exact cutout identity shares only matching alpha semantics");
  d.completed=1;capture.shutdown(d);d.destroyBuffer(vb);d.destroyBuffer(ib);
  check(!d.badLifetime&&!d.badBindings,"automatic cutout source lifetime");
+}
+
+template<class Check>void transmissionCaptureRegression(Check&& check,gfx::Backend backend){
+ using namespace aiverse::render;
+ RecordingDevice d(backend);HybridAoRendererCapture capture;
+ gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=3*sizeof(ModelVertex);
+ auto vb=d.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=12;auto ib=d.createBuffer(bd);
+ HybridAoAutomaticCaptureSettings cfg{};cfg.sourceId=1;cfg.arenaTriangles=8;cfg.arenaNodes=16;cfg.arenaInstances=8;
+ cfg.certificate.sceneToken=cfg.certificate.geometryRevision=1;
+ cfg.certificate.snapshotCertified=cfg.certificate.opaqueTwoSided=cfg.certificate.completeCoverage=cfg.certificate.numericsCertified=true;
+ cfg.resourceAlpha.enabled=true;cfg.certificate.alphaCutoutCertified=true;
+ Model model{};Material mat{};mat.alpha=AlphaMode::Blend;mat.baseColor.w=.5f;
+ check(capture.begin(d,cfg),"binary resource capture begins");
+ check(!capture.resolveAlpha(d,model,mat,true),"fractional resolve needs distinct certificate");
+ capture.resetScene();cfg.certificate.transmissionCertified=true;
+ check(capture.begin(d,cfg),"fractional resource capture begins");
+ auto a=capture.resolveAlpha(d,model,mat,true,.8f);
+ check(a&&a->fractional()&&std::abs(a->factor-.4f)<1e-6f,"untextured blend resolves white atlas and draw opacity");
+ int asset=1;RtSourceItem s{};s.owner=&asset;s.ownerRevision=1;s.primitive=1;s.mask=gfx::kAccelMaskTransparent;
+ s.geometry.vertexBuffer=vb;s.geometry.vertexStride=sizeof(ModelVertex);s.geometry.vertexCount=3;
+ s.geometry.indexBuffer=ib;s.geometry.indexCount=3;s.geometry.opaque=false;
+ if(a){
+  check(capture.beginDraw(1)&&capture.append(d,s,1,true,*a),"fractional source accepted");
+  s.world[12]=2;check(capture.beginDraw(2)&&capture.append(d,s,2,true,*a),"same opacity shares local geometry");
+  auto changed=*a;changed.factor=.2f;s.world[12]=4;
+  check(capture.beginDraw(3)&&capture.append(d,s,3,true,changed),"different opacity gets separate local geometry");
+ }
+ HybridAoGpuGeometrySnapshot v{};
+ check(capture.publish(d,1,v)&&v.certificate.transmissionCertified&&v.alphaAtlas&&
+  v.chunks.size()==2&&v.instances.size()==3&&v.instances[0].geometryId==v.instances[1].geometryId&&
+  v.instances[1].geometryId!=v.instances[2].geometryId&&capture.stats().transmissionPrimitives==3,
+  "fractional automatic publication preserves opacity identity");
+ d.completed=1;capture.shutdown(d);d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!d.badLifetime&&!d.badBindings,"fractional capture lifetime");
 }
 
 template<class Check>void resourceAlphaRegression(Check&& check,gfx::Backend backend){
@@ -624,6 +671,80 @@ template<class Check>void alphaRegionalRegression(Check&& check,gfx::Backend bac
  d.completed=5;owner.shutdownAfterGpuIdle();d.destroyCompute(trace);
  d.destroyBuffer(ray);d.destroyBuffer(evidence);d.destroyBuffer(vb);d.destroyBuffer(ib);
  check(!owner.bytes()&&!d.badLifetime&&!d.badBindings,"cutout atlas and metadata retired safely");
+}
+
+template<class Check>void transmissionRegionalRegression(Check&& check,gfx::Backend backend,bool spatial,bool instanced){
+ RecordingDevice d(backend);HybridAoRegionalOwner owner;
+ gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.size=3*60;
+ auto vb=d.createBuffer(bd);bd.size=12;auto ib=d.createBuffer(bd);
+ HybridAoGpuIndexedSource plain{};plain.vertices={vb,180};plain.indices={ib,12};
+ plain.vertexCount=3;plain.indexCount=3;plain.storageBindable=true;
+ HybridAoGpuIndexedSource mask=plain;mask.alpha.enabled=mask.alpha.certified=true;
+ mask.alpha.width=mask.alpha.height=1;
+ auto layer=mask;layer.alpha.flags=kHybridAoAlphaFractional;layer.alpha.cutoff=0;layer.alpha.factor=.25f;
+ auto atlas=std::make_shared<HybridAoAlphaAtlas>();atlas->revision=1;atlas->certified=true;atlas->texels={65535};
+ HybridAoGpuGeometrySnapshot v{};v.sourceId=17;v.arenaTriangles=12;v.arenaNodes=24;
+ v.chunks={{10,1,1,1,{plain},1},{20,1,2,1,{mask},1},{30,1,3,1,{layer},1}};
+ v.ordering=spatial?HybridAoGpuOrdering::Morton:HybridAoGpuOrdering::SourceOrder;
+ v.alphaAtlas=atlas;auto& cert=v.certificate;cert.alphaCutoutCertified=true;
+ cert.snapshotCertified=cert.opaqueTwoSided=cert.completeCoverage=cert.numericsCertified=true;
+ if(instanced){
+  v.arenaInstances=8;
+  for(uint32_t i=0;i<4;++i){
+   HybridAoGpuInstance inst{};inst.id=i+1;inst.geometryId=i<2?10+10*i:30;
+   inst.world[12]=float(i)*2;v.instances.push_back(inst);
+  }
+ }
+ auto tick=[&](uint64_t token,uint64_t completed){
+  d.fence=token;d.completed=completed;v.submissionFence=token;cert.sceneToken=token;cert.geometryRevision=1;
+  for(auto& c:v.chunks)for(auto& s:c.sources)s.submissionFence=token;
+ };
+ const uint64_t memory=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48+uint64_t(v.arenaInstances)*64+
+  (spatial?uint64_t(v.arenaTriangles)*4+64:0)+hybridAoAlphaBytes(v.arenaTriangles,1);
+ const auto tree=hybridAoGpuTreeLayout(1);
+ const uint64_t build=(spatial?hybridAoGpuMortonPlan(tree).buildWork+1:tree.work)+1;
+ const uint64_t top=instanced?134:4,work=3*build+16+top;
+ tick(1,0);
+ check(!owner.publish(d,v,1,memory,work)&&!owner.bytes(),"fractional source refused by binary certificate");
+ cert.transmissionCertified=true;cert.transmissionTolerance=-1;
+ check(!owner.publish(d,v,1,memory,work)&&!owner.bytes(),"invalid transmission tolerance refused");
+ cert.transmissionTolerance=.03f;v.chunks.back().sources[0].alpha.cutoff=.5f;
+ check(!owner.publish(d,v,1,memory,work)&&!owner.bytes(),"fractional mode cannot carry binary cutoff");
+ v.chunks.back().sources[0].alpha.cutoff=0;
+ check(!owner.publish(d,v,1,memory-1,work)&&!owner.bytes(),"fractional scene obeys existing metadata memory budget");
+ check(!owner.publish(d,v,1,memory,work-1)&&!owner.bytes(),"fractional scene obeys existing gather budget");
+ auto first=owner.publish(d,v,1,memory,work);
+ check(first&&first->transmission()&&first->instanced()==instanced&&
+  first->visitWork()==kHybridAoTransmissionVisitWork&&owner.stats().activeTransmissionTriangles==1&&
+  owner.stats().activeAlphaTriangles==2&&owner.bytes()==memory&&d.alphaGathers.size()==2&&
+  d.alphaGathers.back().alphaFlags[0]==kHybridAoAlphaFractional,"mixed binary and fractional scene publishes");
+ bd.size=32;auto ray=d.createBuffer(bd),evidence=d.createBuffer(bd),ao=d.createBuffer(bd);
+ bd.size=16;auto ranges=d.createBuffer(bd);
+ const auto trace=createHybridAoSoftwareTrace(d,instanced,true,true),resolve=createHybridAoWeighted(d);
+ if(first){
+  const uint64_t rayWork=first->visitWork()*first->maxVisits;
+  check(!dispatchHybridAoSoftwareTrace(d,trace,*first,{ray,32},{evidence,32},1,0,.01f,rayWork-1),"fractional traversal budget");
+  check(dispatchHybridAoSoftwareTrace(d,trace,*first,{ray,32},{evidence,32},1,0,.01f,rayWork)&&
+   !d.traceParams.empty()&&d.traceParams.back().traversal[3]==(instanced?9u:8u)&&
+   d.traceParams.back().transmissionSettings[0]==.03f,"fractional traversal domain and tolerance");
+  const uint32_t counts[]={1,1,1,1};
+  check(dispatchHybridAoWeighted(d,resolve,{evidence,32},{ray,32},{ranges,16},{ao,32},counts,1)&&
+   !d.weightedParams.empty()&&d.weightedParams.back()[3]==1,"fractional weighted resolve mode");
+ }
+ for(auto& c:v.chunks)c.sources.clear();
+ tick(2,0);cert.transmissionCertified=false;
+ check(!owner.publish(d,v,2,memory,0),"cached fractional geometry cannot downgrade to binary");
+ cert.transmissionCertified=true;
+ auto reused=owner.publish(d,v,2,memory,0);
+ check(first&&reused&&reused->revision==first->revision&&owner.stats().topReused&&
+  owner.stats().activeTransmissionTriangles==1,"immutable fractional BLAS and TLAS reused");
+ tick(3,2);cert.transmissionTolerance=.04f;
+ auto changed=owner.publish(d,v,3,memory,top);
+ check(reused&&changed&&changed->revision!=reused->revision&&owner.stats().builtChunks==0,
+  "changed tolerance invalidates temporal revision without rebuilding BLAS");
+ d.completed=3;owner.shutdownAfterGpuIdle();d.destroyCompute(trace);d.destroyCompute(resolve);
+ for(auto h:{ray,evidence,ao,ranges,vb,ib})d.destroyBuffer(h);
+ check(!owner.bytes()&&!d.badLifetime&&!d.badBindings,"fractional scene fence retirement");
 }
 
 template<class Check>void qualityRegression(Check&& check,gfx::Backend backend){
@@ -1072,6 +1193,10 @@ int main(){
  alphaMaterialRegression(check);
  for(auto backend:{aiverse::gfx::Backend::Metal,aiverse::gfx::Backend::Vulkan}){
   alphaCaptureRegression(check,backend);
+  transmissionCaptureRegression(check,backend);
+  transmissionRegionalRegression(check,backend,false,false);
+  transmissionRegionalRegression(check,backend,true,false);
+  transmissionRegionalRegression(check,backend,true,true);
   resourceAlphaRegression(check,backend);
   appendAtlasRegression(check,backend,false);
   appendAtlasRegression(check,backend,true);
