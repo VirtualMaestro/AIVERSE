@@ -624,7 +624,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     ssrThisFrame_ = false;
     reflectionPlaneValid_ = false;
     reflectionPlaneY_ = 0.f;
-    opaqueAoGeometryProvider_={};
+    opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
@@ -668,7 +668,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 }
 
 void Renderer3D::discardSceneSubmission() noexcept {
-    opaqueAoGeometryProvider_={};
+    opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     dynamicGiAtlas_={};
     heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
