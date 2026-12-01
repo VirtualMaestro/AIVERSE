@@ -739,6 +739,30 @@ public:
    s.snapshotCertified=cert.snapshotCertified;s.opaqueTwoSided=cert.opaqueTwoSided;
    s.completeCoverage=cert.completeCoverage;s.numericsCertified=cert.numericsCertified;
    if(!s.matchesView(token,fence))return std::nullopt;
+   // Optional temporal certificate. Map the exact pose instance IDs to
+   // the already built TLAS leaf range (sorted order may change). The
+   // current publication has pinned these nodes through this fence.
+   // Never pin/reuse old arena addresses as previous-frame pose bounds.
+   const auto& proof=v.reactiveHistory;
+   if(instanced&&!cutout&&proof.gpuBounds&&proof.matches(v.sourceId,proof.revision,token)&&
+      lastTop_!=kNone&&lastInstances_.size()==v.instances.size()){
+    HybridAoReactiveGpuNodes packet{};
+    packet.world=v.sourceId;packet.sequence=token;packet.submissionFence=fence;
+    packet.count=proof.poseSources;
+    bool valid=packet.count<=packet.leaves.size();
+    for(uint32_t j=0;valid&&j<packet.count;++j){
+     const uint64_t id=v.reactivePoseInstances[j];
+     const auto it=std::find_if(lastInstances_.begin(),lastInstances_.end(),
+      [&](const auto& inst){return inst.id==id;});
+     if(!id||it==lastInstances_.end()){valid=false;break;}
+     const uint64_t address=uint64_t(tops_[lastTop_].nodes.first)+
+       uint64_t(it-lastInstances_.begin());
+     if(address>=s.nodeCount){valid=false;break;}
+     packet.leaves[j]=uint32_t(address);
+     for(uint32_t k=0;k<j;++k)if(packet.leaves[k]==packet.leaves[j])valid=false;
+    }
+    if(valid&&packet.matches(proof,fence,s.nodeCount))s.reactiveNodes=packet;
+   }
    status_=HybridAoPublicationStatus::Ready;return s;
   }catch(...){
    // Allocation/encoding exceptions after mutation may leave an uncertain

@@ -34,6 +34,7 @@ struct HybridAoAutomaticCaptureSettings {
  HybridAoResourceAlphaPolicy resourceAlpha{}; // mutually exclusive with manual atlas/resolver
  bool trackStableSceneRevision{}; // exact immutable opaque source proof
  bool trackReactiveHistory{};
+ bool trackDeformedHistory{}; // exact current GPU pose, never bind/culling bounds
  float reactiveHalo{}; // includes finite ray support and correspondence/numerical slack
  HybridAoReceiverRegion receiverRegion{};
 };
@@ -78,7 +79,7 @@ struct HybridAoAutomaticCaptureStats {
  uint64_t staticSceneRevision{};
  bool reusedStaticRevision{};
  uint64_t reactiveHistoryRevision{};
- uint32_t reactiveBoxes{};
+ uint32_t reactiveBoxes{},reactivePoseSources{};
 };
 struct HybridAoStaticMaterialIdentity {
  uint64_t modelRevision{},overrideOwner{},overrideRevision{};
@@ -107,6 +108,7 @@ class HybridAoRendererCapture {
   HybridAoAlphaSource alpha{};
   HybridAoStaticMaterialIdentity staticMaterial{};
   std::optional<HybridAoReactiveBox> reactiveBounds;
+  bool reactivePose{};
  };
  struct StaticEntry {
   uint64_t geometryId{};
@@ -138,6 +140,7 @@ class HybridAoRendererCapture {
   std::array<float,4> numerics{};
   uint32_t visits{};
   float halo{};
+  bool gpuBounds{};
   std::vector<ReactiveEntry> entries;
  };
  std::map<uint64_t,ReactiveScene> reactiveScenes_;
@@ -155,11 +158,22 @@ class HybridAoRendererCapture {
   }
   ReactiveScene current{};
   current.revision=current.lastToken=token;current.seen=epoch_;current.halo=config_.reactiveHalo;
+  current.gpuBounds=config_.trackDeformedHistory;
   std::copy_n(config_.origin,3,current.origin.begin());
   const auto& c=config_.certificate;
   current.numerics={c.boundsPadding,c.distanceError,c.barycentricGuard,c.parallelGuard};
   current.visits=c.maxVisits;current.entries.reserve(items_.size());
-  for(const auto& item:items_){
+  std::array<uint64_t,kHybridAoReactivePoseSources> poseInstances{};
+  uint32_t poseCount=0;
+  for(size_t i=0;i<items_.size();++i){
+   const auto& item=items_[i];
+   if(item.reactivePose&&current.gpuBounds&&item.job!=UINT32_MAX&&!item.alpha.enabled){
+    if(poseCount>=poseInstances.size()){forgetReactive();return;}
+    // publish() assigns the actual instance ID i+1. The regional owner
+    // will translate it to the sorted, pinned TLAS leaf address.
+    poseInstances[poseCount++]=uint64_t(i)+1;
+    continue;
+   }
    if(!item.reactiveBounds||item.topology!=1||item.revision!=1||
       item.job!=UINT32_MAX||item.alpha.enabled){forgetReactive();return;}
    // Unknown normal/material revision: conservatively reactive on every
@@ -169,12 +183,13 @@ class HybridAoRendererCapture {
   }
   HybridAoReactiveHistory proof{};
   proof.world=config_.sourceId;proof.sequence=token;proof.revision=token;proof.halo=current.halo;
+  proof.gpuBounds=current.gpuBounds;proof.poseSources=poseCount;
   auto previous=reactiveScenes_.find(config_.sourceId);
   if(previous!=reactiveScenes_.end()){
    const auto& old=previous->second;
    if(old.revision&&old.lastToken!=UINT64_MAX&&token==old.lastToken+1&&
       old.origin==current.origin&&old.numerics==current.numerics&&
-      old.visits==current.visits&&old.halo==current.halo){
+      old.visits==current.visits&&old.halo==current.halo&&old.gpuBounds==current.gpuBounds){
     current.revision=proof.revision=old.revision;proof.previousSequence=old.lastToken;
     const auto common=std::min(old.entries.size(),current.entries.size());
     // Ordered source comparison is deliberately conservative on reorder,
@@ -195,7 +210,9 @@ class HybridAoRendererCapture {
   }
   if(!proof.valid()){forgetReactive();return;}
   reactiveScenes_.insert_or_assign(config_.sourceId,std::move(current));
-  next.reactiveHistory=proof;stats_.reactiveHistoryRevision=proof.revision;stats_.reactiveBoxes=proof.count;
+  next.reactiveHistory=proof;next.reactivePoseInstances=poseInstances;
+  stats_.reactiveHistoryRevision=proof.revision;stats_.reactiveBoxes=proof.count;
+  stats_.reactivePoseSources=poseCount;
  }
  void recordStaticRevision(HybridAoGpuGeometrySnapshot& next,uint64_t token){
   // Never reuse raw/custom/alpha/deformed sources, excluded depth geometry
@@ -308,6 +325,7 @@ public:
       cfg.customSourcesCertified||cfg.includeRegisteredSources||cert.alphaCutoutCertified||
       !(cfg.reactiveHalo>0&&cfg.reactiveHalo<=1024)))||
     (!cfg.trackReactiveHistory&&cfg.reactiveHalo!=0)||
+    (cfg.trackDeformedHistory&&!cfg.trackReactiveHistory)||
    !cfg.resourceAlpha.valid()||(cfg.resourceAlpha.enabled&&cfg.alphaAtlas)||
    (bool(cfg.alphaAtlas)||cfg.resourceAlpha.enabled)!=cert.alphaCutoutCertified||
    bool(cfg.alphaPageResolver)!=bool(cfg.alphaAtlas)||
@@ -340,7 +358,7 @@ public:
  // dynamic raw meshes/custom streams are never treated as immutable.
  bool append(gfx::Device& d,const RtSourceItem& s,uint64_t persistentId,bool modelPrimitive,
              const HybridAoAlphaSource& alpha={},const HybridAoStaticMaterialIdentity& staticMaterial={},
-              bool rigidBoundsCertified=false){
+              bool rigidBoundsCertified=false,bool poseBoundsCertified=false){
   if(!active()||failed_)return false;
   const bool opacityMatches=alpha.enabled?
    (s.mask==(alpha.fractional()?gfx::kAccelMaskTransparent:gfx::kAccelMaskAlphaTested)&&!s.geometry.opaque):
@@ -405,6 +423,7 @@ public:
   it.staticMaterial=staticMaterial;
   if(config_.trackReactiveHistory&&rigidBoundsCertified&&modelPrimitive&&!posed&&!alpha.enabled&&s.hasBounds)
    it.reactiveBounds=hybridAoReactiveWorldBox(it.world,s.boundsMin,s.boundsMax,config_.reactiveHalo);
+  it.reactivePose=config_.trackDeformedHistory&&poseBoundsCertified&&modelPrimitive&&posed&&!alpha.enabled;
   items_.push_back(it);++stats_.primitives;if(posed)++stats_.deformed;if(alpha.enabled)++stats_.alphaPrimitives;if(alpha.fractional())++stats_.transmissionPrimitives;
   return true;
  }

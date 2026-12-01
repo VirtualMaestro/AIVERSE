@@ -5,6 +5,7 @@
 #include "LumaWeaveHybridAoInstanceAbi.h"
 #include "LumaWeaveHybridAoAlphaAbi.h"
 #include "LumaWeaveHybridAoAlphaTrace.h"
+#include "HybridAoReactiveHistory.h"
 #include <algorithm>
 #include <cmath>
 namespace aiverse::render::hybrid {
@@ -31,6 +32,7 @@ struct HybridAoSoftwareScene {
  uint32_t alphaTexelCount{};
  bool alphaCutoutCertified{},transmissionCertified{};
  float transmissionTolerance{0.02f};
+ HybridAoReactiveGpuNodes reactiveNodes{}; // optional same-fence leaf proof; raw AO independent
  bool instanced()const{return historySource==5||historySource==7||historySource==9;}
  bool cutout()const{return historySource>=6&&historySource<=9;}
  bool transmission()const{return historySource==8||historySource==9;}

@@ -12,6 +12,7 @@ namespace aiverse::render::hybrid {
 // Conservative world-space support of a changed occluder. These are not
 // ray-tracing proxy surfaces. They only prohibit reuse of an old AO estimate.
 inline constexpr uint32_t kHybridAoReactiveBoxes=8;
+inline constexpr uint32_t kHybridAoReactivePoseSources=128;
 struct HybridAoReactiveBox {
  std::array<float,3> lo{},hi{};
  bool valid()const noexcept {
@@ -58,11 +59,14 @@ struct HybridAoReactiveHistory {
  float halo{};
  uint32_t count{};
  std::array<HybridAoReactiveBox,kHybridAoReactiveBoxes> boxes{};
+ bool gpuBounds{}; // current and previous deformed support lives in GPU history slots
+ uint32_t poseSources{};
  bool enabled()const noexcept{return world!=0;}
  bool valid()const noexcept{
-  if(!enabled())return !revision&&!sequence&&!previousSequence&&halo==0&&!count;
+  if(!enabled())return !revision&&!sequence&&!previousSequence&&halo==0&&!count&&!gpuBounds&&!poseSources;
   if(!revision||!sequence||revision>sequence||
      !(halo>0.f&&halo<=1024.f)||count>boxes.size()||
+     poseSources>kHybridAoReactivePoseSources||(!gpuBounds&&poseSources)||
      (previousSequence?(previousSequence!=sequence-1||revision>previousSequence):
                       (revision!=sequence||count!=0)))return false;
   for(uint32_t i=0;i<count;++i)if(!boxes[i].valid())return false;
@@ -76,6 +80,20 @@ struct HybridAoReactiveHistory {
   // overflow into a larger invalidation zone, possibly refusing more reuse.
   if(count<boxes.size())boxes[count++]=b;
   else boxes.back().merge(b);
+ }
+};
+// Current view's pinned TLAS leaf addresses, in the same node arena that
+// the software trace reads. A zero-source enabled packet represents an
+// empty current set, NOT permission to forget last frame's occupied volume.
+struct HybridAoReactiveGpuNodes {
+ uint64_t world{},sequence{},submissionFence{};
+ uint32_t count{};
+ std::array<uint32_t,kHybridAoReactivePoseSources> leaves{};
+ bool matches(const HybridAoReactiveHistory& proof,uint64_t fence,uint32_t nodeCount)const noexcept{
+  if(!proof.valid()||!proof.gpuBounds||world!=proof.world||sequence!=proof.sequence||
+     !fence||submissionFence!=fence||count!=proof.poseSources||count>leaves.size()||!nodeCount)return false;
+  for(uint32_t i=0;i<count;++i)if(leaves[i]>=nodeCount)return false;
+  return true;
  }
 };
 }

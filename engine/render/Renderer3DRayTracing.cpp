@@ -562,7 +562,12 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
                 const bool rigidBounds=!substitute&&!s.deforming&&!s.deformable&&
                     !d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&
                     !m.geometry&&!deformableStream&&!d.baked&&!alpha.enabled;
-                if(capture->failed()||!capture->append(*dev_,s,d.persistentId,true,alpha,stable,rigidBounds)){reject();return;}
+                // The GPU pose job accepted above is the exact current
+                // indexed stream. Its TLAS leaf, not p.boundsMin/Max or
+                // the approximate animation bounds, supplies history support.
+                const bool poseBounds=s.deforming&&!s.deformable&&!substitute&&
+                    !d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&!m.geometry&&!alpha.enabled;
+                if(capture->failed()||!capture->append(*dev_,s,d.persistentId,true,alpha,stable,rigidBounds,poseBounds)){reject();return;}
             }else if (transient) rtScene_->addExternal(s); else rtScene_->add(s);
         }
     }

@@ -97,6 +97,7 @@ struct HybridAoGpuGeometrySnapshot {
  uint64_t staticSceneRevision{};
  HybridAoReceiverRegion receiverRegion{};
  HybridAoReactiveHistory reactiveHistory{};
+ std::array<uint64_t,kHybridAoReactivePoseSources> reactivePoseInstances{};
 };
 // A complete balanced binary heap, 1..8 triangles per leaf. No spatial
 // sorting in this baseline; feed spatially ordered source ranges for quality.
