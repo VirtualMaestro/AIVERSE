@@ -195,7 +195,7 @@ inline gfx::ComputeHandle createHybridAoGpuMorton(gfx::Device& d,HybridAoGpuMort
   pass==HybridAoGpuMortonPass::Compact?"AO Morton compact permutation":
   pass==HybridAoGpuMortonPass::OrdinalScatter?"AO Morton ordinal scatter":"AO Morton scatter";
  desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return d.createCompute(desc);
+ desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,(pass==HybridAoGpuMortonPass::Merge||pass==HybridAoGpuMortonPass::Compact)?3u:7u);
 }
 inline bool encodeHybridAoGpuMorton(gfx::Device& d,gfx::ComputeHandle pipeline,
  HybridAoGpuMortonPass pass,HybridLightingBuffer a,HybridLightingBuffer b,
