@@ -19,6 +19,7 @@ struct HybridAoAutomaticCaptureSettings {
  uint64_t poseByteBudget{},poseVertexBudget{}; // per-view requested pose streams / vertices
  bool customSourcesCertified{}; // custom opaque geometry has matching RT source producers
  bool excludeNonOpaque{}; // explicit AO policy: blended/water do not occlude; alpha masks still refuse
+ HybridAoGpuQualityPolicy quality{}; // optional adaptive regional Morton rebuild
 };
 struct HybridAoAutomaticCaptureStats {
  uint32_t primitives{},uniqueGeometry{},deformed{},excluded{};
@@ -98,6 +99,7 @@ public:
    !cfg.arenaTriangles||cfg.arenaTriangles>4000000||!cfg.arenaNodes||cfg.arenaNodes>4000000||
    !cfg.arenaInstances||cfg.arenaInstances>65536||!cfg.maxPrimitives||cfg.maxPrimitives>1024||
    (cfg.ordering!=HybridAoGpuOrdering::SourceOrder&&cfg.ordering!=HybridAoGpuOrdering::Morton)||
+   !cfg.quality.valid()||(cfg.quality.enabled&&cfg.ordering!=HybridAoGpuOrdering::Morton)||
    !d.supportsCompute()||!d.gpuHealthy()||
    (d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return false;
   for(float x:cfg.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return false;
@@ -182,7 +184,7 @@ public:
   next.sourceId=config_.sourceId;next.submissionFence=fence;next.certificate=config_.certificate;
   std::copy_n(config_.origin,3,next.origin);
   next.arenaTriangles=config_.arenaTriangles;next.arenaNodes=config_.arenaNodes;
-  next.arenaInstances=config_.arenaInstances;next.ordering=config_.ordering;next.maxRefits=config_.maxRefits;
+  next.arenaInstances=config_.arenaInstances;next.ordering=config_.ordering;next.maxRefits=config_.maxRefits;next.quality=config_.quality;
   std::map<uint64_t,size_t> unique;
   next.chunks.reserve(items_.size());next.instances.reserve(items_.size());
   const mat4 identityWorld{};
