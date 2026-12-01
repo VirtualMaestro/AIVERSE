@@ -411,6 +411,14 @@ public:
     }
 
     // ---------- buffers ----------
+    size_t nativeBufferBytes(size_t logical)const{
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        // ES link reflection can require a 16-byte minimum SSBO block even
+        // for one uint/uint2. Preserve logical extents for producer checks.
+        if(compute_.supports())return std::max<size_t>(16,logical);
+#endif
+        return logical;
+    }
     BufferHandle createBuffer(const BufferDesc& d) override {
         if(!d.size||d.size>size_t(std::numeric_limits<GLsizeiptr>::max()))return {};
         drainPendingGlErrors();
@@ -421,7 +429,10 @@ public:
         if(!b.id)return {};
         glBindBuffer(b.target, b.id);
         if (b.target == GL_ELEMENT_ARRAY_BUFFER) { gl_.elementKnown = true; gl_.elementBuffer = b.id; }
-        glBufferData(b.target, GLsizeiptr(d.size), d.data, d.usage == Usage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
+        const size_t physical=nativeBufferBytes(d.size);
+        glBufferData(b.target, GLsizeiptr(physical),physical==d.size?d.data:nullptr,
+                     d.usage == Usage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
+        if(physical!=d.size&&d.data)glBufferSubData(b.target,0,GLsizeiptr(d.size),d.data);
         attribsDirty_ = true;
         if(glGetError()!=GL_NO_ERROR){glDeleteBuffers(1,&b.id);gl_.elementKnown=false;error_="GL buffer allocation failed";return {};}
         return {buffers_.add(b)};
@@ -436,9 +447,9 @@ public:
         if (b->target == GL_ELEMENT_ARRAY_BUFFER) { gl_.elementKnown = true; gl_.elementBuffer = b->id; }
         if (offset + size > b->size) {
             b->size = (offset + size) * 3 / 2;
-            glBufferData(b->target, GLsizeiptr(b->size), nullptr, GL_DYNAMIC_DRAW);
+            glBufferData(b->target, GLsizeiptr(nativeBufferBytes(b->size)), nullptr, GL_DYNAMIC_DRAW);
         } else if (offset == 0 && b->usage == Usage::Dynamic) {
-            glBufferData(b->target, GLsizeiptr(b->size), nullptr, GL_DYNAMIC_DRAW); // orphan
+            glBufferData(b->target, GLsizeiptr(nativeBufferBytes(b->size)), nullptr, GL_DYNAMIC_DRAW); // orphan
         }
         glBufferSubData(b->target, GLintptr(offset), GLsizeiptr(size), data);
         attribsDirty_ = true;
@@ -448,7 +459,7 @@ public:
         if (!b) return false;
         out = {b->size,1};
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
-        out.computeStorageBindable=compute_.bindable(b->size);
+        out.computeStorageBindable=compute_.bindable(nativeBufferBytes(b->size));
 #endif
         return true;
     }
@@ -478,7 +489,7 @@ public:
         return frameActive_&&!inPass_&&gpuHealthy()&&compute_.begin(h);
     }
     void setComputeBuffer(int slot,BufferHandle h)override{
-        const auto* b=buffers_.get(h.id);compute_.buffer(slot,b?b->id:0,b?b->size:0);
+        const auto* b=buffers_.get(h.id);compute_.buffer(slot,b?b->id:0,b?nativeBufferBytes(b->size):0);
     }
     void setComputeTexture(int slot,TextureHandle h)override{
         const auto* t=textures_.get(h.id);
