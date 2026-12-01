@@ -10,20 +10,21 @@ class HybridAoSoftwareOwner {
  };
  std::array<Slot,3> slots_{};
  gfx::Device* device_{};
- gfx::ComputeHandle extract_{},generate_{},trace_{},instanceTrace_{},alphaTrace_{},instanceAlphaTrace_{},resolve_{};
+ gfx::ComputeHandle extract_{},generate_{},trace_{},instanceTrace_{},alphaTrace_{},instanceAlphaTrace_{},transmissionTrace_{},instanceTransmissionTrace_{},resolve_{};
  bool busy_{},quarantined_{};
  void release(Slot& s){
   if(device_)for(auto b:{s.receivers,s.ranges,s.rays,s.evidence,s.output})if(b.handle.valid())device_->destroyBuffer(b.handle);
   s={};
  }
- gfx::ComputeHandle& tracePipeline(bool instanced,bool cutout){
+ gfx::ComputeHandle& tracePipeline(bool instanced,bool cutout,bool transmission){
+  if(transmission)return instanced?instanceTransmissionTrace_:transmissionTrace_;
   return cutout?(instanced?instanceAlphaTrace_:alphaTrace_):(instanced?instanceTrace_:trace_);
  }
- bool ensurePipelines(gfx::Device& d,bool instanced,bool cutout){
+ bool ensurePipelines(gfx::Device& d,bool instanced,bool cutout,bool transmission){
   if(!extract_.valid())extract_=createHybridAoReceivers(d);
   if(!generate_.valid())generate_=createHybridAoRays(d);
-  auto& trace=tracePipeline(instanced,cutout);
-  if(!trace.valid())trace=createHybridAoSoftwareTrace(d,instanced,cutout);
+  auto& trace=tracePipeline(instanced,cutout,transmission);
+  if(!trace.valid())trace=createHybridAoSoftwareTrace(d,instanced,cutout,transmission);
   if(!resolve_.valid())resolve_=createHybridAoWeighted(d);
   return extract_.valid()&&generate_.valid()&&trace.valid()&&resolve_.valid();
  }
@@ -53,9 +54,9 @@ public:
   const auto backend=d.info().backend;const uint64_t fence=d.gpuSubmissionFence(),completed=d.gpuCompletedFence();
   if(busy_||quarantined_||(device_&&device_!=&d)||!fence||fence<=completed||!d.gpuHealthy()||!d.supportsCompute()||
    (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||!scene.matchesView(token,fence)||
-   !request.validForSoftware(scene.maxVisits,scene.instanced(),scene.cutout())||!depth.valid()||!surface.valid()||depth.id==surface.id||
+   !request.validForSoftware(scene.maxVisits,scene.instanced(),scene.cutout(),scene.transmission())||!depth.valid()||!surface.valid()||depth.id==surface.id||
    receiver.dimensions[0]!=request.width||receiver.dimensions[1]!=request.height)return out;
-  device_=&d;if(!ensurePipelines(d,scene.instanced(),scene.cutout()))return out;
+  device_=&d;if(!ensurePipelines(d,scene.instanced(),scene.cutout(),scene.transmission()))return out;
   const uint32_t n=uint32_t(uint64_t(request.width)*request.height),rays=n*request.samples;
   const uint64_t need=uint64_t(n)*(96+64ull*request.samples);
   Slot* chosen=nullptr;
@@ -68,12 +69,12 @@ public:
    if(!chosen)for(auto& s:slots_)if(!s.quarantined&&s.fence<=completed){release(s);chosen=&s;break;}
    if(!chosen||need>request.memoryBudget-bytes()||!allocate(d,*chosen,n,request.samples))return out;
   }
-  const uint32_t counts[]={n,rays,request.samples,0};
+  const uint32_t counts[]={n,rays,request.samples,scene.transmission()?1u:0u};
   chosen->fence=fence;busy_=true;
   try{
    out.encoded=dispatchHybridAoReceivers(d,extract_,depth,surface,chosen->receivers,receiver,n)&&
     dispatchHybridAoRays(d,generate_,chosen->receivers,chosen->rays,chosen->ranges,n,request.samples,frame,rays)&&
-    dispatchHybridAoSoftwareTrace(d,tracePipeline(scene.instanced(),scene.cutout()),scene,chosen->rays,chosen->evidence,rays,
+    dispatchHybridAoSoftwareTrace(d,tracePipeline(scene.instanced(),scene.cutout(),scene.transmission()),scene,chosen->rays,chosen->evidence,rays,
       std::max(scene.distanceError,request.distanceError),request.tolerance,uint64_t(rays)*scene.visitWork()*scene.maxVisits)&&
     dispatchHybridAoWeighted(d,resolve_,chosen->evidence,chosen->rays,chosen->ranges,chosen->output,counts,rays);
    if(out.encoded){
@@ -93,8 +94,8 @@ public:
  }
  void shutdownAfterGpuIdle(){
   for(auto& s:slots_)release(s);
-  if(device_)for(auto p:{extract_,generate_,trace_,instanceTrace_,alphaTrace_,instanceAlphaTrace_,resolve_})if(p.valid())device_->destroyCompute(p);
-  extract_=generate_=trace_=instanceTrace_=alphaTrace_=instanceAlphaTrace_=resolve_={};device_=nullptr;busy_=quarantined_=false;
+  if(device_)for(auto p:{extract_,generate_,trace_,instanceTrace_,alphaTrace_,instanceAlphaTrace_,transmissionTrace_,instanceTransmissionTrace_,resolve_})if(p.valid())device_->destroyCompute(p);
+  extract_=generate_=trace_=instanceTrace_=alphaTrace_=instanceAlphaTrace_=transmissionTrace_=instanceTransmissionTrace_=resolve_={};device_=nullptr;busy_=quarantined_=false;
  }
 };
 }
