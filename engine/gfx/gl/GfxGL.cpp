@@ -389,6 +389,7 @@ public:
         for (int i = 0; i < 32; ++i) {
             const GLenum e = glGetError();
             if (e == GL_NO_ERROR) return;
+            if (e == 0x0507) gpuTimelineFailed_=true; // GL_CONTEXT_LOST
             if (!loggedStaleGlError_) {
                 loggedStaleGlError_ = true;
                 std::fprintf(stderr, "GL: discarded stale error 0x%04X raised outside the RHI\n",
@@ -427,7 +428,10 @@ public:
     }
     void updateBuffer(BufferHandle h, const void* data, size_t size, size_t offset) override {
         auto* b = buffers_.get(h.id);
-        if (!b) return;
+        if (!b||!data||!size||offset>SIZE_MAX-size||offset+size>size_t(std::numeric_limits<GLsizeiptr>::max())/2) return;
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        compute_.forgetBuffer(b->id);
+#endif
         glBindBuffer(b->target, b->id);
         if (b->target == GL_ELEMENT_ARRAY_BUFFER) { gl_.elementKnown = true; gl_.elementBuffer = b->id; }
         if (offset + size > b->size) {
@@ -801,14 +805,26 @@ public:
         } scopedUnpack;
         GLTexture t; t.fmt = d.format; t.w = d.width; t.h = d.height;t.compare=d.compare;
         t.renderTarget = d.renderTarget || d.format == PixelFormat::Depth;
-        t.mips = d.mipmaps && d.format != PixelFormat::Depth &&
+        t.mips = d.levelCount==0 && d.mipmaps && d.format != PixelFormat::Depth &&
                  d.format != PixelFormat::RGBA16F &&
                  !needsNearestFloatFilter(d.format) &&
                  !isExtendedDataTextureFormat(d.format) && !d.renderTarget;
         t.compressed = compressedEnum(d.format) != 0;
-        t.levels = t.compressed ? std::max(1, d.levelCount) :
+        t.levels = d.levelCount>0 ? d.levelCount :
                    d.mipLevels > 0 ? d.mipLevels :
                    t.mips ? maxTextureMipLevels(d.width, d.height) : 1;
+        // Authored uncompressed levels must actually be uploaded. In
+        // particular the ray alpha provenance may refer to this exact chain.
+        if(!t.compressed&&d.levelCount>0){
+            const int bpp=uncompressedTexturePixelBytes(d.format);
+            if(bpp<=0||!d.levelData||!d.levelSize||d.data||d.mipmaps||d.renderTarget||d.format==PixelFormat::Depth){
+                error_="GL: invalid explicit uncompressed mip chain";return {};
+            }
+            for(int i=0;i<d.levelCount;++i){
+                const uint64_t bytes=uint64_t(std::max(1,d.width>>i))*std::max(1,d.height>>i)*uint64_t(bpp);
+                if(!d.levelData[i]||bytes>d.levelSize[i]){error_="GL: truncated uncompressed mip chain";return {};}
+            }
+        }
         glGenTextures(1, &t.id);
         if (!t.id) { error_ = "GL: texture allocation returned zero name"; return {}; }
         glBindTexture(GL_TEXTURE_2D, t.id);
@@ -851,7 +867,7 @@ public:
         } else {
             glTexImage2D(GL_TEXTURE_2D, 0, GLint(uncompressedInternal(d.format)),
                          d.width, d.height, 0, uncompressedExternal(d.format),
-                         uncompressedType(d.format), d.data);
+                         uncompressedType(d.format), d.levelCount>0?d.levelData[0]:d.data);
         }
         // Explicit mip allocations are independent from automatic mip generation.
         // Every allocated subresource must exist before attaching a nonzero mip to an FBO.
@@ -862,7 +878,7 @@ public:
             for (int mip = 1; mip < t.levels; ++mip)
                 glTexImage2D(GL_TEXTURE_2D, mip, GLint(internal),
                              std::max(1,d.width >> mip), std::max(1,d.height >> mip),
-                             0, format, type, nullptr);
+                             0, format, type, d.levelCount>0?d.levelData[mip]:nullptr);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, t.levels - 1);
         }
         GLint f = d.filter == Filter::Linear && !needsNearestFloatFilter(d.format) ? GL_LINEAR : GL_NEAREST; // float32 textures may not be linearly filterable on ES3
@@ -882,6 +898,7 @@ public:
         GLint wrap = d.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+        if(glGetError()!=GL_NO_ERROR){glDeleteTextures(1,&t.id);error_="GL: uncompressed texture upload failed";return {};}
         return {textures_.add(t)};
     }
     void updateTexture(TextureHandle h, int x, int y, int w, int hh, const void* pixels, int rowPitch) override {
