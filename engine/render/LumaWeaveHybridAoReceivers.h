@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridEvidenceConvert.h"
+#include "LumaWeaveHybridAoComputeBackend.h"
 namespace aiverse::render::hybrid {
 struct alignas(16) HybridAoReceiverParams{
  float inverseViewProjection[16];
@@ -56,8 +57,8 @@ kernel void aoReceivers(depth2d<float> depthTex [[texture(0)]],texture2d<float> 
 )S")+hybridAoReceiverBody+"}";
 }
 inline gfx::ComputeHandle createHybridAoReceivers(gfx::Device& dev){
- if(!dev.gpuHealthy()||!dev.supportsCompute()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto g=hybridAoReceiverGLSL(),m=hybridAoReceiverMetal();gfx::ComputeDesc d{};d.glsl=g.c_str();d.msl=m.c_str();d.label="Hybrid AO G-buffer receivers";d.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ if(!hybridAoComputeBackend(dev,1,2))return {};
+ auto g=hybridAoReceiverGLSL(),m=hybridAoReceiverMetal();gfx::ComputeDesc d{};d.glsl=g.c_str();d.msl=m.c_str();d.label="Hybrid AO G-buffer receivers";d.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;d.localSizeX=64;d.localSizeY=1;return createHybridAoPortableCompute(dev,d,1u,3u);
 }
 inline bool dispatchHybridAoReceivers(gfx::Device& dev,gfx::ComputeHandle p,gfx::TextureHandle depth,gfx::TextureHandle surface,HybridLightingBuffer out,const HybridAoReceiverParams& u,uint64_t budget){
  uint64_t n=uint64_t(u.dimensions[0])*u.dimensions[1];
