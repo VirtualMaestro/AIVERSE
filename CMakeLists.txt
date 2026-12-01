@@ -5718,6 +5718,26 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(aiverse_lumaweave_hybrid_ao_spatial_mips_test PRIVATE cxx_std_20)
     add_test(NAME lumaweave_hybrid_ao_spatial_mips COMMAND aiverse_lumaweave_hybrid_ao_spatial_mips_test)
     set_tests_properties(lumaweave_hybrid_ao_spatial_mips PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
+
+    add_executable(aiverse_gles_compute_source_test tests/render/gles_compute_source.cpp)
+    target_include_directories(aiverse_gles_compute_source_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_gles_compute_source_test PRIVATE cxx_std_20)
+    add_test(NAME gles_compute_source COMMAND aiverse_gles_compute_source_test)
+    set_tests_properties(gles_compute_source PROPERTIES LABELS "GLES;Lighting;LumaWeave;HybridTracing")
+endif()
+
+# Native EGL production GLDevice compute acceptance. ES3.0/WebGL2 are not
+# substitutes for ES3.1. Optional higher SSBO variants report capability skips.
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux")
+    add_executable(aiverse_lumaweave_gles_compute_test
+        tests/render/lumaweave_gles_compute.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_lumaweave_gles_compute_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_lumaweave_gles_compute_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_lumaweave_gles_compute_test PRIVATE cxx_std_20)
+    add_test(NAME lumaweave_gles_compute COMMAND aiverse_lumaweave_gles_compute_test)
+    set_tests_properties(lumaweave_gles_compute PROPERTIES
+        SKIP_RETURN_CODE 77 LABELS "Lighting;LumaWeave;HybridTracing;GLES;GPU" TIMEOUT 90
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
 endif()
 
 # Exercise the real CPU GI atlas -> PBR receiver, beyond source-string checks.
