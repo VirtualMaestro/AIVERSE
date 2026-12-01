@@ -21,6 +21,12 @@ struct HybridAoAutomaticCaptureSettings {
  uint32_t maxRefits{8},maxPrimitives{1024};
  uint64_t poseByteBudget{},poseVertexBudget{}; // per-view requested pose streams / vertices
  bool customSourcesCertified{}; // custom opaque geometry has matching RT source producers
+ // A host can certify the complete current presentation list instead of
+ // supplementing it with native RT's independently registered objects.
+ bool includeRegisteredSources{true};
+ // The host explicitly defines late, post-opaque debug/effect draws as
+ // non-occluders for this opaque receiver effect.
+ bool excludePostOpaqueOverlays{};
  bool excludeNonOpaque{}; // explicit AO policy: blended/water do not occlude
  HybridAoGpuQualityPolicy quality{}; // optional adaptive regional Morton rebuild
  std::shared_ptr<const HybridAoAlphaAtlas> alphaAtlas;
