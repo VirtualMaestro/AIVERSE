@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoResolve.h"
+#include "LumaWeaveHybridAoComputeBackend.h"
 namespace aiverse::render::hybrid {
 struct alignas(16) HybridAoReceiver {float positionRadius[4],normalBias[4],settings[4];};
 static_assert(sizeof(HybridAoReceiver)==48);
@@ -49,8 +50,8 @@ kernel void aoRays(const device Receiver* receivers [[buffer(0)]],device Ray* ra
 )S")+hybridAoRayBody+"}";
 }
 inline gfx::ComputeHandle createHybridAoRays(gfx::Device& dev){
- if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=hybridAoRaysMetal(),g=hybridAoRaysGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Hybrid AO rays";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ if(!hybridAoComputeBackend(dev,3))return {};
+ auto m=hybridAoRaysMetal(),g=hybridAoRaysGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Hybrid AO rays";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return createHybridAoPortableCompute(dev,d,7u);
 }
 inline bool dispatchHybridAoRays(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer receivers,HybridLightingBuffer rays,HybridLightingBuffer ranges,uint32_t count,uint32_t perReceiver,uint32_t frame,uint64_t budget){
  uint64_t n=uint64_t(count)*perReceiver;
