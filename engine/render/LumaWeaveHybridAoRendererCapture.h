@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoGpuSources.h"
+#include "LumaWeaveHybridAoAutoAlphaAtlas.h"
 #include "RtScene.h"
 #include <map>
 #include <set>
@@ -24,10 +25,12 @@ struct HybridAoAutomaticCaptureSettings {
  HybridAoGpuQualityPolicy quality{}; // optional adaptive regional Morton rebuild
  std::shared_ptr<const HybridAoAlphaAtlas> alphaAtlas;
  std::function<std::optional<HybridAoAlphaPage>(const Model&,const Material&)> alphaPageResolver;
+ HybridAoResourceAlphaPolicy resourceAlpha{}; // mutually exclusive with manual atlas/resolver
 };
 struct HybridAoAutomaticCaptureStats {
  uint32_t primitives{},uniqueGeometry{},deformed{},excluded{},alphaPrimitives{};
  uint64_t poseBytes{},poseVertices{};
+ uint32_t alphaAtlasTexels{},alphaAtlasPages{};
  bool rejected{},published{};
 };
 inline bool hybridAoStorageBindable(gfx::Device& d,gfx::BufferHandle h){
@@ -52,6 +55,7 @@ class HybridAoRendererCapture {
  };
  HybridAoAutomaticCaptureSettings config_{};
  HybridAoAutomaticCaptureStats stats_{};
+ HybridAoAutoAlphaAtlas autoAlpha_;
  std::map<Key,Identity> identities_;
  std::vector<Item> items_;
  std::set<uint64_t> drawnIds_;
@@ -84,6 +88,18 @@ public:
  bool enabled()const{return active_;}
  bool failed()const{return failed_;}
  const HybridAoAutomaticCaptureSettings& config()const{return config_;}
+ uint32_t alphaTexelCount()const{
+  return config_.resourceAlpha.enabled?autoAlpha_.texelCount():
+   config_.alphaAtlas?uint32_t(config_.alphaAtlas->texels.size()):0;
+ }
+ std::optional<HybridAoAlphaSource> resolveAlpha(gfx::Device& d,const Model& m,const Material& mat){
+  if(!active()||failed_)return std::nullopt;
+  std::optional<HybridAoAlphaPage> page;
+  if(config_.resourceAlpha.enabled)page=autoAlpha_.resolve(d,m,mat);
+  else if(config_.alphaAtlas&&config_.alphaPageResolver)page=config_.alphaPageResolver(m,mat);
+  if(!page)return std::nullopt;
+  return makeHybridAoModelAlphaSource(mat,*page,alphaTexelCount());
+ }
  HybridAoAutomaticCaptureStats stats()const{return stats_;}
  RtDeform& deform(){return deform_;}
  uint64_t drawOrdinal()const{return drawOrdinal_;}
@@ -92,7 +108,7 @@ public:
  void excluded(){++stats_.excluded;}
  void resetScene(){
   active_=failed_=sealed_=false;items_.clear();drawnIds_.clear();drawOrdinal_=captureFence_=0;stats_={};
-  config_.alphaPageResolver=nullptr;config_.alphaAtlas.reset();
+  config_.alphaPageResolver=nullptr;config_.alphaAtlas.reset();autoAlpha_.cancel();
  }
  void invalidateModels(){
   identities_.clear();if(active_)reject();
@@ -102,7 +118,9 @@ public:
   if(active_||(device_&&device_!=&d)||epoch_==UINT64_MAX||!fence||fence<=d.gpuCompletedFence())return false;
   auto cert=cfg.certificate;cert.uploadVersion=1;
   if(!cfg.sourceId||cfg.certificate.uploadVersion||!cert.valid()||
-   bool(cfg.alphaAtlas)!=cert.alphaCutoutCertified||bool(cfg.alphaPageResolver)!=bool(cfg.alphaAtlas)||
+   !cfg.resourceAlpha.valid()||(cfg.resourceAlpha.enabled&&cfg.alphaAtlas)||
+   (bool(cfg.alphaAtlas)||cfg.resourceAlpha.enabled)!=cert.alphaCutoutCertified||
+   bool(cfg.alphaPageResolver)!=bool(cfg.alphaAtlas)||
    (cfg.alphaAtlas&&!cfg.alphaAtlas->valid())||
    !cfg.arenaTriangles||cfg.arenaTriangles>4000000||!cfg.arenaNodes||cfg.arenaNodes>4000000||
    !cfg.arenaInstances||cfg.arenaInstances>65536||!cfg.maxPrimitives||cfg.maxPrimitives>1024||
@@ -112,6 +130,7 @@ public:
    (d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return false;
   for(float x:cfg.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return false;
   auto next=cfg;resetScene();device_=&d;config_=std::move(next);captureFence_=fence;++epoch_;
+  if(config_.resourceAlpha.enabled&&!autoAlpha_.begin(config_.sourceId,config_.resourceAlpha))return false;
   // Bounded identity history. Forgetting an identity allocates a NEW ID,
   // never accidentally hits a previous regional BLAS revision.
   for(auto it=identities_.begin();it!=identities_.end();)
@@ -138,8 +157,8 @@ public:
   if(device_!=&d||d.gpuSubmissionFence()!=captureFence_||captureFence_<=d.gpuCompletedFence()||
      (modelPrimitive&&(!s.owner||!s.ownerRevision||!s.primitive))||
      !opacityMatches||s.deformable||
-     (alpha.enabled&&(!modelPrimitive||!config_.alphaAtlas||
-        !alpha.valid(uint32_t(config_.alphaAtlas->texels.size()),s.geometry.vertexStride/4)))||
+     (alpha.enabled&&(!modelPrimitive||!alphaTexelCount()||
+        !alpha.valid(alphaTexelCount(),s.geometry.vertexStride/4)))||
      s.geometry.indexType!=gfx::IndexType::UInt32||s.geometry.positionFormat!=gfx::VertexFormat::Float3||
      !s.geometry.indexCount||s.geometry.indexCount%3||items_.size()>=config_.maxPrimitives){
    reject();return false;
@@ -247,11 +266,17 @@ public:
    chunk.sources.push_back(*src);
   }
   if(!d.gpuHealthy()||d.gpuSubmissionFence()!=fence){reject();return false;}
+  if(config_.resourceAlpha.enabled){
+   next.alphaAtlas=autoAlpha_.seal();
+   if(!next.alphaAtlas||!next.alphaAtlas->valid()){reject();return false;}
+   stats_.alphaAtlasPages=autoAlpha_.pageCount();
+  }
+  stats_.alphaAtlasTexels=next.alphaAtlas?uint32_t(next.alphaAtlas->texels.size()):0;
   stats_.uniqueGeometry=uint32_t(next.chunks.size());stats_.published=true;
   out=std::move(next);return true;
  }
  void shutdown(gfx::Device& d){
-  deform_.releaseAll(d);resetScene();identities_.clear();device_=nullptr;
+  deform_.releaseAll(d);resetScene();autoAlpha_.reset();identities_.clear();device_=nullptr;
  }
 };
 }
