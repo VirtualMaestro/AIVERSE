@@ -50,7 +50,8 @@ inline constexpr char hybridAoGpuMortonKeyBody[]=R"S(
  if(i>=counts.x)return;
  Triangle t=rawTriangles[offsets.x+i];Node root=nodes[offsets.y];
  uint key=0xffffffffu;
- if(t.a.w==1.0&&t.b.w==1.0&&t.c.w==1.0&&
+ if(t.a.w==1.0&&t.b.w==1.0&&(t.c.w==1.0||
+    (t.c.w<=-1.0&&t.c.w>=-4000000.0&&floor(t.c.w)==t.c.w))&&
     root.lo.x<=root.hi.x&&root.lo.y<=root.hi.y&&root.lo.z<=root.hi.z){
   vec3 center=(t.a.xyz+t.b.xyz+t.c.xyz)*(1.0/3.0);
   vec3 extent=max(root.hi.xyz-root.lo.xyz,vec3(1e-12));
