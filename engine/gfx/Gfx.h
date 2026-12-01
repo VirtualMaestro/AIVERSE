@@ -217,6 +217,7 @@ struct GpuIcbPbrMaterial {
 struct BufferInfo {
     size_t logicalBytes = 0; // lower bound: excludes ring snapshots/driver padding
     uint32_t versions = 1;   // dynamic GPU versions may occupy more VRAM
+    bool computeStorageBindable = false; // exact whole-buffer compute storage binding supported
 };
 
 struct BufferDesc {
