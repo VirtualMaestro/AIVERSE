@@ -1,5 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoGeometryRing.h"
+#include "GiChunkedGeometry.h"
 #include <span>
 
 namespace aiverse::render::hybrid {
@@ -31,6 +32,26 @@ class HybridAoGeometryCooker {
  uint64_t source_{},topology_{},revision_{},packetRevision_{};
  SdfVec3 packetOrigin_{};
 public:
+ // Adapter for an existing bounded, immutable world snapshot. A shadow/GI
+ // snapshot is NOT automatically a complete AO source; the host certifies it.
+ // Never flatten a large streamed world every frame: supply a bounded region
+ // that covers all AO ray segments, and update the geometry revision on change.
+ std::optional<HybridAoGeometrySnapshot> prepareWorldSnapshot(uint64_t source,uint64_t topology,
+  const GiChunkedGeometrySnapshot& world,SdfVec3 origin,
+  const HybridAoSoftwareCertificate& cert,uint64_t triangleBudget,uint64_t buildBudget,
+  uint64_t packetBudget,bool allowRebuild=true){
+  const auto count=world.triangleCount();
+  if(!count||count>triangleBudget||count>SIZE_MAX/sizeof(SdfTriangle))return std::nullopt;
+  std::vector<SdfTriangle> triangles;
+  try{
+   triangles.reserve(count);
+   world.forEachTriangle([&](const StaticShadowGeometry::Triangle& t,float3){
+    triangles.push_back({{t.a.x,t.a.y,t.a.z},{t.b.x,t.b.y,t.b.z},{t.c.x,t.c.y,t.c.z}});
+   });
+  }catch(...){return std::nullopt;}
+  if(triangles.size()!=count)return std::nullopt;
+  return prepare(source,topology,triangles,origin,cert,buildBudget,packetBudget,allowRebuild);
+ }
  std::optional<HybridAoGeometrySnapshot> prepare(uint64_t source,uint64_t topology,
   const std::vector<SdfTriangle>& worldTriangles,SdfVec3 origin,
   const HybridAoSoftwareCertificate& certificate,uint64_t buildBudget,
