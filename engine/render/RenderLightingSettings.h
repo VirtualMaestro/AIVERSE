@@ -88,4 +88,20 @@ inline Json renderLightingSettings(const Json& input) {
     }
     return result;
 }
+// All authoring entry points use the same validated nested patch. A partial
+// hybridAo edit preserves the other authored bounds, budgets and declarations.
+// Explicit null restores the default (off); it never enables a certificate.
+inline Json patchRenderLightingSettings(const Json& current,const Json& patch) {
+    if(!patch.isObject()||patch.size()==0)
+        throw std::invalid_argument("Nonempty lighting settings patch required");
+    auto next=renderLightingSettings(current);
+    for(const auto& [key,value]:patch.members()){
+        if(key=="hybridAo"&&value.isObject()){
+            auto ao=next["hybridAo"];
+            for(const auto& [field,fieldValue]:value.members())ao.set(field,fieldValue);
+            next.set(key,ao);
+        }else next.set(key,value);
+    }
+    return renderLightingSettings(next);
+}
 }
