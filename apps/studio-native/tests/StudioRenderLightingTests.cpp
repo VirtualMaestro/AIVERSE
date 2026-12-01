@@ -24,11 +24,13 @@ int main(int argc,char** argv) {
         };
         auto get=[&](){auto r=call("studio.renderLighting");check(!r.has("error"),"get rejected");return r["result"];};
         const auto before=get();check(before.getStr("indirect")=="off","legacy default");
-        const auto changed=call("studio.renderLightingSet",Json::parse(R"({"patch":{"indirect":"auto","direct":"luma","probes":6}})"));
+        check(before["hybridAo"].getStr("mode")=="off"&&!before["hybridAo"].getBool("certified"),"hybrid AO legacy default");
+        const auto changed=call("studio.renderLightingSet",Json::parse(R"({"patch":{"indirect":"auto","direct":"luma","probes":6,"hybridAo":{"mode":"software","certified":true,"alpha":"cutout","samples":4}}})"));
         if(changed.has("error"))throw std::runtime_error(changed.dump());
         const auto after=get();check(after.getStr("direct")=="luma","set missing");
+        check(after["hybridAo"].getStr("mode")=="software"&&after["hybridAo"].getBool("certified")&&after["hybridAo"].getInt("samples")==4,"hybrid AO settings normalized");
         const auto revision=session.workspace().map.revision;
-        for(const char* patch:{R"({"patch":{"probes":3}})",R"({"patch":{"indirect":"bad"}})",R"({"patch":{"unknown":1}})",R"({"patch":{"samples":8.5}})",R"({"patch":{"version":2}})"}) {
+        for(const char* patch:{R"({"patch":{"probes":3}})",R"({"patch":{"indirect":"bad"}})",R"({"patch":{"unknown":1}})",R"({"patch":{"samples":8.5}})",R"({"patch":{"version":2}})",R"({"patch":{"hybridAo":{"certified":1}}})",R"({"patch":{"hybridAo":{"mode":"native"}}})",R"({"patch":{"hybridAo":{"samples":0}}})",R"({"patch":{"hybridAo":{"radius":1,"bias":1}}})"}) {
             check(call("studio.renderLightingSet",Json::parse(patch)).has("error"),"invalid patch accepted");
             check(get()==after && session.workspace().map.revision==revision,"invalid mutation");
         }
