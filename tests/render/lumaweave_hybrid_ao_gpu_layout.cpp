@@ -50,6 +50,10 @@ public:
  uint64_t fence{1},completed{};
  bool failNext{},badLifetime{},badBindings{},computeReadable{true};
  uint32_t failBufferAfter{UINT32_MAX};
+ bool acceptQualityReadback{true};
+ struct PendingRead {uint64_t fence;size_t bytes;gfx::Device::BufferReadFn callback;};
+ std::vector<PendingRead> qualityReads;
+ std::vector<HybridAoGpuQualityParams> qualityDispatches;
  std::vector<std::string> dispatches;
  std::vector<uint32_t> gatherOffsets,nodeBases;
  std::vector<HybridAoGpuTopLink> topLinks;
@@ -75,6 +79,18 @@ public:
  }
  bool updateStorageBufferChecked(gfx::BufferHandle h,const void* data,size_t size,size_t offset)override{
   auto it=buffers_.find(h.id);return data&&it!=buffers_.end()&&offset<=it->second.size&&size<=it->second.size-offset;
+ }
+ bool readBufferAsync(gfx::BufferHandle h,size_t bytes,gfx::Device::BufferReadFn callback)override{
+  auto it=buffers_.find(h.id);
+  if(!acceptQualityReadback||it==buffers_.end()||!bytes||bytes>it->second.size||!callback)return false;
+  it->second.lastUse=fence;qualityReads.push_back({fence,bytes,std::move(callback)});return true;
+ }
+ bool deliverQuality(uint64_t f,HybridAoGpuQualitySample sample,bool malformed=false){
+  auto it=std::find_if(qualityReads.begin(),qualityReads.end(),[&](const auto& r){return r.fence==f;});
+  if(it==qualityReads.end()||f>completed)return false;
+  auto read=std::move(*it);qualityReads.erase(it);std::vector<uint8_t> bytes;
+  if(!malformed){bytes.resize(read.bytes);for(size_t i=0;i<read.bytes;i+=sizeof sample)std::memcpy(bytes.data()+i,&sample,sizeof sample);}
+  read.callback(std::move(bytes));return true;
  }
  gfx::TextureHandle createTexture(const gfx::TextureDesc&)override{return {next_++};}
  void updateTexture(gfx::TextureHandle,int,int,int,int,const void*,int)override{}
@@ -115,7 +131,7 @@ public:
   const unsigned needed=label=="Hybrid AO regional TLAS"?1u:
    label=="LumaWeave instanced software BVH AO"?5u:
    label=="LumaWeave software BVH AO"?4u:
-   (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge"||label=="AO Morton compact permutation"||label=="Hybrid AO instance leaves")?2u:3u;
+   (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge"||label=="AO Morton compact permutation"||label=="Hybrid AO instance leaves"||label=="Hybrid AO BVH quality")?2u:3u;
   if(label=="Hybrid AO GPU triangle gather"){
    HybridAoGpuGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);gatherOffsets.push_back(u.counts[1]);
@@ -127,6 +143,10 @@ public:
    HybridAoGpuMortonParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x)return false;
    mortonDispatches.push_back({label,u,bindings_});
+  }else if(label=="Hybrid AO BVH quality"){
+   HybridAoGpuQualityParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x||x>kHybridAoQualityProbes)return false;
+   qualityDispatches.push_back(u);
   }else if(label=="Hybrid AO regional TLAS"){
    HybridAoGpuTopParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);if(u.counts[0]!=x||x>kHybridAoTopBatch)return false;
@@ -323,6 +343,77 @@ template<class Check>void mortonScratchRegression(Check&& check,gfx::Backend bac
  check(bool(pool.prepare(d,n,true,full)),"scratch allocation recovers after failure");
  d.completed=6;pool.shutdownAfterGpuIdle();
  check(!pool.bytes()&&!d.badLifetime&&!d.badBindings,"scratch pool shutdown");
+}
+
+template<class Check>void qualityRegression(Check&& check,gfx::Backend backend){
+ RecordingDevice d(backend);HybridAoRegionalOwner owner;
+ constexpr uint32_t n=17;
+ const auto tree=hybridAoGpuTreeLayout(n);
+ const auto plan=hybridAoGpuMortonPlan(tree);
+ const float samples=float(tree.leaves-1);
+ HybridAoGpuQualitySample good{0.9f,0.05f,samples,1},bad{1.6f,0.45f,samples,1};
+ HybridAoGpuQualityPolicy policy{};policy.enabled=true;policy.minRefits=1;
+ HybridAoGpuQualityState state{good,bad};
+ check(policy.valid()&&state.wantsRebuild(policy,1)&&!state.wantsRebuild(policy,0),"quality growth threshold and minimum refits");
+ state.latest=good;check(!state.wantsRebuild(policy,8),"stable quality does not rebuild");
+ state.latest=bad;state.latest.samples=0;check(!state.wantsRebuild(policy,8),"invalid sample cannot request rebuild");
+ state.latest=bad;policy.costGrowth=1.99f;
+ check(state.wantsRebuild(policy,1),"sibling overlap independently triggers rebuild");
+ policy.costGrowth=1.35f;
+ gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;desc.size=n*3*12;
+ auto vb=d.createBuffer(desc);desc.size=n*3*4;auto ib=d.createBuffer(desc);
+ HybridAoGpuIndexedSource src{};src.vertices={vb,n*3*12};src.indices={ib,n*3*4};
+ src.vertexStrideWords=3;src.vertexCount=n*3;src.indexCount=n*3;src.storageBindable=true;
+ HybridAoGpuGeometrySnapshot v{};v.sourceId=7;v.arenaTriangles=2*n;v.arenaNodes=2*tree.nodes;
+ v.chunks={{10,1,1,n,{src},11}};v.ordering=HybridAoGpuOrdering::Morton;v.maxRefits=8;v.quality=policy;
+ v.certificate.snapshotCertified=v.certificate.opaqueTwoSided=v.certificate.completeCoverage=v.certificate.numericsCertified=true;
+ auto tick=[&](uint64_t revision,uint64_t token,uint64_t fence,uint64_t completed){
+  d.fence=fence;d.completed=completed;v.submissionFence=fence;
+  v.certificate.sceneToken=token;v.certificate.geometryRevision=revision;
+  v.chunks[0].geometryRevision=revision;
+  for(auto& s:v.chunks[0].sources)s.submissionFence=fence;
+ };
+ const uint64_t persistent=(uint64_t(v.arenaTriangles)+v.arenaNodes)*48+uint64_t(v.arenaTriangles)*4;
+ const uint64_t memory=persistent+n*64ull+1536;
+ const uint64_t build=plan.buildWork+n+1,refit=plan.refitWork+1,probe=hybridAoQualityWork(tree.leaves-1);
+ tick(1,1,1,0);
+ auto first=owner.publish(d,v,1,memory,build+probe);
+ check(first&&owner.stats().qualityProbed==1&&owner.stats().qualityReceived==0&&
+  owner.stats().logicalWork==build+probe&&owner.stats().qualityBytes==512&&d.qualityReads.size()==1,
+  "full sort queues a bounded asynchronous quality baseline");
+ check(!d.deliverQuality(1,good),"readback cannot be delivered before completion");
+ tick(2,2,2,1);check(d.deliverQuality(1,good),"completed baseline delivered");
+ check(bool(owner.publish(d,v,2,memory,refit+probe))&&owner.stats().qualityReceived==1&&
+  owner.stats().refittedChunks==1&&owner.stats().qualityProbed==1,"refit queues quality sample without waiting");
+ tick(3,3,3,2);check(d.deliverQuality(2,bad),"completed degraded refit delivered");
+ check(bool(owner.publish(d,v,3,memory,refit))&&owner.stats().qualityDeferred==1&&
+  owner.stats().refittedChunks==1&&owner.stats().qualityRebuilt==0&&owner.stats().qualityProbed==0&&
+  owner.stats().logicalWork==refit,"advisory rebuild deferred by work budget, no mandatory refit lost");
+ tick(4,4,4,3);
+ check(bool(owner.publish(d,v,4,memory,build+probe))&&owner.stats().qualityRebuilt==1&&
+  owner.stats().mortonRebuiltChunks==1&&owner.stats().qualityProbed==1,"deferred rebuild runs when budget is available");
+ tick(5,5,5,4);check(d.deliverQuality(4,good),"new sort baseline delivered");
+ check(bool(owner.publish(d,v,5,memory,refit+probe))&&owner.stats().refittedChunks==1&&
+  owner.stats().qualityRebuilt==0&&owner.stats().qualityProbed==1,"fresh sort resets degradation history");
+ tick(6,6,6,5);
+ check(bool(owner.publish(d,v,6,memory,refit))&&owner.stats().refittedChunks==1,
+  "missing callback never blocks the next refit");
+ tick(7,7,7,6);check(d.deliverQuality(5,bad),"late previous refit sample delivered");
+ check(bool(owner.publish(d,v,7,memory,refit+probe))&&owner.stats().qualityStale==1&&
+  owner.stats().refittedChunks==1&&owner.stats().qualityRebuilt==0,"stale revision cannot trigger a new sort");
+ tick(8,8,8,7);check(d.deliverQuality(7,bad,true),"malformed feedback delivered");
+ check(bool(owner.publish(d,v,8,memory,refit+probe))&&owner.stats().qualityInvalid==1&&
+  owner.stats().refittedChunks==1,"malformed feedback falls back to normal refit policy");
+ tick(9,9,9,8);check(d.deliverQuality(8,good),"recovered quality delivered");
+ d.acceptQualityReadback=false;
+ check(bool(owner.publish(d,v,9,memory,refit+probe))&&owner.stats().refittedChunks==1&&
+  owner.stats().qualityProbed==0,"unsupported async readback does not suppress valid geometry");
+ tick(9,10,10,9);v.chunks[0].sources.clear();
+ const auto dispatched=d.qualityDispatches.size();
+ check(bool(owner.publish(d,v,10,persistent,0))&&owner.stats().qualityBytes==0&&
+  owner.stats().topReused&&d.qualityDispatches.size()==dispatched,"static reuse trims completed feedback and scratch");
+ d.completed=10;owner.shutdownAfterGpuIdle();d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!owner.bytes()&&!d.badLifetime&&!d.badBindings,"quality resources retired after completion");
 }
 
 template<class Check>void regionalMortonRegression(Check&& check,gfx::Backend backend){
@@ -697,6 +788,8 @@ int main(){
  instanceRegression(check,aiverse::gfx::Backend::Vulkan);
  mortonScratchRegression(check,aiverse::gfx::Backend::Metal);
  mortonScratchRegression(check,aiverse::gfx::Backend::Vulkan);
+ qualityRegression(check,aiverse::gfx::Backend::Metal);
+ qualityRegression(check,aiverse::gfx::Backend::Vulkan);
  regionalMortonRegression(check,aiverse::gfx::Backend::Metal);
  regionalMortonRegression(check,aiverse::gfx::Backend::Vulkan);
  instanceRegression(check,aiverse::gfx::Backend::Metal,true);
