@@ -76,7 +76,7 @@ inline std::optional<HybridAoGpuIndexedSource> encodeHybridAoDeformSource(
  if(end>j->bufferVertices||end>UINT32_MAX||j->bufferVertices>SIZE_MAX/sizeof(ModelVertex))return std::nullopt;
  auto pose=deform.poseBuffer(d,j->poseKey,j->bufferVertices);
  if(!pose.valid()||pose.id==indices.id||pose.id==j->source.id)return std::nullopt;
- if(!deform.dispatch(d,jobIndex)||!d.gpuHealthy()||d.gpuSubmissionFence()!=fence)return std::nullopt;
+ if(!deform.dispatch(d,jobIndex,true)||!d.gpuHealthy()||d.gpuSubmissionFence()!=fence)return std::nullopt;
  gfx::AccelTriangleGeometry g{};
  g.vertexBuffer=pose;g.vertexStride=sizeof(ModelVertex);g.vertexCount=uint32_t(end);
  g.indexBuffer=indices;g.indexOffset=indexOffset;g.indexCount=indexCount;
