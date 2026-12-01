@@ -238,6 +238,32 @@ int aiverseMain(int argc,char** argv) { @autoreleasepool {
         // Turn off and restore to exercise resource retirement and view invalidation.
         doc.data.extra.set("renderLighting",Json::object());doc.touched();frame();
         if(scene.lightingStatus().find("GI: off · Direct: standard")==std::string::npos)throw std::runtime_error("disable failed");
+        // Exercise the real primary native viewport, not a standalone shader
+        // or a requested flag. This finite, controlled legacy terrain fixture
+        // is the only scene for which the test declares coverage.
+        auto aoPhase=[&](const char* json,const char* required){
+            doc.data.extra.set("renderLighting",Json::parse(json));doc.touched();
+            for(int i=0;i<60;++i){
+                frame();
+                const auto status=scene.lightingStatus();
+                if(status.find(required)!=std::string::npos){
+                    if(status.find("GI: off · Direct: standard")==std::string::npos)
+                        throw std::runtime_error("Hybrid AO stole legacy direct lights: "+status);
+                    std::cout<<"[hybrid-ao-studio] "<<status<<"\n";
+                    return;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            throw std::runtime_error(std::string("Hybrid AO expected ")+required+": "+scene.lightingStatus());
+        };
+        aoPhase(R"({"hybridAo":{"mode":"software","certified":false}})","Hybrid AO: coverage not certified");
+        aoPhase(R"({"hybridAo":{"mode":"software","certified":true}})","Hybrid AO: software compute / Metal");
+        aoPhase(R"({"hybridAo":{"mode":"software","certified":false}})","Hybrid AO: coverage not certified");
+        doc.data.extra.set("renderLighting",Json::object());doc.touched();frame();
+        if(scene.lightingStatus().find("Hybrid AO:")!=std::string::npos||
+           scene.lightingStatus().find("GI: off · Direct: standard")==std::string::npos)
+            throw std::runtime_error("Hybrid AO disable retained a stale view: "+scene.lightingStatus());
+        std::cout<<"[hybrid-ao-studio] admission, consumption, revocation and off PASS\n";
         // FPS has no RTS size and may live entirely in negative coordinates.
         std::string error;
         if(!doc.loadJson(Json::parse(R"({"name":"Negative FPS",

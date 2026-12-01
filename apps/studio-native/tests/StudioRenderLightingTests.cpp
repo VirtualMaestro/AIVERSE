@@ -51,6 +51,20 @@ int main(int argc,char** argv) {
         auto reset=call("studio.renderLightingSet",Json::parse(R"({"patch":{"hybridAo":null}})"));
         check(!reset.has("error")&&get()["hybridAo"].getStr("mode")=="off"&&!get()["hybridAo"].getBool("certified"),"explicit reset disables Hybrid AO");
         check(!call("studio.undo").has("error")&&get()==after,"Hybrid AO reset undo");
+        // Two independent panels read the same old settings. The first
+        // revokes coverage; the second changes only radius. Never restore
+        // the certificate from a stale full-block UI snapshot.
+        const auto revoke=call("studio.renderLightingSet",Json::parse(R"({"patch":{"hybridAo":{"certified":false}}})"));
+        check(!revoke.has("error"),"coverage revocation accepted");
+        const auto afterRevoke=get();
+        check(!afterRevoke["hybridAo"].getBool("certified"),"coverage revoked");
+        const auto resize=call("studio.renderLightingSet",Json::parse(R"({"patch":{"hybridAo":{"radius":4}}})"));
+        check(!resize.has("error"),"independent radius edit accepted");
+        check(!get()["hybridAo"].getBool("certified")&&get()["hybridAo"].getInt("radius")==4&&
+            get()["hybridAo"].getStr("alpha")=="cutout"&&get()["hybridAo"].getInt("samples")==4,
+            "independent edit cannot restore stale certificate or reset unrelated settings");
+        check(!call("studio.undo").has("error")&&get()==afterRevoke,"independent radius undo");
+        check(!call("studio.undo").has("error")&&get()==after,"coverage revocation undo");
         // One canonical light payload, stable entity identity across index shifts.
         check(!call("studio.lightAdd").has("error"),"add first light");
         const auto added=call("studio.lightAdd");check(!added.has("error"),"add second light");

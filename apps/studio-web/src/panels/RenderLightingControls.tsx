@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { invoke, nativeConnected, onNativeEvent } from '../bridge';
 import { StudioSection, StudioField, StudioSelect, StudioInput, StudioAlert } from '../ui';
-import type { RenderLightingSettings, HybridAoSceneSettings } from '../types';
+import type { RenderLightingSettings, RenderLightingPatch, HybridAoSceneSettings } from '../types';
+import { hybridAoEdit } from './hybridAoPatch';
 
 export default function RenderLightingControls({ projectPath }: { projectPath: string }) {
   const [settings, setSettings] = useState<RenderLightingSettings | null>(null);
@@ -23,7 +24,7 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
     }).catch(reason => { if (!cancelled) setError(String(reason)); });
     return () => { cancelled = true; };
   }, [projectPath, revision]);
-  const update = async (patch: Partial<RenderLightingSettings>) => {
+  const update = async (patch: RenderLightingPatch) => {
     if (busy || !settings) return;
     setBusy(true);
     try { setSettings(await invoke('studio.renderLightingSet', { patch })); setError(''); }
@@ -32,7 +33,7 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
   };
   const ao = settings?.hybridAo;
   const updateAo = (patch: Partial<HybridAoSceneSettings>) => {
-    if (ao) void update({ hybridAo: { ...ao, ...patch } });
+    if (ao) void update(hybridAoEdit(patch));
   };
   return <StudioSection title="GI and direct lighting">
     {error && <StudioAlert tone="danger">{error}</StudioAlert>}
