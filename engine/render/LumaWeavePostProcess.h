@@ -350,7 +350,14 @@ public:
     }
     // RT reflections (RtReflections.h) are composited by the downstream PRISMA.
     bool wantsRayTracedReflections() const override {return downstream_.wantsRayTracedReflections();}
-    bool wantsRayTracingScene() const override {return hybridNativeRequested_ || (nativeAoPending()&&dev_&&dev_->info().rayTracingHardware&&(!nativeAoPbr_.valid()||!nativeAoPbr_.softwareOnly)) || downstream_.wantsRayTracingScene();}
+    bool wantsRayTracingScene() const override {
+        const bool aoNeedsNative=!aoOnly_&&
+            ((deferredAo_.token&&!deferredAo_.settings.softwareOnly)||
+             (nativeAoPbr_.valid()&&!nativeAoPbr_.softwareOnly)||
+             bool(nativeAoConsumer_)||nativeAoComposite_.exactLobe);
+        return hybridNativeRequested_||(aoNeedsNative&&dev_&&dev_->info().rayTracingHardware)||
+            downstream_.wantsRayTracingScene();
+    }
     // Explicit opt-in; renderer builds the existing RT scene through its
     // scene request path. AO/batch-only requests must not suppress forward SSR.
     void requestHybridNativeScene(bool enabled) {hybridNativeRequested_=enabled;}
