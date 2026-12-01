@@ -51,7 +51,7 @@ class HybridAoRendererCapture {
  std::set<uint64_t> drawnIds_;
  RtDeform deform_;
  gfx::Device* device_{};
- uint64_t epoch_{},nextId_{},drawOrdinal_{};
+ uint64_t epoch_{},nextId_{},drawOrdinal_{},captureFence_{};
  bool active_{},failed_{},sealed_{};
 
  uint64_t identity(const Key& key){
@@ -85,7 +85,7 @@ public:
  void reject(){failed_=true;stats_.rejected=true;}
  void excluded(){++stats_.excluded;}
  void resetScene(){
-  active_=failed_=sealed_=false;items_.clear();drawnIds_.clear();drawOrdinal_=0;stats_={};
+  active_=failed_=sealed_=false;items_.clear();drawnIds_.clear();drawOrdinal_=captureFence_=0;stats_={};
  }
  void invalidateModels(){
   identities_.clear();if(active_)reject();
@@ -101,7 +101,7 @@ public:
    !d.supportsCompute()||!d.gpuHealthy()||
    (d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return false;
   for(float x:cfg.origin)if(!std::isfinite(x)||std::abs(x)>1e6f)return false;
-  resetScene();device_=&d;config_=cfg;++epoch_;
+  resetScene();device_=&d;config_=cfg;captureFence_=fence;++epoch_;
   // Bounded identity history. Forgetting an identity allocates a NEW ID,
   // never accidentally hits a previous regional BLAS revision.
   for(auto it=identities_.begin();it!=identities_.end();)
@@ -121,7 +121,9 @@ public:
  // dynamic raw meshes/custom streams are never treated as immutable.
  bool append(gfx::Device& d,const RtSourceItem& s,uint64_t persistentId,bool modelPrimitive){
   if(!active()||failed_)return false;
-  if(s.mask!=gfx::kAccelMaskOpaque||!s.geometry.opaque||s.deformable||
+  if(device_!=&d||d.gpuSubmissionFence()!=captureFence_||captureFence_<=d.gpuCompletedFence()||
+     (modelPrimitive&&(!s.owner||!s.ownerRevision||!s.primitive))||
+     s.mask!=gfx::kAccelMaskOpaque||!s.geometry.opaque||s.deformable||
      s.geometry.indexType!=gfx::IndexType::UInt32||s.geometry.positionFormat!=gfx::VertexFormat::Float3||
      !s.geometry.indexCount||s.geometry.indexCount%3||items_.size()>=config_.maxPrimitives){
    reject();return false;
@@ -171,11 +173,11 @@ public:
   return true;
  }
  bool publish(gfx::Device& d,uint64_t token,HybridAoGpuGeometrySnapshot& out){
-  if(!active()||failed_||!token||token!=config_.certificate.sceneToken||
-     device_!=&d||!d.gpuHealthy()||items_.empty())return false;
+  if(!active()||failed_)return false;
   sealed_=true;
   const uint64_t fence=d.gpuSubmissionFence();
-  if(!fence||fence<=d.gpuCompletedFence()){reject();return false;}
+  if(!token||token!=config_.certificate.sceneToken||device_!=&d||!d.gpuHealthy()||items_.empty()||
+     !fence||fence!=captureFence_||fence<=d.gpuCompletedFence()){reject();return false;}
   HybridAoGpuGeometrySnapshot next{};
   next.sourceId=config_.sourceId;next.submissionFence=fence;next.certificate=config_.certificate;
   std::copy_n(config_.origin,3,next.origin);
