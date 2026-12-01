@@ -1,8 +1,169 @@
 #include "engine/render/LumaWeaveHybridAoGpuGeometryOwner.h"
 #include "engine/render/LumaWeaveHybridAoGpuSources.h"
 #include <iostream>
+#include <map>
+#include <utility>
+#include <vector>
 
 using namespace aiverse::render::hybrid;
+namespace {
+using namespace aiverse;
+using Key=std::pair<uint32_t,uint32_t>;
+// CPU emulation of the shader's independent rank writes; detects collisions,
+// holes, incorrect tail-run handling and nondeterminism on equal Morton keys.
+bool mergeReference(uint32_t count){
+ std::vector<Key> keys(count),expected,out(count);
+ uint32_t state=0x9e3779b9u;
+ for(uint32_t i=0;i<count;++i){state=state*1664525u+1013904223u;keys[i]={state%19,i};}
+ expected=keys;std::sort(expected.begin(),expected.end());
+ for(uint32_t width=1;width<count;width*=2){
+  std::vector<bool> written(count,false);
+  for(uint32_t i=0;i<count;++i){
+   const uint32_t base=(i/(2*width))*(2*width),mid=std::min(base+width,count),end=std::min(base+2*width,count);
+   const bool left=i<mid;
+   uint32_t lo=left?mid:base,hi=left?end:mid,other=lo;
+   while(lo<hi){const uint32_t m=lo+(hi-lo)/2;if(keys[m]<keys[i])lo=m+1;else hi=m;}
+   const uint32_t dst=base+i-(left?base:mid)+lo-other;
+   if(dst>=count||written[dst])return false;
+   written[dst]=true;out[dst]=keys[i];
+  }
+  if(std::find(written.begin(),written.end(),false)!=written.end())return false;
+  keys.swap(out);
+ }
+ return keys==expected;
+}
+// Recording RHI exercises the actual owner admission/dispatch/fence path.
+// It does not execute shader code or claim hardware parity.
+class RecordingDevice final : public gfx::Device {
+ struct Buffer {size_t size{};uint64_t lastUse{};};
+ gfx::DeviceInfo info_{};
+ std::map<uint32_t,Buffer> buffers_;
+ std::map<uint32_t,std::string> pipelines_;
+ uint32_t next_{1};gfx::ComputeHandle active_{};
+ std::array<gfx::BufferHandle,3> bindings_{};
+ std::string error_;
+public:
+ uint64_t fence{1},completed{};
+ bool failNext{},badLifetime{},badBindings{};
+ std::vector<std::string> dispatches;
+ explicit RecordingDevice(gfx::Backend backend){info_.backend=backend;}
+ const gfx::DeviceInfo& info()const override{return info_;}
+ const std::string& lastError()const override{return error_;}
+ gfx::BufferHandle createBuffer(const gfx::BufferDesc& d)override{
+  if(!d.size)return {};const uint32_t id=next_++;buffers_[id]={d.size,0};return {id};
+ }
+ void updateBuffer(gfx::BufferHandle,const void*,size_t,size_t)override{}
+ void destroyBuffer(gfx::BufferHandle h)override{
+  auto it=buffers_.find(h.id);if(it==buffers_.end()||it->second.lastUse>completed)badLifetime=true;
+  if(it!=buffers_.end())buffers_.erase(it);
+ }
+ bool bufferInfo(gfx::BufferHandle h,gfx::BufferInfo& out)const override{
+  auto it=buffers_.find(h.id);if(it==buffers_.end())return false;out.logicalBytes=it->second.size;return true;
+ }
+ gfx::TextureHandle createTexture(const gfx::TextureDesc&)override{return {};}
+ void updateTexture(gfx::TextureHandle,int,int,int,int,const void*,int)override{}
+ void destroyTexture(gfx::TextureHandle)override{}
+ gfx::ShaderHandle createShader(const gfx::ShaderDesc&)override{return {};}
+ void destroyShader(gfx::ShaderHandle)override{}
+ gfx::PipelineHandle createPipeline(const gfx::PipelineDesc&)override{return {};}
+ void destroyPipeline(gfx::PipelineHandle)override{}
+ void beginFrame(int,int)override{}void endFrame()override{}
+ void beginPass(const gfx::PassDesc&)override{}void endPass()override{}
+ void setViewport(const gfx::Rect&)override{}void setScissor(const gfx::Rect&)override{}
+ void setPipeline(gfx::PipelineHandle)override{}
+ void setVertexBuffer(gfx::BufferHandle,size_t)override{}void setIndexBuffer(gfx::BufferHandle,size_t)override{}
+ void setTexture(int,gfx::TextureHandle)override{}void setUniforms(int,const void*,size_t)override{}
+ void draw(uint32_t,uint32_t)override{}void drawIndexed(uint32_t,uint32_t,int32_t,uint32_t)override{}
+ bool supportsCompute()const override{return true;}
+ bool supportsStorageUniformCompute(uint32_t)const override{return true;}
+ uint64_t gpuSubmissionFence()const override{return fence;}
+ uint64_t gpuCompletedFence()const override{return completed;}
+ gfx::ComputeHandle createCompute(const gfx::ComputeDesc& desc)override{
+  if(!desc.glsl||!desc.msl||!desc.label)return {};
+  const uint32_t id=next_++;pipelines_[id]=desc.label;return {id};
+ }
+ void destroyCompute(gfx::ComputeHandle h)override{pipelines_.erase(h.id);}
+ bool beginCompute(gfx::ComputeHandle h)override{
+  if(active_.valid()||!pipelines_.count(h.id))return false;
+  active_=h;bindings_={};return true;
+ }
+ void setComputeBuffer(int slot,gfx::BufferHandle h)override{
+  if(slot<0||slot>=int(bindings_.size())){badBindings=true;return;}bindings_[slot]=h;
+ }
+ bool dispatchChecked(uint32_t x,uint32_t y)override{
+  if(!active_.valid()||!x||y!=1)return false;
+  const auto& label=pipelines_.at(active_.id);dispatches.push_back(label);
+  const unsigned needed=(label=="Hybrid AO GPU BVH level"||label=="AO Morton merge")?2u:3u;
+  for(unsigned i=0;i<needed;++i){
+   auto it=buffers_.find(bindings_[i].id);
+   if(it==buffers_.end()){badBindings=true;return false;}
+   it->second.lastUse=fence;
+   for(unsigned j=0;j<i;++j)if(bindings_[j]==bindings_[i]){badBindings=true;return false;}
+  }
+  if(failNext){failNext=false;return false;}return true;
+ }
+ void endCompute()override{active_={};}
+};
+template<class Check>void ownerRegression(Check&& check,gfx::Backend backend){
+ RecordingDevice d(backend);HybridAoGpuGeometryOwner owner;
+ constexpr uint32_t n=17;
+ const auto tree=hybridAoGpuTreeLayout(n);const auto plan=hybridAoGpuMortonPlan(tree);
+ gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;desc.size=n*3*12;
+ auto vb=d.createBuffer(desc);desc.size=n*3*4;auto ib=d.createBuffer(desc);
+ HybridAoGpuIndexedSource src{};src.vertices={vb,n*3*12};src.indices={ib,n*3*4};
+ src.vertexStrideWords=3;src.vertexCount=n*3;src.indexCount=n*3;src.storageBindable=true;
+ HybridAoGpuGeometrySnapshot v{};v.sources={src};v.sourceId=7;v.topologyRevision=1;
+ v.ordering=HybridAoGpuOrdering::Morton;v.maxRefits=1;
+ v.certificate.snapshotCertified=v.certificate.opaqueTwoSided=v.certificate.completeCoverage=v.certificate.numericsCertified=true;
+ auto tick=[&](uint64_t revision,uint64_t token,uint64_t fence,uint64_t completed){
+  d.fence=fence;d.completed=completed;v.submissionFence=fence;v.sources[0].submissionFence=fence;
+  v.certificate.sceneToken=token;v.certificate.geometryRevision=revision;
+ };
+ const uint64_t budget=plan.bytes*3,build=plan.buildWork+1,refit=plan.refitWork+1;
+ tick(1,1,1,0);
+ check(!owner.publish(d,v,1,plan.bytes-1,build)&&!owner.bytes(),"Morton memory admission");
+ check(!owner.publish(d,v,1,budget,build-1)&&!owner.bytes(),"Morton work admission");
+ auto first=owner.publish(d,v,1,budget,build);
+ check(bool(first)&&owner.stats().operation==HybridAoGpuBuildOperation::MortonBuild&&owner.bytes()==plan.bytes&&
+  owner.stats().mergeRounds==plan.mergeRounds&&owner.stats().logicalWork==build,"Morton build publication");
+ const auto dispatchCount=d.dispatches.size();
+ tick(1,2,1,0);
+ auto reused=owner.publish(d,v,2,budget,0);
+ check(first&&reused&&first->revision==reused->revision&&owner.stats().operation==HybridAoGpuBuildOperation::Reuse&&
+  d.dispatches.size()==dispatchCount,"same revision reused without compute");
+ tick(2,3,2,0);
+ auto second=owner.publish(d,v,3,budget,build);
+ check(first&&second&&first->nodes.handle!=second->nodes.handle&&owner.bytes()==plan.bytes*2&&
+  owner.stats().operation==HybridAoGpuBuildOperation::MortonBuild,"in-flight generation immutable");
+ tick(3,4,3,1);
+ auto moved=owner.publish(d,v,4,budget,refit);
+ check(first&&moved&&first->nodes.handle==moved->nodes.handle&&first->revision!=moved->revision&&
+  owner.stats().operation==HybridAoGpuBuildOperation::MortonRefit&&owner.stats().mergeRounds==0&&
+  owner.stats().refits==1&&owner.stats().logicalWork==refit,"completed topology permutation refit");
+ tick(4,5,4,3);v.topologyRevision=2;
+ check(!owner.publish(d,v,5,budget,refit)&&owner.status()==HybridAoPublicationStatus::BudgetExceeded,"changed topology needs full build");
+ check(bool(owner.publish(d,v,5,budget,build))&&owner.stats().operation==HybridAoGpuBuildOperation::MortonBuild,"changed topology rebuilt");
+ tick(5,6,5,4);
+ check(bool(owner.publish(d,v,6,budget,refit))&&owner.stats().refits==1,"first refit of new topology");
+ tick(6,7,6,5);
+ check(!owner.publish(d,v,7,budget,refit),"refit cap needs rebuild");
+ d.failNext=true;
+ check(!owner.publish(d,v,7,budget,build)&&owner.status()==HybridAoPublicationStatus::UploadFailed,"partial encode never publishes");
+ check(!owner.canShutdown(d.fence),"failed generation remains pinned");
+ owner.trimCompleted(0,d.fence);
+ check(owner.bytes()>0&&!d.badLifetime,"cannot trim past actual completed fence");
+ d.completed=d.fence;
+ check(owner.canShutdown(d.completed),"completed generations retire");
+ owner.shutdownAfterGpuIdle();
+ check(!owner.bytes()&&!d.badLifetime&&!d.badBindings,"all Morton buffers retired safely");
+ tick(7,8,7,6);v.ordering=HybridAoGpuOrdering::SourceOrder;
+ auto simple=owner.publish(d,v,8,tree.bytes,tree.work+1);
+ check(bool(simple)&&owner.stats().operation==HybridAoGpuBuildOperation::SourceOrder&&owner.bytes()==tree.bytes,"source-order budget compatibility");
+ d.completed=d.fence;owner.shutdownAfterGpuIdle();d.destroyBuffer(vb);d.destroyBuffer(ib);
+ check(!d.badLifetime&&!d.badBindings,"source-order resources retired safely");
+}
+}
+
 int main(){
  unsigned fails=0,checks=0;
  auto check=[&](bool ok,const char* name){++checks;if(!ok){++fails;std::cerr<<"FAIL "<<name<<'\n';}};
@@ -25,6 +186,16 @@ int main(){
   for(uint32_t level=t.leaves;level;level/=2)encoded+=level;
   check(ok&&covered==n&&encoded==t.nodes,"exact heap/leaf coverage");
  }
+ for(uint32_t n=1;n<=1025;++n){
+  const auto t=hybridAoGpuTreeLayout(n);const auto p=hybridAoGpuMortonPlan(t);
+  uint32_t rounds=0;for(uint32_t w=1;w<n;w*=2)++rounds;
+  check(p.valid()&&p.bytes==t.bytes+uint64_t(n)*64&&p.refitWork==t.work+n&&
+    p.buildWork>p.refitWork&&p.mergeRounds==rounds,"Morton plan");
+  check(mergeReference(n),"Morton merge rank coverage/ties");
+ }
+ check(!hybridAoGpuMortonPlan({}).valid(),"Morton rejects empty tree");
+ ownerRegression(check,aiverse::gfx::Backend::Metal);
+ ownerRegression(check,aiverse::gfx::Backend::Vulkan);
  const auto large=hybridAoGpuTreeLayout(4000000);
  check(large.valid()&&large.leaves==524288&&large.nodes==1048575,"portable maximum layout");
  const auto g=hybridAoGpuGatherGlsl(),m=hybridAoGpuGatherMsl();
