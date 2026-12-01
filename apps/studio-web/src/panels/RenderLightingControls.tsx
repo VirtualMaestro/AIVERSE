@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke, nativeConnected, onNativeEvent } from '../bridge';
 import { StudioSection, StudioField, StudioSelect, StudioInput, StudioAlert } from '../ui';
-import type { RenderLightingSettings } from '../types';
+import type { RenderLightingSettings, HybridAoSceneSettings } from '../types';
 
 export default function RenderLightingControls({ projectPath }: { projectPath: string }) {
   const [settings, setSettings] = useState<RenderLightingSettings | null>(null);
@@ -29,6 +29,10 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
     try { setSettings(await invoke('studio.renderLightingSet', { patch })); setError(''); }
     catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
+  };
+  const ao = settings?.hybridAo;
+  const updateAo = (patch: Partial<HybridAoSceneSettings>) => {
+    if (ao) void update({ hybridAo: { ...ao, ...patch } });
   };
   return <StudioSection title="GI and direct lighting">
     {error && <StudioAlert tone="danger">{error}</StudioAlert>}
@@ -63,6 +67,52 @@ export default function RenderLightingControls({ projectPath }: { projectPath: s
               if (Number.isFinite(value) && value !== settings[key]) void update({ [key]: value });
             }} onKeyDown={event => { if(event.key === 'Enter') event.currentTarget.blur(); }}/>
         </StudioField>)}
+      {ao && <StudioSection title="LumaWeave Hybrid AO">
+        <StudioField label="Tracing" htmlFor="hybrid-ao-mode">
+          <StudioSelect id="hybrid-ao-mode" value={ao.mode} disabled={busy}
+            onChange={event => updateAo({ mode: event.target.value as HybridAoSceneSettings['mode'] })}>
+            <option value="off">Off</option>
+            <option value="auto">Automatic portable backend</option>
+            <option value="software">Software tracing</option>
+          </StudioSelect>
+        </StudioField>
+        {ao.mode !== 'off' && <>
+          <StudioAlert>Requires a complete finite presentation scene and certified material / numerical coverage. Streaming, planet, hidden or unsupported geometry may reject the view. Hardware RT is not automatically substituted.</StudioAlert>
+          <StudioField label="Coverage declaration" htmlFor="hybrid-ao-certified">
+            <StudioSelect id="hybrid-ao-certified" value={ao.certified ? 'yes' : 'no'} disabled={busy}
+              onChange={event => updateAo({ certified: event.target.value === 'yes' })}>
+              <option value="no">Not certified (disabled)</option>
+              <option value="yes">Author certifies scene and numerical bounds</option>
+            </StudioSelect>
+          </StudioField>
+          <StudioField label="Custom opaque providers" htmlFor="hybrid-ao-custom">
+            <StudioSelect id="hybrid-ao-custom" value={ao.customSourcesCertified ? 'yes' : 'no'} disabled={busy}
+              onChange={event => updateAo({ customSourcesCertified: event.target.value === 'yes' })}>
+              <option value="no">Reject unverified custom sources</option>
+              <option value="yes">Author certifies matching sources</option>
+            </StudioSelect>
+          </StudioField>
+          <StudioField label="Opacity" htmlFor="hybrid-ao-alpha">
+            <StudioSelect id="hybrid-ao-alpha" value={ao.alpha} disabled={busy}
+              onChange={event => updateAo({ alpha: event.target.value as HybridAoSceneSettings['alpha'] })}>
+              <option value="opaque">Opaque only</option><option value="cutout">Alpha cutouts</option>
+              <option value="transmission">Scalar transmission</option>
+            </StudioSelect>
+          </StudioField>
+          {([['divisor','Resolution divisor',1,32,1],['samples','Rays per receiver',1,16,1],
+            ['radius','Ray radius',.01,256,.25],['maxVisits','Max BVH visits',1,4096,1],
+            ['traceMegaWork','Ray work (million units)',1,4096,1],
+            ['geometryMiB','Geometry budget (MiB)',1,1024,1],['strength','AO strength',0,1,.05]] as const).map(([key,label,min,max,step]) =>
+              <StudioField key={key} label={label} htmlFor={'hybrid-ao-'+key}>
+                <StudioInput key={String(ao[key])} id={'hybrid-ao-'+key} type="number" defaultValue={ao[key]}
+                  min={min} max={max} step={step} disabled={busy}
+                  onBlur={event => {
+                    const value=event.target.valueAsNumber;
+                    if(Number.isFinite(value)&&value!==ao[key]) updateAo({ [key]: value });
+                  }} onKeyDown={event => { if(event.key==='Enter')event.currentTarget.blur(); }}/>
+              </StudioField>)}
+        </>}
+      </StudioSection>}
       <StudioAlert>{status}</StudioAlert>
     </>}
   </StudioSection>;
