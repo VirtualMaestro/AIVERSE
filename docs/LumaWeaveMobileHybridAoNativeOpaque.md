@@ -68,3 +68,42 @@ Changed files: `LumaWeaveHybridAoNativeOpaquePlan.h`,
 `LumaWeaveHybridAoGpuBuild.h`, `LumaWeaveHybridAoRendererCapture.h`,
 `HybridAoSceneHost.h`, GameClient diagnostics, existing lighting skill
 and handoff index.
+
+## Dedicated native acceleration owner and capped initial RHI builds
+
+Follow-up from `dea30011`. `HybridAoNativeOpaqueOwner` builds exactly one
+BLAS per unique staged chunk with float4-position stride and generated local
+indices, and one TLAS containing every plan instance. Opaque two-sided flags
+are preserved. The owner returns an encoded candidate carrying the current
+world/view/fence and the full triangle-validity buffer; it is deliberately
+NOT a certified native miss or HDR-ready scene. No reflection RT borrowing.
+
+The owner reserves the remaining requested-byte envelope in the shared GPU
+allocation ledger before allocation. New opt-in `initialBuildByteLimit`
+fields for fresh BLAS/TLAS descriptions enforce requested AS/scratch/instance
+bytes in the Metal/Vulkan backends, with exact-capacity one-shot TLAS builds;
+zero preserves existing callers. Metal checks BLAS sizes before allocation
+and TLAS descriptor ring before allocating it, then AS/scratch before those
+allocations. Vulkan checks BLAS AS plus conservatively rounded shared scratch
+and TLAS AS/scratch plus its rounded instance buffer. `initialBuildBytes`
+reports the conservative charged build envelope. Driver overhead, allocator
+block padding, and Vulkan's already retained device-wide shared scratch
+are not a measured physical VRAM cap. Failed/partial generations retain the
+reservation until proven completion and deferred destruction. The owner
+charges staging work plus triangle/instance logical AS work, not milliseconds.
+
+Three immutable generations are bounded by fences. Reuse requires the exact
+static scene revision, source namespace, ordered chunk identities, buffer
+ranges and ordered instance transforms/flags, not a hash or a camera match.
+Reuse pins the generation through the new submission; no update, refit,
+compaction or overwrite. Failed and obsolete completed slots retire with
+charges held through the backend destruction fence; no CPU waits. Full idle
+is required for forced shutdown/quarantine release. No GPU readback.
+
+The owner is a standalone explicit API in this stage. No production host
+allocates it or selects its candidate. Next: GPU global validity reduction
+and a conservative native opaque ray query/evidence kernel; then integrate
+under separate budgets with the existing software fallback. No build/test
+run, physical GPU acceptance, or main merge. Changed files: RHI descriptions,
+Metal/Vulkan initial-build budget paths, native plan/owner, this handoff and
+lighting skill.

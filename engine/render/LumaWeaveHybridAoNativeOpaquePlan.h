@@ -18,7 +18,7 @@ struct HybridAoNativeOpaqueInstance {
  gfx::AccelInstance instance{}; // BLAS handle supplied by the future owner
 };
 struct HybridAoNativeOpaquePlan {
- uint64_t sourceId{},sceneToken{},submissionFence{},stagingBytes{},stagingWork{};
+ uint64_t sourceId{},sceneToken{},submissionFence{},stagingBytes{},stagingWork{},staticSceneRevision{};
  uint32_t triangles{};
  std::vector<HybridAoNativeOpaqueChunk> chunks;
  std::vector<HybridAoNativeOpaqueInstance> instances;
@@ -41,6 +41,7 @@ inline std::optional<HybridAoNativeOpaquePlan> makeHybridAoNativeOpaquePlan(
  for(float x:v.origin)if(x!=0.f)return std::nullopt;
  HybridAoNativeOpaquePlan p{};
  p.sourceId=v.sourceId;p.sceneToken=token;p.submissionFence=fence;
+ p.staticSceneRevision=v.staticSceneRevision==cert.geometryRevision?v.staticSceneRevision:0;
  p.chunks.reserve(v.chunks.size());p.instances.reserve(v.instances.size());
  std::map<uint64_t,uint32_t> chunks;
  constexpr std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};

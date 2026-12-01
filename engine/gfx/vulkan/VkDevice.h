@@ -143,6 +143,8 @@ struct VAccel {
     size_t bytes = 0, uncompactedBytes = 0, scratchBytes = 0;
     uint64_t primitives = 0;
     uint64_t buildSerial = 0;
+    uint64_t initialBuildByteLimit=0,initialBuildBytes=0;
+    bool initialBuildAttempted=false;
     size_t updateScratchBytes = 0;
     std::vector<uint32_t> primitiveCounts;       // per geometry: refit must match
     VkQueryPool compactQuery = VK_NULL_HANDLE;   // BLAS with kAccelAllowCompaction

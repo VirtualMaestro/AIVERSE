@@ -188,3 +188,9 @@ query evidence must reject globally invalid staging before using a miss.
 The current scene host remains software-only; plan readiness is diagnostic,
 not proof of hardware numerical equivalence or GPU execution. See
 `docs/LumaWeaveMobileHybridAoNativeOpaque.md`.
+
+The standalone native opaque owner now supports capped initial BLAS/TLAS
+builds, three fenced immutable generations, exact static-scene reuse and
+shared allocation-ledger accounting. Its candidate still carries per-triangle
+GPU validity words, not a complete native trace certificate. It is not wired
+into automatic AO backend selection yet; keep the software scene host active.

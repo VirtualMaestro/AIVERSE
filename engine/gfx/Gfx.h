@@ -801,11 +801,17 @@ struct BottomLevelAccelDesc {
     uint32_t geometryCount = 0;
     uint32_t flags = kAccelPreferFastTrace | kAccelAllowCompaction;
     const char* label = nullptr;
+    // Optional one-shot build envelope (AS + scratch; no update/compaction).
+    // Zero retains the existing unrestricted RHI contract.
+    uint64_t initialBuildByteLimit = 0;
 };
 struct TopLevelAccelDesc {
     uint32_t maxInstances = 0;   // capacity; builds with more instances are refused
     uint32_t flags = kAccelPreferFastTrace | kAccelAllowUpdate;
     const char* label = nullptr;
+    // Optional exact-capacity, single-build envelope: AS, scratch, instance
+    // descriptors. Rebuilding/refitting a capped TLAS is not supported.
+    uint64_t initialBuildByteLimit = 0;
 };
 // One TLAS instance. transform: row-major 3x4 object->world (rows 0..2 of the 4x4).
 // userId: 24 bits = Vulkan instanceCustomIndex / Metal userID (index into RtInstanceTable).
@@ -825,6 +831,7 @@ struct AccelStructureInfo {
     size_t uncompactedBytes = 0;
     uint64_t primitives = 0;   // BLAS triangles / TLAS instances of the last build
     uint64_t buildFence = 0;   // gpuSubmissionFence() of the last build/compaction
+    uint64_t initialBuildBytes = 0; // conservative requested bytes of capped initial build
 };
 // Cumulative backend counters; byte gauges are point in time.
 struct RayTracingStats {
