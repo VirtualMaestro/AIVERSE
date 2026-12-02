@@ -6,7 +6,8 @@
     ".github/workflows/ci.yml",
     "CMakeLists.txt",
     "tools/release/test_release.py",
-    "tests/libraries/CMakeLists.txt"
+    "tests/libraries/CMakeLists.txt",
+    "examples/native/strategy/SessionProbe.cpp"
   ],
   "traits": {
     "editable": false,
@@ -17,7 +18,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The Linux package test passes its CMake template directory to the unpacked MCP process. The standalone CTest consumer links its snapshot-delta target directly.",
+      "note": "The Linux package test passes its CMake template directory to the unpacked MCP process. The standalone CTest consumer links its snapshot-delta target directly. The native session example uses the actor rule block expected by the authority server.",
       "evidence": [
         "docs/agent-handoffs/linux-release-validation-initial.md"
       ]
@@ -96,12 +97,9 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "Combined macOS quick gate. 586 passed, 6 skipped, 0 failures (592 CTest entries). See the platform-specific checks in the linked handoffs.",
-      "evidence": [
-        "docs/evidence/dec02-main-delivery-mac.json",
-        "docs/agent-handoffs/dec02-integrated-mac.md"
-      ]
+      "status": "not_run",
+      "note": "Combined follow-up gate pending.",
+      "evidence": []
     },
     "handoff": {
       "status": "pass",
@@ -129,7 +127,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/dec02-main-delivery-mac.json"
-  ]
+  "test_reports": []
 }
