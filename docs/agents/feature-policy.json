@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "rtdeform-buffer-size": {"requires": [], "roadmap": {"system": "render", "id": "rtdeform-buffer-size"}, "api_paths": []},
     "voxel-headless-grid-options": {"requires": [], "roadmap": {"system": "build", "id": "voxel-headless-grid-options"}, "api_paths": []},
     "modelview-key-routing": {"requires": [], "roadmap": {"system": "render", "id": "modelview-key-routing"}, "api_paths": []},
     "windows-project-type-name": {"requires": [], "roadmap": {"system": "studio", "id": "windows-project-type-name"}, "api_paths": []},

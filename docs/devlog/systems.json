@@ -3763,6 +3763,16 @@
           "text": "Восстановить клавиши просмотра модели.",
           "textEn": "The material, variant, pause and team keys are evaluated outside the Space loop."
         },
+        {
+          "id": "rtdeform-buffer-size",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Проверять размер буфера деформации до выделения",
+          "titleEn": "Check deformation buffer size before allocation",
+          "text": "Проверять размер буфера деформации до выделения.",
+          "textEn": "The vertex byte count uses a wide intermediate on every architecture."
+        },
         {"id": "render-frame-perf", "status": "in-progress", "title": "Тени и время кадра в музее", "titleEn": "Museum shadows and frame timing"},
         {"id": "model-virtual-texture-streaming", "status": "in-progress", "title": "Стриминг текстур музейных материалов", "titleEn": "Streaming museum material textures"},
         {
