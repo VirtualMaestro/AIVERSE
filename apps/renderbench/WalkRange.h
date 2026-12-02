@@ -117,7 +117,7 @@ struct WalkRange {
         render::Animator animator;
         render::Pose pose;
         std::vector<render::mat4> world, standWorld;
-        std::vector<uint8_t> hidden, standHidden;
+        std::vector<uint8_t> hidden, standHidden, standMaterialMask;
         int idle = -1, walk = -1, fire = -1, reload = -1;
         int muzzleNode = -1;
         render::float3 muzzleOffset{0, 0, 0};   // model space (or relative to muzzleNode)
@@ -294,6 +294,11 @@ struct WalkRange {
         wp.hidden = nodeMask(w["hideNodes"]);
         wp.standHidden = nodeMask(w["standHideNodes"]);
         for (size_t i = 0; i < wp.hidden.size(); ++i) wp.standHidden[i] |= wp.hidden[i];
+        for (const auto& hiddenMaterial : w["standHideMaterials"].items()) {
+            if (wp.standMaterialMask.empty()) wp.standMaterialMask.assign(m.materials.size(), 1);
+            for (size_t i = 0; i < m.materials.size(); ++i)
+                if (m.materials[i].name == hiddenMaterial.str()) wp.standMaterialMask[i] = 0;
+        }
         const Json& clips = w["clips"];
         auto clip = [&](const char* key) { return clips.has(key) ? m.findClip(clips.getStr(key)) : -1; };
         wp.idle = clip("idle"); wp.walk = clip("walk"); wp.fire = clip("fire"); wp.reload = clip("reload");
@@ -424,9 +429,17 @@ struct WalkRange {
     void initSound() {
         try {
             sound.init();
-            const char* bank = range_content::kSoundBank;
+            const auto read = BenchStreaming::reader(sceneRoot);
+            Json bank = Json::parse(range_content::kSoundBank);
+            std::string actions;
+            if (read("audio/actions.json", actions)) {
+                Json sounds = bank["sounds"];
+                const Json overrides = Json::parse(actions);
+                for (const auto& [name, def] : overrides.members()) sounds.set(name, def);
+                bank.set("sounds", std::move(sounds));
+            }
             std::string err;
-            soundReady = sound.loadBank(Json::parse(bank), [](const std::string&, std::string&) { return false; }, &err);
+            soundReady = sound.loadBank(bank, read, &err);
             if (!soundReady) std::fprintf(stderr, "range: audio bank: %s\n", err.c_str());
             if (!sound.deviceOpen()) std::fprintf(stderr, "range: no audio device (%s)\n", sound.deviceError().c_str());
         } catch (const std::exception& e) { std::fprintf(stderr, "range: audio: %s\n", e.what()); soundReady = false; }
@@ -439,13 +452,12 @@ struct WalkRange {
     }
 
     // ---------------------------------------------------------------- input (Bench::walkEvent, before light switches)
-    // E belongs to the range while the pistol is held or the visitor stands at the counter looking
-    // at the weapon; otherwise it stays with the light switches. Click and R only while holding.
-    bool lookingAtStand = false;
+    // E belongs to the range while holding the item or within reach of its position on the counter. Click and R only while holding.
+    bool atPickupStand = false;
     bool event(const platform::Event& e) {
         if (!enabled) return false;
         using platform::EventType;
-        if (e.type == EventType::KeyDown && !e.repeat && e.key == platform::Key::E && (held || lookingAtStand)) { pendingUse = true; return true; }
+        if (e.type == EventType::KeyDown && !e.repeat && e.key == platform::Key::E && (held || atPickupStand)) { pendingUse = true; return true; }
         if (e.type == EventType::KeyDown && !e.repeat && e.key == platform::Key::R && held) { pendingReload = true; return true; }
         if (e.type == EventType::MouseDown && e.button == 0 && platform::pointerLocked() && held) { pendingTrigger = true; return true; }
         return false;
@@ -468,11 +480,10 @@ struct WalkRange {
 #endif
         {
             const auto* item = sim->world().tryGetConst<lg::StationItemComponent>(ids.shooter);
-            const render::float3 stand = hall.point(fl3(item->stand)), toStand = stand - eye;
+            const render::float3 stand = hall.point(fl3(item->stand));
             const float flat = std::hypot(stand.x - feet.x, stand.z - feet.z);
-            lookingAtStand = !walk.flying && flat <= fl(item->pickupRadius) &&
-                             lib::mechanics::insideStationZone(*item, fx3(hall.local(feet))) &&
-                             render::dot(render::normalize(toStand), forward) > std::cos(0.6f);
+            atPickupStand = !walk.flying && flat <= fl(item->pickupRadius) &&
+                             lib::mechanics::insideStationZone(*item, fx3(hall.local(feet)));
         }
         accumulator = std::min(accumulator + double(dt), 0.25);
         World& w = sim->world();
@@ -575,7 +586,9 @@ struct WalkRange {
         const bool nowHeld = w.tryGetConst<lg::StationItemComponent>(ids.shooter)->held;
         if (in.lastAction != lg::StationItemAction::None) {
             ++pickups;
-            play("range_pickup");
+            if (in.lastAction == lg::StationItemAction::PickedUp) play("range_pickup");
+            else if (in.lastAction == lg::StationItemAction::PutBack)
+                play(sound.find("range_putdown") != audio::kNoSound ? "range_putdown" : "range_pickup");
             if (heldWeapon >= 0 && in.lastAction == lg::StationItemAction::PickedUp) {
                 auto& wp = weapons[size_t(heldWeapon)];
                 if (wp.idle >= 0) { render::Animator::Play p; p.fade = 0; p.restart = true; wp.animator.play(0, wp.idle, p); }
@@ -655,6 +668,7 @@ struct WalkRange {
             } else {
                 md.world = wp.stand;
                 md.nodeWorld = &wp.standWorld;
+                if (!wp.standMaterialMask.empty()) md.materialMask = &wp.standMaterialMask;
             }
             r.drawModel(md);
         }
