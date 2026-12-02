@@ -3608,6 +3608,16 @@
         "Keep the web build size under control."
       ],
       "roadmap": [
+        {
+          "id": "voxel-headless-grid-options",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Обрабатывать параметры сетки для воксельных проектов",
+          "titleEn": "Handle grid options for voxel projects",
+          "text": "Обрабатывать параметры сетки для воксельных проектов.",
+          "textEn": "Headless dump and benchmarks check whether a grid exists."
+        },
         {"id": "renderbench-loading-screen", "status": "in-progress", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup"},
         {
           "id": "minimap-background-packaging",
