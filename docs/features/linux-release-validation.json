@@ -97,9 +97,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Combined follow-up gate pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Maintainer-approved aggregate acceptance across Mac attempts, local match tests, and hosted Linux runs. Both Mac exceptions are documented.",
+      "evidence": [
+        "docs/evidence/dec02-ci-hosted-acceptance.json",
+        "docs/agent-handoffs/linux-release-validation-initial.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -127,5 +130,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/dec02-ci-hosted-acceptance.json"
+  ]
 }
