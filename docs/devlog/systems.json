@@ -3197,6 +3197,16 @@
           "textEn": "Windows asks before sign-out and closes the Studio host on session end."
         },
         {
+          "id": "studio-windows-worker-lifetime",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Дождаться фоновых операций при закрытии Studio",
+          "titleEn": "Wait for Studio workers before shutdown",
+          "text": "Дождаться фоновых операций при закрытии Studio.",
+          "textEn": "Windows waits for background work before releasing the Studio session."
+        },
+        {
           "status": "in-progress",
           "target": null,
           "title": "Studio на Windows",
