@@ -3207,6 +3207,16 @@
           "textEn": "Windows waits for background work before releasing the Studio session."
         },
         {
+          "id": "windows-project-type-name",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Обновить подписи файлов проектов Windows",
+          "titleEn": "Update Windows project file labels",
+          "text": "Обновить подписи файлов проектов Windows.",
+          "textEn": "Explorer identifies the project file type and the registering application."
+        },
+        {
           "status": "in-progress",
           "target": null,
           "title": "Studio на Windows",

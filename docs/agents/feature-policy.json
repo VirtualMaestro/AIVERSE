@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "windows-project-type-name": {"requires": [], "roadmap": {"system": "studio", "id": "windows-project-type-name"}, "api_paths": []},
     "studio-windows-worker-lifetime": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-worker-lifetime"}, "api_paths": []},
     "studio-windows-session-end": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-session-end"}, "api_paths": []},
     "museum-walk-controls": {"requires": [], "roadmap": {"system": "inputflow", "id": "museum-walk-controls"}, "api_paths": []},
