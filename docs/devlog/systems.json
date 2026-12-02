@@ -3628,6 +3628,16 @@
           "text": "Сохранять браузерные данные без перекрывающихся вызовов.",
           "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
         },
+        {
+          "id": "linux-release-validation",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Проверять шаблоны из установленного каталога Linux",
+          "titleEn": "Check Linux templates against the installed catalog",
+          "text": "Проверять шаблоны из установленного каталога Linux.",
+          "textEn": "Packaged MCP resolves its resources and uses the configured external templates. ARM64 CI records a backtrace if the ray-query regression fails."
+        },
         {"id": "renderbench-loading-screen", "status": "in-progress", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup"},
         {
           "id": "minimap-background-packaging",
