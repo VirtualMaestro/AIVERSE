@@ -3636,7 +3636,7 @@
           "title": "Проверять шаблоны из установленного каталога Linux",
           "titleEn": "Check Linux templates against the installed catalog",
           "text": "Проверять установленные шаблоны и нативный пример сетевой сессии.",
-          "textEn": "Packaged MCP resolves its resources and uses the configured external templates. The native session fixture follows the actor rules schema. ARM64 CI records a backtrace if the ray-query regression fails."
+          "textEn": "Packaged MCP resolves its resources and uses the configured external templates. The native session fixture follows the actor rules schema. The arm64 software runner tests the Vulkan fallback. Linux x64 retains ray-query coverage."
         },
         {"id": "renderbench-loading-screen", "status": "in-progress", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup"},
         {
