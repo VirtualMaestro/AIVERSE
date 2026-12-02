@@ -3618,6 +3618,16 @@
           "text": "Обрабатывать параметры сетки для воксельных проектов.",
           "textEn": "Headless dump and benchmarks check whether a grid exists."
         },
+        {
+          "id": "web-idbfs-flush",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Сохранять браузерные данные без перекрывающихся вызовов",
+          "titleEn": "Serialize browser save flushes",
+          "text": "Сохранять браузерные данные без перекрывающихся вызовов.",
+          "textEn": "Overlapping IndexedDB flush requests schedule a single follow-up flush."
+        },
         {"id": "renderbench-loading-screen", "status": "in-progress", "title": "Быстрый вход в музей", "titleEn": "Faster museum startup"},
         {
           "id": "minimap-background-packaging",
