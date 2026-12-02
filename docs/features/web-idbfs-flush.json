@@ -100,9 +100,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Combined macOS quick gate. 586 passed, 6 skipped, 0 failures (592 CTest entries). See the platform-specific checks in the linked handoffs.",
+      "evidence": [
+        "docs/evidence/dec02-main-delivery-mac.json",
+        "docs/agent-handoffs/dec02-integrated-mac.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -130,5 +133,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/dec02-main-delivery-mac.json"
+  ]
 }
