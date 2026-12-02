@@ -3187,6 +3187,16 @@
       ],
       "roadmap": [
         {
+          "id": "studio-windows-session-end",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Подтверждать выход при несохранённом проекте",
+          "titleEn": "Confirm sign-out with unsaved edits",
+          "text": "Подтверждать выход при несохранённом проекте.",
+          "textEn": "Windows asks before sign-out and closes the Studio host on session end."
+        },
+        {
           "status": "in-progress",
           "target": null,
           "title": "Studio на Windows",
