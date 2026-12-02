@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "modelview-key-routing": {"requires": [], "roadmap": {"system": "render", "id": "modelview-key-routing"}, "api_paths": []},
     "windows-project-type-name": {"requires": [], "roadmap": {"system": "studio", "id": "windows-project-type-name"}, "api_paths": []},
     "studio-windows-worker-lifetime": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-worker-lifetime"}, "api_paths": []},
     "studio-windows-session-end": {"requires": [], "roadmap": {"system": "studio", "id": "studio-windows-session-end"}, "api_paths": []},

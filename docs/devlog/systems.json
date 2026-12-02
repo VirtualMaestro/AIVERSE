@@ -3743,6 +3743,16 @@
       "nameEn": "Rendering and materials",
       "doc": "docs/models.md",
       "roadmap": [
+        {
+          "id": "modelview-key-routing",
+          "status": "in-progress",
+          "date": "2026-12-02",
+          "target": null,
+          "title": "Восстановить клавиши просмотра модели",
+          "titleEn": "Restore model viewer shortcuts",
+          "text": "Восстановить клавиши просмотра модели.",
+          "textEn": "The material, variant, pause and team keys are evaluated outside the Space loop."
+        },
         {"id": "render-frame-perf", "status": "in-progress", "title": "Тени и время кадра в музее", "titleEn": "Museum shadows and frame timing"},
         {"id": "model-virtual-texture-streaming", "status": "in-progress", "title": "Стриминг текстур музейных материалов", "titleEn": "Streaming museum material textures"},
         {
