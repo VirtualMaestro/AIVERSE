@@ -5,7 +5,8 @@
   "changed_paths": [
     ".github/workflows/ci.yml",
     "CMakeLists.txt",
-    "tools/release/test_release.py"
+    "tools/release/test_release.py",
+    "tests/libraries/CMakeLists.txt"
   ],
   "traits": {
     "editable": false,
@@ -16,7 +17,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The Linux package test passes its CMake template directory to the unpacked MCP process.",
+      "note": "The Linux package test passes its CMake template directory to the unpacked MCP process. The standalone CTest consumer links its snapshot-delta target directly.",
       "evidence": [
         "docs/agent-handoffs/linux-release-validation-initial.md"
       ]
