@@ -3785,6 +3785,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "web-render-scale",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Ограничение разрешения рендера на телефонах и планшетах в вебе, как на Android",
+          "titleEn": "Web limits the render resolution on phones and tablets like Android",
+          "text": "Ограничение разрешения рендера на телефонах и планшетах в вебе, как на Android.",
+          "textEn": "On a phone or tablet the web canvas is rendered with a short side of at most 720 px (540 px on weak GPUs) and scaled up by the browser."
+        },
+        {
           "id": "web-touch-at-start",
           "status": "in-progress",
           "date": "2026-12-03",
