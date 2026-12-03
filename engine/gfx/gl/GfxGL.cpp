@@ -189,7 +189,13 @@ public:
         info_.backend = flavor;
         info_.clipDepthZeroToOne = false;
         const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-        const char* v = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+#if defined(__EMSCRIPTEN__)
+        // Browsers mask GL_RENDERER ("WebKit WebGL"). The name GpuTier.h matches needs this extension;
+        // without it the masked name stays.
+        if (emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(), "WEBGL_debug_renderer_info"))
+            if (const char* u = reinterpret_cast<const char*>(glGetString(0x9246 /* UNMASKED_RENDERER_WEBGL */))) r = u;
+#endif
+        const char* v =reinterpret_cast<const char*>(glGetString(GL_VERSION));
         info_.name = std::string(flavor == Backend::GL33 ? "GL33 " : "GLES3 ") + (r ? r : "?") + " / " + (v ? v : "?");
         glGenVertexArrays(1, &vao_);
         glBindVertexArray(vao_);
