@@ -2,10 +2,12 @@
 #include "../PlatformCommon.h"
 #include "../Plugins.h"
 #include "../../gfx/Gfx.h"
+#include "../../gfx/GpuTier.h"
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -216,6 +218,8 @@ EMSCRIPTEN_WEBGL_CONTEXT_HANDLE g_ctx = 0;
 bool g_contextLost = false;
 bool g_contextRestorePending = false;
 bool g_initialized = false;
+bool g_mobile = false;    // phone or tablet, known at start (run()); a touch laptop is not mobile
+bool g_weakGpu = false;   // gfx::isWeakMobileGpu: 540 render lines instead of 720
 // A lost context that is never restored (the browser's GPU process crashed and
 // WebGL is blocked until restart) would leave a blank canvas: after a grace
 // period, tell the player what happened.
@@ -295,6 +299,14 @@ void updateSize() {
     double cssW = 0, cssH = 0;
     emscripten_get_element_css_size(kCanvas, &cssW, &cssH);
     double dpr = S.cfg.highDpi ? emscripten_get_device_pixel_ratio() : 1.0;
+    // Render resolution, the rule of Android's applyRenderScale: on phones and tablets the short side is at
+    // most 720 px (540 on weak GPUs) and the browser scales the canvas up. A dpr 3 phone otherwise fills
+    // 2.3 Mpx a frame. AIVERSE_RENDER_SCALE=<0.25..1> overrides (1 = native).
+    if (const double shortSide = std::min(cssW, cssH) * dpr; shortSide > 0) {
+        double s = g_mobile ? std::min(1.0, (g_weakGpu ? 540.0 : 720.0) / shortSide) : 1.0;
+        if (const char* e = std::getenv("AIVERSE_RENDER_SCALE"); e && *e) s = std::clamp(std::atof(e), 0.25, 1.0);
+        dpr *= s;
+    }
     S.winW = float(cssW); S.winH = float(cssH); S.scale = float(dpr);
     S.fbW = int(cssW * dpr); S.fbH = int(cssH * dpr);
     emscripten_set_canvas_element_size(kCanvas, S.fbW, S.fbH);
@@ -478,7 +490,7 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     // Phones and tablets are known before init, so the first quality defaults already use the mobile
     // tiers. A touch laptop has a fine primary pointer: it stays a desktop until its first touch event.
     if (EM_ASM_INT({ return navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches ? 1 : 0; }))
-        S.touch = true;
+        g_mobile = S.touch = true;
     updateSize();
     aiverse_web_clipboard_init();
     aiverse_web_plugins_init();
@@ -520,6 +532,8 @@ void startAfterStorage() {
         emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2: unable to initialize graphics device");
         return;
     }
+    // The GPU name is known only now: weak phones get the lower resolution before the renderers size their targets.
+    if (g_mobile && gfx::isWeakMobileGpu(g_device->info().name)) { g_weakGpu = true; updateSize(); }
     if (S.cb.init) S.cb.init(*g_device);
     g_initialized = true;
 #if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
