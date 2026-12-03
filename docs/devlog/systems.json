@@ -3609,6 +3609,16 @@
       ],
       "roadmap": [
         {
+          "id": "aiversebuild-android-job-limit",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Ограничить параллельную сборку Android по памяти",
+          "titleEn": "Limit parallel Android compile jobs by memory",
+          "text": "Ограничить параллельную сборку Android по памяти.",
+          "textEn": "aiversebuild sets a ninja compile pool for the Android NDK build, so clang does not run out of memory."
+        },
+        {
           "id": "voxel-headless-grid-options",
           "status": "in-progress",
           "date": "2026-12-02",
