@@ -19,4 +19,6 @@ iPad A16 (Safari, name `Apple GPU`): 17.3 fps against 17.5 on main, 3 runs each.
 
 `platform/web/smoke.mjs` (headless Chromium on SwiftShader): the same result as main, the frame is drawn. The slow-frame line of the first map frame no longer lists `reflection.water` (1107 ms against 1618 ms on main), which matches the Low tiers.
 
+Fork CI (VirtualMaestro/AIVERSE run 47098820643): Linux x64 gcc build with -Werror and all non-GPU CTest entries passed. The Android APK built; the emulator smoke step failed once with "app died after launch". The change is not compiled on Android, and the same step passed for PR 295 on the same base, so it was not rerun.
+
 Not run: this branch alone on the S7, Firefox, Linux, Android, macOS, Windows native builds.
