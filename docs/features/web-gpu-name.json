@@ -70,7 +70,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Web Release build on Windows and runs in Chrome on a OnePlus Nord 2. The change is inside __EMSCRIPTEN__; other builds were not run.",
+      "note": "Web Release build on Windows; Chrome on a OnePlus Nord 2, Safari on an iPad, headless Chromium smoke. The change is inside __EMSCRIPTEN__; macOS and Windows native were not run.",
       "evidence": []
     },
     "dependencies": {
