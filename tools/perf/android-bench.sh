@@ -26,8 +26,10 @@ if [ -z "$PROJECT" ]; then
   NAME=skirmish
   if [ $BUILD = 1 ]; then
     PY="$(command -v python3 || command -v python)"
-    TPL="${AIVERSE_TEMPLATES_DIR:-$("$PY" "$ROOT/tools/pkg/fetch_templates.py" | tail -1)}" || { echo "cannot install the template packages"; exit 1; }
+    # fetch_templates.py prints only the folder on stdout (progress goes to stderr)
+    TPL="${AIVERSE_TEMPLATES_DIR:-$("$PY" "$ROOT/tools/pkg/fetch_templates.py")}"
     PROJECT="$TPL/skirmish"
+    [ -f "$PROJECT/game.json" ] || { echo "cannot install the template packages (no $PROJECT/game.json)"; exit 1; }
   fi
 else
   case "$PROJECT" in /*|[A-Za-z]:*) ;; *) PROJECT="$ROOT/$PROJECT";; esac
