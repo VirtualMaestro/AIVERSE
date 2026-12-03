@@ -72,7 +72,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Web Release build on Windows and runs in Chrome on a OnePlus Nord 2 and Safari on an iPad. Other builds compile the same code as before (the switch is a compile-time constant).",
+      "note": "Web Release build on Windows; Chrome on a OnePlus Nord 2, Safari on an iPad, headless Chromium smoke. Other builds compile the same checks as before (compile-time constant). macOS and Windows native were not run.",
       "evidence": []
     },
     "dependencies": {

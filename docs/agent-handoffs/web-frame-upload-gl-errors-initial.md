@@ -12,6 +12,14 @@ Implementation paths: engine/gfx/gl/GfxGL.cpp.
 Verification at 86678c5ae (built before a comment-only amend): Web Release build on Windows 11 (emsdk 6.0.13), skirmish map 0, `--spectate`, `AIVERSE_TERRAIN=medium`, 45 s.
 - OnePlus Nord 2 (Chrome, Mali-G77), 3 runs each, interleaved: main 11.0 fps (10.0-12.4), frame callback 88 ms; this branch 22.5 fps (22.2-22.9), 42 ms.
 - iPad A16 (Safari): 18.0 fps (2 runs) against 17.5 on main. `getError` costs nothing measurable in Safari.
-- In a local test build with a call counter, steady-state `glGetError` calls went from about 220 per second to under 1.
+- Local test build (these lines plus the touch detection, the GPU name, a render scale and a `glGetError` counter), Nord 2, 3 runs each:
+  - all checks as on main: 12.1 fps with the mobile tiers, 10.4 fps with the desktop tiers, about 215 `getError` calls per second;
+  - checks kept on `createBuffer` only: 24.2 fps, about 90 calls per second;
+  - no checks on the two paths (this change): 36.2 fps with the mobile tiers, 21.9 fps with the desktop tiers, 0.3 calls per second;
+  - no checks at all in `GfxGL.cpp`: 35.9 fps.
+- `platform/web/smoke.mjs` (headless Chromium on SwiftShader): the same result as main; the frame shows the minimap, the UI and particles.
 
-Not run: Firefox, desktop browsers with this branch, Linux, Android, macOS, Windows native builds. A GL error on these two paths is no longer attributed to the call on web; the next checked section drains it and logs it once as a stale error.
+Not run: Firefox, desktop browsers with this branch, Linux, Android, macOS, Windows native builds. Risks on web:
+- A GL error on these two paths is no longer attributed to the call; the next checked section drains it and logs it once as a stale error.
+- An out-of-memory `glBufferData` returns a valid handle.
+- The per-frame drain used to clear errors raised by any other GL call once a frame. They now stay queued until the next drain, and the two checks that do not drain first (`beginRenderTargets`, the MSAA resolve in `endPass`) would see them.
