@@ -1,6 +1,6 @@
 # Detect phones and tablets at web start
 
-PR pending. On web `platform::isTouchDevice()` became true only in the first touch event, after `GameClient::init` had already picked the quality tiers, so phones and tablets got the desktop tiers.
+PR 295. On web `platform::isTouchDevice()` became true only in the first touch event, after `GameClient::init` had already picked the quality tiers, so phones and tablets got the desktop tiers.
 
 Implementation paths: engine/platform/web/PlatformWeb.cpp, apps/client/GameClient.cpp.
 
@@ -9,6 +9,11 @@ Implementation paths: engine/platform/web/PlatformWeb.cpp, apps/client/GameClien
 
 Verification at 416016d21: Web Release build with `aiversebuild` inputs on Windows 11 (emsdk 6.0.13), skirmish map 0, `--spectate`, `AIVERSE_TERRAIN=medium`, 45 s, 3 runs each.
 - OnePlus Nord 2 (Chrome, Mali-G77): main 12.3 fps (10.1-12.9), this branch 11.2 fps (11.1-11.3).
+- iPad A16 (Safari): main 17.5 fps (17.3-17.6), this branch 21.6 fps (21.3-21.6).
 - Galaxy S7 (Chrome, Mali-T880): main and this branch both lose the WebGL2 context on the first map frame. The GPU name is still masked there, so the weak GPU tier cannot apply.
 
-Not run: Safari on iOS with this build, desktop browsers, a touch laptop, Linux, Android, macOS, Windows native builds. The non-web branch of the `GameClient.cpp` change keeps the old condition.
+`platform/web/smoke.mjs` (headless Chromium on SwiftShader, no touch) gives the same result on main and on this branch: the frame is drawn, and the only console error is the `[pack] mounted` line of a packed build, which main logs too.
+
+Fork CI (VirtualMaestro/AIVERSE run 47098810810): Linux x64 gcc build with -Werror and all non-GPU CTest entries passed.
+
+Not run: an iPhone with this build, desktop browsers with touch, a touch laptop, Linux, Android, macOS, Windows native builds. The non-web branch of the `GameClient.cpp` change keeps the old condition.
