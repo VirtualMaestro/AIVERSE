@@ -72,7 +72,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Web Release build in desktop Chrome on Windows 11 only. Not run: phones, Firefox, Safari, native GL/Vulkan/Metal, Linux, macOS.",
+      "note": "Web Release build: desktop Chrome on Windows 11, Safari on an iPad and an iPhone 8, Chrome on a Galaxy S7 and a Galaxy J5. Fork CI: web and Linux x64 gcc. Not run: Firefox, native GL/Vulkan/Metal, macOS.",
       "evidence": []
     },
     "dependencies": {
