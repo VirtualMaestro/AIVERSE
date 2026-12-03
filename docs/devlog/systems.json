@@ -3840,6 +3840,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "light-grid-pcf-link-time",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Сборка освещённых GL-программ в Chrome без 30-секундной линковки",
+          "titleEn": "Lit GL programs link in seconds in Chrome instead of 30 s",
+          "text": "Сборка освещённых GL-программ в Chrome без 30-секундной линковки.",
+          "textEn": "The light grid PCF loop has no continue in its outer loop, so Chrome on Windows links each lit WebGL2 program in 3-8 s instead of about 33 s."
+        },
+        {
           "id": "modelview-key-routing",
           "status": "done",
           "date": "2026-12-02",
