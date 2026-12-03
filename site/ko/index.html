@@ -22,7 +22,7 @@
 <body>
 <header class="top">
 <nav class="wrap" aria-label="Main menu">
-<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><img class="wordmark" src="{{B}}brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
 <div class="menu">
 <a href="#systems">Systems</a>
 <a href="#genres">Genres</a>
@@ -37,34 +37,28 @@
 </header>
 
 <main>
-<section class="hero wrap">
-<div class="chips">
-<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">결정론적 시뮬레이션</span><span class="chip chip-ink">MCP, 에이전트</span><!--RELEASE_CHIP-->
-</div>
-<h1>모든 장르의 게임을 처음부터 짜지 않고 <span class="mark">기술합니다</span></h1>
-<div class="hero-row">
-<p>AIVERSE는 게임이 데이터 폴더이고 AI 에이전트가 MCP로 그것을 만드는 엔진입니다: 규칙, 레벨, UI, 이펙트, 밸런스, 그리고 6개 플랫폼용 빌드까지.</p>
+<section class="atrium" aria-labelledby="engine-title">
+<video muted loop playsinline preload="none" poster="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-917e18901a75.jpg" data-src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-917e18901a75.mp4" aria-hidden="true"></video>
+<div class="wrap atrium-inner">
+<div class="atrium-copy">
+<div class="atrium-label">게임 엔진 <span> / </span> C++20 <span> / </span> MIT</div>
+<h1 id="engine-title"><img src="{{B}}brand/wordmark-light.svg" width="734" height="108" alt="AIVERSE"></h1>
+<p>햇살이 비치는 아트리움부터 참나무 잎맥까지 AIVERSE 박물관을 둘러보세요.</p>
 <div class="actions">
-<a class="btn btn-ink" href="#start">첫 게임 만들기</a>
-<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+<a class="btn btn-accent" href="releases.html">엔진 다운로드 ↓</a>
+<a class="btn btn-line-light" data-standalone href="../demos/museum/index.html">브라우저에서 열기 ↗</a>
 </div>
+<div class="museum-downloads"><span>데모 다운로드</span>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-MACRO-macOS-arm64.zip">macOS · Apple Silicon ↓</a>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-Windows-x64.zip">Windows · x64 ↓</a></div>
 </div>
-<div class="hero-visual">
-<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="AIVERSE에서 에이전트가 만든 스플라인 도로와 블록이 있는 도시" width="1280" height="800"></figure>
-<div class="console" aria-label="에이전트 세션 예시">
-<div class="console-head"><span class="dot"></span>에이전트, aiversemcp, 세션 예시</div>
-<div class="console-body">
-<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
-<div><b>›</b> map_generate <i>플레이어 2명, 128×128</i></div>
-<div><b>›</b> rules_lint <em>ok, 오류 0개</em></div>
-<div><b>›</b> scenario_run <i>튜토리얼</i> <em>모든 검사 통과</em></div>
-<div><b>›</b> balance_matrix <i>봇 대전</i></div>
-<div><b>›</b> build_start <i>ios, android, web</i></div>
+<div class="atrium-footer">
+<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>나무속으로 ↗</span></a>
+<button type="button" data-pause="일시 정지" data-play="재생" aria-label="재생">▶</button>
 </div>
-</div>
-<p class="shot-caption">aiverse-roads와 aiverse-city-blocks 스킬로 에이전트가 만든 도시</p>
 </div>
 </section>
+<script src="../atrium.js" defer></script>
 
 <section class="facts" aria-label="숫자로 보기">
 <div class="wrap">
@@ -112,6 +106,7 @@
 <p class="eyebrow">엔진의 작동 방식</p>
 <h2 class="h2">하나의 게임을 둘러싼 세 기둥</h2>
 <img src="../favicon.svg" width="300" height="284" alt="AIVERSE 마크: 마름모를 둘러싼 세 팔">
+<a class="eyebrow" href="brand.html">{{brandTitle}} ↗</a>
 </div>
 <div class="grid">
 <article class="card"><span class="tag">01 데이터</span><h3 class="h3">프로젝트는 텍스트</h3><p>game.json, rules.json, 레벨, UI, 오디오, 이펙트는 모두 읽을 수 있는 파일입니다. 바이너리 씬이 없으므로 사람과 에이전트가 같은 것을 편집합니다.</p></article>
@@ -280,11 +275,11 @@
 </div>
 </div>
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
+<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="{{B}}brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
 <div class="foot-cols">
 <div><span>엔진</span><a href="#pillars">기능</a><a href="#genres">장르</a><a href="#templates">템플릿</a></div>
 <div><span>개발자</span><a href="docs.html">문서</a><a href="devlog.html">개발 로그</a><a href="roadmap.html">로드맵</a><a href="releases.html">릴리스</a></div>
-<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a><a href="brand.html">{{brandTitle}}</a></div>
 </div>
 <small>AIVERSE, MIT 라이선스</small>
 </div>
