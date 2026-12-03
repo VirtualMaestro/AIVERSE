@@ -3609,6 +3609,16 @@
       ],
       "roadmap": [
         {
+          "id": "android-bench-windows",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Запускать android-bench на Windows и с шаблоном skirmish",
+          "titleEn": "Run android-bench on Windows and with the skirmish template",
+          "text": "Запускать android-bench на Windows и с шаблоном skirmish.",
+          "textEn": "android-bench finds skirmish in the template packages, runs in Git Bash on Windows and picks the device from ANDROID_SERIAL."
+        },
+        {
           "id": "voxel-headless-grid-options",
           "status": "in-progress",
           "date": "2026-12-02",
