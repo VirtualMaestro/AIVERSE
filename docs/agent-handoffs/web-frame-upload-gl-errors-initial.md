@@ -1,6 +1,6 @@
 # Skip glGetError on per-frame GL uploads on WebGL
 
-PR pending. WebGL `getError` is a synchronous round trip to the browser's GPU process. Three callers reach it every frame: the minimap and the particle slots through the void `updateTexture` (4 calls per upload), and the UI geometry through `createBuffer` (2 calls per buffer). In a Chrome CPU profile it was 77% of the engine's frame callback.
+PR 297. WebGL `getError` is a synchronous round trip to the browser's GPU process. Three callers reach it every frame: the minimap and the particle slots through the void `updateTexture` (4 calls per upload), and the UI geometry through `createBuffer` (2 calls per buffer). In a Chrome CPU profile it was 77% of the engine's frame callback.
 
 Implementation paths: engine/gfx/gl/GfxGL.cpp.
 
@@ -19,7 +19,9 @@ Verification at 86678c5ae (built before a comment-only amend): Web Release build
   - no checks at all in `GfxGL.cpp`: 35.9 fps.
 - `platform/web/smoke.mjs` (headless Chromium on SwiftShader): the same result as main; the frame shows the minimap, the UI and particles.
 
-Not run: Firefox, desktop browsers with this branch, Linux, Android, macOS, Windows native builds. Risks on web:
+Fork CI (VirtualMaestro/AIVERSE run 47106407317): Linux x64 gcc build with -Werror and all non-GPU CTest entries passed. Android: the NDK arm64 native library compiled; the APK step did not finish in two attempts (Maven answered 429, then the hosted runner lost communication), so the emulator smoke did not run.
+
+Not run: Firefox, desktop browsers with this branch, Android emulator smoke, macOS, Windows native builds. Risks on web:
 - A GL error on these two paths is no longer attributed to the call; the next checked section drains it and logs it once as a stale error.
 - An out-of-memory `glBufferData` returns a valid handle.
 - The per-frame drain used to clear errors raised by any other GL call once a frame. They now stay queued until the next drain, and the two checks that do not drain first (`beginRenderTargets`, the MSAA resolve in `endPass`) would see them.
