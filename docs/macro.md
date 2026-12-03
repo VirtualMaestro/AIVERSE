@@ -1,5 +1,27 @@
 # MACRO — Virtual Microgeometry
 
+## Custom project surfaces
+
+Use `macro_surface_validate {graph}` to inspect the metric profile and direct graph eligibility before writing. An evaluation of `bakedOnly` includes the reason. A `surfaceRay` result describes compiler support, without guaranteeing the active renderer uses that path. Save with `macro_surface_save {name, graph}`. On update include the unmodified `expected` graph from `texture_graph_get`. Reopen through Texture Graph or MCP. This publishes an editable project asset without changing the built-in template catalog or the active material. Bake the saved graph with `texture_graph_bake_set` and create a material via `texture_graph_material_variant` with `macroSurface: true`. See the MACRO skill for the complete sequence.
+
+## Metric surface starters
+
+Choose a graph from `macro_material_templates` and keep its physical tile dimensions when assigning UVs. Each graph provides a procedural signed height field and a matching physical normal. The base material still supplies colour, roughness and optical properties. The 256 px bake is a fallback. The native SurfaceRay program evaluates the graph directly.
+
+| Starter | Repeat in mm | Relief bound in mm | Structure |
+|---|---:|---:|---|
+| macro_concrete | 32 × 32 | 1.2 | Aggregate and air holes at two scales |
+| macro_brick | 24 × 12 | 1 | Fired face, fissures and pits within one brick |
+| macro_asphalt | 64 × 64 | 3 | Angular aggregate, fine grit and voids |
+| macro_plaster | 12 × 12 | 0.5 | Fine stipple and trowel marks |
+| macro_leather | 8 × 8 | 0.32 | Uneven cells, creases and pores |
+| macro_cork | 16 × 16 | 0.9 | Elongated cavities and flakes |
+| macro_paper | 4 × 4 | 0.05 | Short crossing fibres and fine pits |
+| macro_rubber | 4 × 4 | 0.12 | Shallow mould texture and sparse scuffs |
+
+The tile dimensions are starting values. Keep an integral count of sites in each axis. For grains, pores and flakes, jitter 2 spreads centres over the whole cell. The other masks retain a maximum jitter of 1. Existing presets keep their original values.
+
+
 Status: Stage 18A strict focused acceptance runner and native fixture evidence; opt-in only, native scene/visual/performance release gates pending.
 A virtual grain lattice allows materials such as sand, snow, dust, soil, gravel,
 crystals, rust and other microgeometry to use a bounded, camera-dependent representation.

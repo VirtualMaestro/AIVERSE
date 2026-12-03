@@ -140,6 +140,8 @@ def verify(scene, captures):
         if path in coast:
             # Covered by the byte-stability check above. These are distant clumps.
             assert doc["nodes"] and doc["materials"]
+            assert doc["scenes"][0]["nodes"] and doc["materials"][0]["name"] == "TerraWeave Coastal Grass"
+            assert any(mesh.get("extras", {}).get("rtsLods") for mesh in doc["meshes"])
             assert all("aiverseMacro" not in mat.get("extras", {}) for mat in doc["materials"])
             continue
         for mat in doc["materials"]:

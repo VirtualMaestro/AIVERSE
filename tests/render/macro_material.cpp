@@ -466,7 +466,16 @@ static void testSurfaceGraph(){
     for(const auto& row:allTemplates.items())if(row.getStr("name").starts_with("macro_")){
         AIVERSE_TEST_CHECK(surfaceGraphProfile(tg::compile(row["graph"]),ignored,&error));++templates;
     }
-    AIVERSE_TEST_CHECK(templates==8);
+    AIVERSE_TEST_CHECK(templates==16);
+    Json scatter=Json::object();scatter.set("jitter",Json::number(2.0));
+    for(auto op:tg::macroMorphNames){
+        bool allowed=op=="macroPores"||op=="macroGrains"||op=="macroFlakes";
+        try{AIVERSE_TEST_CHECK(tg::macroMorphSpec(op,scatter).jitter==2.f&&allowed);}
+        catch(const std::invalid_argument&){AIVERSE_TEST_CHECK(!allowed);}
+    }
+    scatter.set("jitter",Json::number(2.01));
+    try{(void)tg::macroMorphSpec("macroPores",scatter);AIVERSE_TEST_CHECK(false);}
+    catch(const std::invalid_argument&){}
     auto extra=profile;extra.set("surfaceGraph",g);
     Json materialJson=Json::parse(R"({"alphaMode":"MASK","doubleSided":true})");
     Json extras=Json::object();extras.set("aiverseMacro",extra);materialJson.set("extras",std::move(extras));
@@ -1152,8 +1161,18 @@ static void testSurfaceRayProgram(){
         AIVERSE_TEST_CHECK(recipe&&recipe->instructions().size()<=maxSurfaceRayInstructions);++accepted;
         const auto field=recipe->field({.234f,.456f},{.0001f,.0002f},0.f);
         AIVERSE_TEST_CHECK(std::isfinite(field.value)&&field.value>=0&&field.value<=1&&field.error>=0&&field.error<=1);
+        float lo=1.f,hi=0.f;
+        for(int y=0;y<32;++y)for(int x=0;x<32;++x){
+            const float u=(x+.375f)/32.f,v=(y+.625f)/32.f;
+            auto sample=[&](float a,float b){return recipe->field({a,b},{0.f,0.f},0.f).value;};
+            const float h=sample(u,v);
+            AIVERSE_TEST_CHECK(std::isfinite(h)&&h>=0.f&&h<=1.f&&sample(u,v)==h);
+            AIVERSE_TEST_CHECK(std::abs(sample(u+1.f,v)-h)<1e-4f&&std::abs(sample(u,v-1.f)-h)<1e-4f);
+            lo=std::min(lo,h);hi=std::max(hi,h);
+        }
+        AIVERSE_TEST_CHECK(hi-lo>.01f);
     }
-    AIVERSE_TEST_CHECK(accepted==8);
+    AIVERSE_TEST_CHECK(accepted==16);
     // Stage 20O: two actual graph intersections, including unwrapped
     // periodic positions and distinct camera-ray directions.
     namespace pairFixture=aiverse::tests::macro_pair_fixture;
