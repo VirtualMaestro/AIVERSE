@@ -14,6 +14,6 @@ Verification at 416016d21: Web Release build with `aiversebuild` inputs on Windo
 
 `platform/web/smoke.mjs` (headless Chromium on SwiftShader, no touch) gives the same result on main and on this branch: the frame is drawn, and the only console error is the `[pack] mounted` line of a packed build, which main logs too.
 
-Fork CI (VirtualMaestro/AIVERSE run 47098810810): Linux x64 gcc build with -Werror and all non-GPU CTest entries passed. The Android APK built and passed the emulator smoke step.
+Fork CI (VirtualMaestro/AIVERSE run 47098810810): Linux x64 gcc build with -Werror and all non-GPU CTest entries passed. The Android APK built and passed the emulator smoke step. Fork CI web job (run 47125532635): Emscripten build with -Werror and platform/web/smoke.mjs in headless Chromium passed.
 
 Not run: an iPhone with this build, desktop browsers with touch, a touch laptop, Linux, Android, macOS, Windows native builds. The non-web branch of the `GameClient.cpp` change keeps the old condition.
