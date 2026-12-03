@@ -1466,8 +1466,8 @@ gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, boo
     const int dbase = variant >= 3 ? 3 : 0;
     for (int tier = variant - dbase; tier >= 0; --tier) {
         const int slot = compactGi ? 12 : (dynamicGi ? 6 : 0) + dbase + tier;
-        if (pipes_[slot].valid()) return pipes_[slot];
         if (shaderFailed_[slot]) continue;
+        if (pipes_[slot].valid()) return pipes_[slot];
         const std::string def = "#define TERRAIN_TIER " + std::to_string(tier) +
             "\n#define TERRAIN_DETAIL " + std::to_string(dbase ? 1 : 0) +
             (dynamicGi ? "\n#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1" : "") +
@@ -1695,8 +1695,19 @@ TerrainRenderer::prepareFrameVisible(
     const int dbase=compactGi?12:(detailOn_?3:0)+(dynamicGi?6:0);
     for(int tier=first;tier>=0;--tier) {
         const int slot=dbase+tier;
-        if(pipes_[slot].valid())break;
         if(shaderFailed_[slot])continue;
+        if(pipes_[slot].valid()) {
+            // Deferred GLES builds link at first bind, so a link failure (e.g. too many samplers) shows only here.
+            if(dev_->info().backend!=gfx::Backend::GLES3 ||
+               dev_->warmPipelineColorStatus(pipes_[slot],camera.lights.linearScene()?
+                   gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8)!=
+                   gfx::Device::PipelineColorWarmStatus::Failed)
+                break;
+            std::fprintf(stderr,"[terrain] tier %d%s pipeline failed to link; trying a lower tier\n",
+                         tier,detailOn_?" detail":"");
+            shaderFailed_[slot]=true;
+            continue;
+        }
         const std::string def="#define TERRAIN_TIER "+
             std::to_string(tier)+"\n#define TERRAIN_DETAIL "+
             std::to_string(detailOn_?1:0)+"\n"+
@@ -2084,7 +2095,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         const int first=mobileGi ? 12 : desiredVariant+(fullGi?6:0);
         const int minimum=mobileGi ? 12 : (detailOn_?3:0)+(fullGi?6:0);
         for(int i=first;i>=minimum;--i)
-            if(pipes_[i].valid()) {
+            if(pipes_[i].valid() && !shaderFailed_[i]) {
                 pipe=pipes_[i];
                 effectiveTier=i-minimum; // shader fallback must match uniforms
                 break;

@@ -196,6 +196,7 @@ public:
 
     // Planar water reflection (Renderer3D::renderReflection): High tier only.
     void setLinearScene(bool on) { linearScene_ = on; }
+    bool linearScene() const { return linearScene_; }
     void setWaterReflections(bool on) { reflectOn_ = on; }
     bool waterReflections() const { return reflectOn_; }
     bool reflectionsWanted() const { return reflectOn_ && quality_ == LightQuality::High && dev_; }
