@@ -3784,6 +3784,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "web-frame-upload-gl-errors",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Не вызывать glGetError на покадровых загрузках в WebGL",
+          "titleEn": "Skip glGetError on per-frame GL uploads on WebGL",
+          "text": "Не вызывать glGetError на покадровых загрузках в WebGL.",
+          "textEn": "On WebGL the void texture update and buffer creation no longer wait for the GPU process every frame; checked region uploads keep their error checks."
+        },
+        {
           "id": "modelview-key-routing",
           "status": "in-progress",
           "date": "2026-12-02",
