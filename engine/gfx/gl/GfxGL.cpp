@@ -182,6 +182,15 @@ struct GLTextureRead {
 
 constexpr size_t kUniformRingSize = 1 << 20;
 constexpr int kMaxUniformSlots = 8;
+// WebGL getError is a synchronous round trip to the browser's GPU process. On the paths that run every
+// frame and whose callers ignore the result (void updateTexture: minimap, particle slots; createBuffer:
+// UI geometry) it took most of the frame's CPU time: OnePlus Nord 2 in Chrome, 11 -> 22 fps without it.
+// A lost context reaches the web host as an event and returns no buffer id, so it still fails closed.
+#if defined(__EMSCRIPTEN__)
+constexpr bool kCheckFrameUploadErrors = false;
+#else
+constexpr bool kCheckFrameUploadErrors = true;
+#endif
 
 class GLDevice final : public Device {
 public:
@@ -424,7 +433,7 @@ public:
     }
     BufferHandle createBuffer(const BufferDesc& d) override {
         if(!d.size||d.size>size_t(std::numeric_limits<GLsizeiptr>::max()))return {};
-        drainPendingGlErrors();
+        if (kCheckFrameUploadErrors) drainPendingGlErrors();
         GLBuffer b;
         b.target = d.type == BufferType::Index ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER;
         b.size = d.size; b.usage = d.usage;
@@ -437,7 +446,7 @@ public:
                      d.usage == Usage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
         if(physical!=d.size&&d.data)glBufferSubData(b.target,0,GLsizeiptr(d.size),d.data);
         attribsDirty_ = true;
-        if(glGetError()!=GL_NO_ERROR){glDeleteBuffers(1,&b.id);gl_.elementKnown=false;error_="GL buffer allocation failed";return {};}
+        if(kCheckFrameUploadErrors&&glGetError()!=GL_NO_ERROR){glDeleteBuffers(1,&b.id);gl_.elementKnown=false;error_="GL buffer allocation failed";return {};}
         return {buffers_.add(b)};
     }
     void updateBuffer(BufferHandle h, const void* data, size_t size, size_t offset) override {
@@ -937,10 +946,13 @@ public:
         TextureUploadDesc upload;
         upload.x=x;upload.y=y;upload.width=w;upload.height=hh;
         upload.rowPitchBytes=rowPitch;upload.data=pixels;
-        if (!updateTextureRegion(h,upload) && error_.empty())
+        if (!uploadRegion(h,upload,kCheckFrameUploadErrors) && error_.empty())
             error_="GL: legacy Texture2D upload rejected";
     }
     bool updateTextureRegion(TextureHandle h, const TextureUploadDesc& u) override {
+        return uploadRegion(h,u,true);
+    }
+    bool uploadRegion(TextureHandle h, const TextureUploadDesc& u, bool checked) {
         invalidateTextureUnits(); // binds through the active unit
         auto* t = textures_.get(h.id);
         if (!t || !u.data || t->renderbuffer || t->compressed || t->fmt == PixelFormat::Depth ||
@@ -989,7 +1001,7 @@ public:
         GLint previousUnpackAlignment = 4, previousRowLength = 0;
         GLint previousImageHeight = 0, previousSkipPixels = 0;
         GLint previousSkipRows = 0, previousSkipImages = 0;
-        drainPendingGlErrors();
+        if (checked) drainPendingGlErrors();
         glGetIntegerv(bindingQuery, &previousBinding);
         glGetIntegerv(kUnpackBufferBinding, &previousUnpackBuffer);
         glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousUnpackAlignment);
@@ -998,7 +1010,7 @@ public:
         glGetIntegerv(kSkipPixels,&previousSkipPixels);
         glGetIntegerv(kSkipRows,&previousSkipRows);
         glGetIntegerv(kSkipImages,&previousSkipImages);
-        if (glGetError() != GL_NO_ERROR) {
+        if (checked && glGetError() != GL_NO_ERROR) {
             error_ = "GL texture region: unable to inspect upload state";
             return false;
         }
@@ -1049,7 +1061,7 @@ public:
             }
         }
         if (t->mips && u.mipLevel == 0) glGenerateMipmap(t->target);
-        const GLenum uploadError = glGetError();
+        const GLenum uploadError = checked ? glGetError() : GL_NO_ERROR;
         glPixelStorei(GL_UNPACK_ALIGNMENT, previousUnpackAlignment);
         glPixelStorei(kRowLength,previousRowLength);
         glPixelStorei(kImageHeight,previousImageHeight);
@@ -1058,7 +1070,7 @@ public:
         glPixelStorei(kSkipImages,previousSkipImages);
         glBindTexture(t->target, static_cast<GLuint>(previousBinding));
         glBindBuffer(kUnpackBuffer, static_cast<GLuint>(previousUnpackBuffer));
-        const GLenum restoreError = glGetError();
+        const GLenum restoreError = checked ? glGetError() : GL_NO_ERROR;
         if (uploadError != GL_NO_ERROR || restoreError != GL_NO_ERROR) {
             const GLenum fault = uploadError != GL_NO_ERROR ? uploadError : restoreError;
             error_ = "GL texture region upload or state restore failed (GL error " +
