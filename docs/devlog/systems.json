@@ -3784,6 +3784,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "web-touch-at-start",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Определять телефон и планшет при старте веб-сборки",
+          "titleEn": "Detect phones and tablets at web start",
+          "text": "Определять телефон и планшет при старте веб-сборки.",
+          "textEn": "The web host sets the touch state before init, so phones and tablets get the mobile quality tiers from the first frame."
+        },
+        {
           "id": "modelview-key-routing",
           "status": "in-progress",
           "date": "2026-12-02",
