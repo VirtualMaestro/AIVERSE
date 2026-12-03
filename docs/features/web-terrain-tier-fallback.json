@@ -66,12 +66,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Firefox on Windows: terrain appears at about the same time as with AIVERSE_TERRAIN=medium. Phones not measured yet.",
+      "note": "Firefox on Windows: terrain appears at about the same time as with AIVERSE_TERRAIN=medium. OnePlus Nord 2 in Chrome: 12.2 fps against 10.8 with AIVERSE_TERRAIN=medium on main.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Web Release build in Firefox on Windows and a native Windows GL 3.3 run. Chrome, phones, Linux, Android and macOS not run.",
+      "note": "Web Release build in Firefox on Windows and a native Windows GL 3.3 run. Chrome on a OnePlus Nord 2 too. Desktop Chrome, iOS, Android native and macOS not run.",
       "evidence": []
     },
     "dependencies": {
