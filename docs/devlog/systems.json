@@ -3785,6 +3785,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "web-terrain-tier-fallback",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Откат уровня ландшафта при неудачной отложенной линковке на GLES/WebGL",
+          "titleEn": "Terrain falls back to a lower tier when a deferred GLES link fails",
+          "text": "Откат уровня ландшафта при неудачной отложенной линковке на GLES/WebGL.",
+          "textEn": "On WebGL the tier 2 terrain shader exceeds 16 fragment samplers; the terrain now falls back to tier 1 instead of not being drawn."
+        },
+        {
           "id": "modelview-key-routing",
           "status": "done",
           "date": "2026-12-02",
