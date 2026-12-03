@@ -19,7 +19,7 @@ Verification at 86678c5ae (built before a comment-only amend): Web Release build
   - no checks at all in `GfxGL.cpp`: 35.9 fps.
 - `platform/web/smoke.mjs` (headless Chromium on SwiftShader): the same result as main; the frame shows the minimap, the UI and particles.
 
-Fork CI (VirtualMaestro/AIVERSE run 47106407317): Linux x64 gcc build with -Werror and all non-GPU CTest entries passed. Android: the NDK arm64 native library compiled; the APK step did not finish in two attempts (Maven answered 429, then the hosted runner lost communication), so the emulator smoke did not run.
+Fork CI web job (run 47125551072): Emscripten build with -Werror and platform/web/smoke.mjs in headless Chromium passed. Fork CI (VirtualMaestro/AIVERSE run 47106407317): Linux x64 gcc build with -Werror and all non-GPU CTest entries passed. Android: the NDK arm64 native library compiled; the APK step did not finish in two attempts (Maven answered 429, then the hosted runner lost communication), so the emulator smoke did not run.
 
 Not run: Firefox, desktop browsers with this branch, Android emulator smoke, macOS, Windows native builds. Risks on web:
 - A GL error on these two paths is no longer attributed to the call; the next checked section drains it and logs it once as a stale error.
