@@ -17,6 +17,7 @@ Verification at 38463ca43: Web Release build on Windows 11 (emsdk 6.0.13), skirm
 - Windows native (MSVC, Release, GL 3.3): `aiverse_client` builds and `AiverseGame.exe --map 0 --spectate` runs the match.
 
 - OnePlus Nord 2, Chrome (Mali-G77), 45 s, 3 runs each, interleaved: this branch with the default quality 12.2 fps (10.9-12.4), first map frame 7.4-9.4 s; main with `AIVERSE_TERRAIN=medium` 10.8 fps (10.5-11.2), 9.5-10.1 s. Main with the default quality: 4.2 fps, no terrain.
+- Fork CI (VirtualMaestro/AIVERSE run 47153292532): the web job (Emscripten build with -Werror, platform/web/smoke.mjs in headless Chromium) and Linux x64 gcc with all non-GPU CTest entries passed.
 
 Not run: desktop Chrome, iPhone, iPad, Android native, macOS. Not checked: whether a run went through the `Pending` state of KHR_parallel_shader_compile. Not measured: tier 1 with detail textures; no map of the skirmish template turns detail on. If every tier of a group fails, the result is the same as before: no terrain, no throw.
 
