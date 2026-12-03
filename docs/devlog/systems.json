@@ -3784,6 +3784,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "web-gpu-name",
+          "status": "in-progress",
+          "date": "2026-12-03",
+          "target": null,
+          "title": "Читать настоящее имя GPU в WebGL",
+          "titleEn": "Read the real GPU name on WebGL",
+          "text": "Читать настоящее имя GPU в WebGL.",
+          "textEn": "The GL device asks WEBGL_debug_renderer_info for the unmasked renderer, so the weak mobile GPU list can match in browsers."
+        },
+        {
           "id": "modelview-key-routing",
           "status": "in-progress",
           "date": "2026-12-02",
