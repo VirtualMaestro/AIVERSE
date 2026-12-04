@@ -19,7 +19,25 @@ Not changed: a shader created with `ShaderDesc::requireLinkedProgram` (the terra
 
 ## Verification
 
-See the pull request text for the tables. Recorded there with the number of runs.
+Code commits a2ca3b1df and 5e27a0f0a (the second moves the log line to stdout; measured on the first). Web Release build on Windows 11 (emsdk 6.0.13), skirmish `?map=0&spectate`. One build per base; `AIVERSE_BLOCKING_SHADERS=1` (before) against the default (after), runs interleaved, a new browser process per run, desktop Chrome with a new profile folder per run. Median of 3 runs (6 on the iPhone 8).
+
+Desktop Chrome on Windows (ANGLE D3D11), before -> after, seconds:
+
+| base | first map frame | scene complete | longest frame |
+|---|---|---|---|
+| main at 60da8ed2f | 156.3 -> 54.0 | 156.3 -> 95.4 | 153.8 -> 51.5 |
+| main + #305 | 35.8 -> 14.6 | 35.8 -> 30.6 | 33.6 -> 12.4 |
+| main + #305 + #306 | 9.5 -> 3.0 | 9.5 -> 9.2 | 7.2 -> 1.1 |
+
+"Scene complete" is the time of the last `[gfx] shader ... ready after` line. Frame rate is 60 fps in every cell.
+
+Phones and tablets, main + #305 + #306, no difference between the modes (ranges of the runs overlap): iPad A16 Safari first map frame 1.7 / 1.6 s; iPhone 8 Safari 12.8 / 11.8 s (10 to 19 s in both modes, growing from run to run); Galaxy S7 Chrome 101 18.4 / 16.4 s; Galaxy J5 2017 Chrome 138 24.8 / 24.5 s. Chrome on the S7 and J5 reports no `KHR_parallel_shader_compile`, Safari and desktop Chrome do.
+
+Picture: desktop screenshots of both modes after the programs are ready show the same terrain, sun shadows, buildings, units, water and minimap.
+
+Fork CI: see the pull request text.
+
+Not run: Firefox, desktop Safari, OnePlus Nord 2, native Android GLES, desktop GL, a game other than skirmish, macOS.
 
 ## Next
 
