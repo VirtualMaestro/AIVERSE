@@ -49,6 +49,7 @@
 #include "PersistentGpuSceneUpload.h"
 #include "GpuSceneCulling.h"
 #include "GpuSceneDrawCommands.h"
+#include "GpuTwoPassOcclusion.h"
 #include "RenderDeviceLifetime.h"
 #include "GpuProgramRetirement.h"
 #include "WindRigShader.h"
@@ -736,6 +737,8 @@ public:
     // The sun shadow map for the lit shaders' slot (a compare view with hardwareShadowCompare).
     void bindShadowMap(int slot);
     bool mobileShadowFilter() const { return mobileShadowFilter_; }
+    // Recheck at encoding time. A prepared view can outlive its lighting settings.
+    bool mobileSingleCompare() const;
     // Mobile Low: hosts draw units without casting into the shadow map (contact blobs instead).
     // AIVERSE_UNIT_SHADOWS=1 keeps them casting.
     bool blobUnitShadows() const {
@@ -2109,7 +2112,10 @@ public:
         CpuMdiPolicyOverrides saved_;
     };
     // Independently control GPU-authored draws for 3-way Scene benchmarking.
-    // The process-wide experimental environment flag remains mandatory.
+    // Native disables and explicit environment opt-outs override Metal auto selection.
+    // Requires the Metal GPU-authored static opaque draw path.
+    void setGpuTwoPassOcclusionEnabled(bool on) { gpuHiZEnabled_=on; }
+    uint32_t gpuOcclusionRetestSlots() const { return gpuHiZRetests_; }
     void setGpuAuthoredDrawEnabled(bool on) { gpuAuthoredDrawEnabled_ = on; }
     bool modelMultiDrawSupported() const { return dev_ && dev_->supportsMultiDrawIndirect(); }
     const ModelRenderStats& modelStats() const { return modelStats_; }
@@ -2406,11 +2412,14 @@ private:
         GpuIndexedSelectionPacket gpuReflectionIndexed{};
         size_t geometryPrimitive = 0;
         uint32_t firstIndex = 0, indexCount = 0;
-        // Optional two-level, single-primitive GPU LOD choice. Always preserve
+        // Optional single-primitive GPU LOD chain. Always preserve
         // the CPU-selected primitive for legacy draws and shadow passes.
         bool gpuLodAvailable = false;
-        gfx::DrawIndexedIndirectCommand gpuLodNear{}, gpuLodFar{};
+        gfx::DrawIndexedIndirectCommand gpuLodNear{};
+        uint32_t gpuLodBaseMesh = 0;
         float gpuLodMaxPixels = 0, gpuLodError = 0;
+        float gpuLodFadeWidth = 0, gpuLodShadowPixels = 0;
+        uint8_t gpuLodPart = 0; // 0: both candidates, 1/2: existing CPU fallback pair
         float3 gpuLodBoundsMin{}, gpuLodBoundsMax{};
         mat4 world; float4 tint; float3 team; float flash; uint32_t flags; uint32_t flashColor = 0;
         uint64_t motionPersistentId = 0; // 0: transient, never tracked
@@ -2509,6 +2518,11 @@ private:
             std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches);
     uint64_t packModelIndirectCommands(const uint32_t* items,uint32_t count,
             std::vector<gfx::DrawIndexedIndirectCommand>& out) const;
+    void prepareOrderedLod(GpuLodRuns&,gfx::BufferHandle args,gfx::BufferHandle source,bool late);
+    bool drawOrderedLod(GpuLodRuns&,uint32_t page,bool late);
+    size_t submitGpuLodRun(std::span<const uint32_t> order,
+                           std::span<const GpuOcclusionSpan> replay,
+                           gfx::BufferHandle partition, gfx::BufferHandle original);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
@@ -2583,6 +2597,8 @@ private:
     uint64_t unleasedTargetOrphans_=0,unleasedTargetIdleFailures_=0;
     gfx::Device* dev_ = nullptr;
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
+    gfx::ShaderHandle mobileBlendShader_;
+    gfx::PipelineHandle mobileBlendPipe_;
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
     bool macroTileMeshAttempted_=false;
@@ -3149,6 +3165,11 @@ private:
     std::vector<uint32_t> materialItemIds_; // UINT32_MAX = unclassified
     // Opt-in actual GPU-authored draw commands for static opaque primitives.
     GpuSceneDrawCommands gpuModelCommands_;
+    GpuTwoPassOcclusion gpuHiZ_;
+    gfx::BufferHandle gpuHiZEarly_{};
+    std::vector<GpuOcclusionSpan> gpuHiZReplay_;
+    uint32_t gpuHiZRetests_=0;
+    bool gpuHiZEnabled_=true;
     std::vector<GpuPrimitiveDrawRecord> gpuModelRecords_;
     std::vector<uint32_t> gpuModelSlots_;
     bool gpuModelCommandsReady_ = false;
@@ -3251,7 +3272,9 @@ private:
         bool sedimentSampling=false;
         uint16_t particleLayouts=0; // primary / coverage-owner shape families for mixed programs
         std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay; // canonical cache entry, not material pointer
+        bool mobileSingleCompare=false;
         bool operator==(const ModelShaderKey& other) const {
+            if (mobileSingleCompare != other.mobileSingleCompare) return false;
             if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
                 subsurface != other.subsurface || macroAppearance != other.macroAppearance || sedimentSampling!=other.sedimentSampling || particleLayouts!=other.particleLayouts ||
                 macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode || surfaceRay!=other.surfaceRay) return false;

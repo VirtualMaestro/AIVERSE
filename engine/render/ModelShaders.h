@@ -135,7 +135,7 @@ namespace aiverse::render::shaders {
     "#if defined(LIGHTMAP) && !defined(SKINNED) && !defined(BAKED)\n" \
     "layout(location = 5) in vec4 a_lmuv;\n" \
     "#endif\n" \
-    "#if AIVERSE_INST > 1\n#define INSTANCE u_inst[gl_InstanceID]\n#else\n#define INSTANCE u_inst[0]\n#endif\n"
+    "#if AIVERSE_INST > 1\n#if defined(LODFADE) && defined(AIVERSE_VULKAN)\n#define INSTANCE u_inst[gl_InstanceID>=256 ? ((gl_InstanceID-256)>>6) : gl_InstanceID]\n#else\n#define INSTANCE u_inst[gl_InstanceID]\n#endif\n#else\n#define INSTANCE u_inst[0]\n#endif\n"
 
 // ---------------------------------------------------------------- GLSL
 
@@ -192,6 +192,15 @@ void main() {
 #endif
 #endif
     v_tint = I.tint; v_team = I.team; v_draw = I.draw; v_lod = I.lod;
+#if defined(AIVERSE_VULKAN) && defined(LODFADE)
+    // The Vulkan GLSL translator maps gl_InstanceID to gl_InstanceIndex.
+    // Only indirect pairs supply a nonzero tag. Direct fallback keeps U0.
+    int coverageId=gl_InstanceID>=256 ? (gl_InstanceID & 63) : (AIVERSE_INST==1 ? gl_InstanceID : 0);
+    if (coverageId>=1 && coverageId<=34) {
+        bool nearPart=coverageId<18;
+        v_lod.xy=vec2(float(coverageId-(nearPart?1:18))/16.0,nearPart?1.0:0.0);
+    }
+#endif
 #if defined(LIGHTMAP)
     v_uv2 = vec2(a_lmuv.x + a_lmuv.y * 256.0, a_lmuv.z + a_lmuv.w * 256.0) * (1.0 / 65535.0) * I.anim.xy + I.anim.zw;
 #endif
@@ -331,6 +340,8 @@ void main() {
 #endif
     o_color = vec4(rtsEncodeScene(v_team.rgb), v_tint.a);
 #else
+    float edge = 0.0;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     // Actor aperture: dissolve only fragments strictly closer than the actor.
     if (m_reveal.w > 0.0) {
         vec3 delta = v_wpos - m_reveal.xyz;
@@ -342,14 +353,14 @@ void main() {
         int rank = ((ap.x & 1) ^ (ap.y & 1))*8+(ap.y & 1)*4+((ap.x>>1) ^ (ap.y>>1))*2+(ap.y>>1);
         if (coverage > (float(rank)+0.5)/16.0) discard;
     }
-    float edge = 0.0;
     if (v_draw.y > 0.0) { // dissolve (spawn / death / construction), noise fixed to the object
         float nz = modelNoise3(v_opos * 7.0) * 0.7 + modelNoise3(v_opos * 19.0) * 0.3;
         if (nz < v_draw.y) discard;
         edge = 1.0 - smoothstep(0.0, 0.06, nz - v_draw.y);
     }
+#endif
     vec2 opticalUv = v_uv;
-#if AIVERSE_Q >= 1
+#if AIVERSE_Q >= 1 && !defined(AIVERSE_OPAQUE_UNLIT)
     if (m_uv1.y > 2.5 && m_uv1.y < 3.5 && m_eyeOptics.z > 0.0) {
         vec3 on = normalize(v_nrm);
         vec3 ot = normalize(v_tan.xyz - on * dot(on, v_tan.xyz));
@@ -384,6 +395,7 @@ void main() {
     }
     // SG_COLOR
     base.rgb *= v_tint.rgb;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     float eyeR = -1.0;   // VIVID eye: distance from the iris centre in iris radii
 #if AIVERSE_Q >= 1
     if (m_uv1.y > 2.5 && m_uv1.y < 3.5 && m_eyeOptics.z > 0.0) {
@@ -440,6 +452,7 @@ void main() {
         base.a = smoothstep(0.0, 1.0, base.a / cut);
     }
 #endif
+#endif
     vec3 n = normalize(v_nrm);
     if (!gl_FrontFacing) n = -n;
     vec3 shadowNormal = n;
@@ -487,6 +500,14 @@ void main() {
     o_color=vec4(clamp(base.rgb,vec3(0.0),vec3(1.0)),clamp(metallic,0.0,1.0));
     return;
 #endif
+    // Unlit still uses graph outputs, fixed shading and the common colour finish.
+    vec3 col;
+#if defined(AIVERSE_OPAQUE_UNLIT)
+    col = base.rgb;
+#else
+    if (m_uv1.y > 0.5 && m_uv1.y < 1.5) {
+        col = m_light.w > 0.5 ? base.rgb * (m_uv1.z + m_uv1.w * clamp(dot(normalize(v_nrm), m_light.xyz), 0.0, 1.0)) : base.rgb;
+    } else {
     ao *= mod(m_misc.w,8.0) > 1.5 ? (mod(m_misc.w,8.0) > 3.5 && !gl_FrontFacing ? v_col.r : v_col.a) : 1.0;   // +4: back-face AO in red
     if (eyeR > 0.0) ao *= mix(1.0, 0.6, smoothstep(1.4, 2.4, eyeR));   // eyeball toward the lids and corners
     rough = clamp(rough, 0.045, 1.0);
@@ -628,7 +649,7 @@ void main() {
 #else
     ambSpec *= giOcc;
 #endif
-    vec3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
+    col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     // Add INDIRECT diffuse only: no extra sun, specular or baked base.
     col += diff * dynamicGiAt(v_wpos,n) * ao;
@@ -771,7 +792,8 @@ void main() {
         float ndvGeo = clamp(abs(dot(normalize(v_nrm), V)), 0.0, 1.0);
         col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
-    if (m_uv1.y > 0.5 && m_uv1.y < 1.5) col = m_light.w > 0.5 ? base.rgb * (m_uv1.z + m_uv1.w * clamp(dot(normalize(v_nrm), m_light.xyz), 0.0, 1.0)) : base.rgb;
+    } // lit material
+#endif
     uint flashRGB = uint(max(v_lod.w - 1.0, 0.0));
     vec3 flashColor = v_lod.w > 0.0 ? vec3((flashRGB >> 16u) & 255u, (flashRGB >> 8u) & 255u, flashRGB & 255u) / 255.0 : vec3(1.0, 0.85, 0.7);
     col += emis * (1.0 + nightGlow()) + v_team.a * flashColor + edge * vec3(1.0, 0.45, 0.12) * 3.0 + v_team.rgb * (v_draw.w * teamW);
@@ -874,7 +896,7 @@ void main() {
     "#define INSTANCE gpuInstances[iid]\n" \
     "#else\n" \
     "#define INSTANCE_ARG constant MU0& u [[buffer(1)]]\n" \
-    "#if AIVERSE_INST > 1\n#define INSTANCE u.inst[iid]\n#else\n#define INSTANCE u.inst[0]\n#endif\n" \
+    "#if AIVERSE_INST > 1\n#if defined(LODFADE)\n#define INSTANCE u.inst[iid>=256u ? ((iid-256u)>>6u) : iid]\n#else\n#define INSTANCE u.inst[iid]\n#endif\n#else\n#define INSTANCE u.inst[0]\n#endif\n" \
     "#endif\n" \
     "#define VERTEX_ARGS VIn in [[stage_in]], uint iid [[instance_id]], uint vid [[vertex_id]], INSTANCE_ARG, " \
     "constant U1& f [[buffer(2)]], constant MU2& m [[buffer(3)]] SKIN_ARG BAKED_ARG MORPH_ARG GI_VARG PROBE_VARG\n" \
@@ -955,7 +977,12 @@ struct VOut {
 #endif
 };
 
+#if defined(AIVERSE_MESH_STAGE)
+struct MeshFrame { float4x4 viewProj; };
+static VOut meshVertex(VIn in, uint vid, uint iid, constant MU0& u, constant MeshFrame& f, constant MU2& m) {
+#else
 vertex VOut vs_main(VERTEX_ARGS) {
+#endif
     Inst I = INSTANCE;
     Deformed d = deform(in, vid, I SKIN_PASS BAKED_PASS MORPH_PASS);
     // SG_VERTEX
@@ -981,6 +1008,15 @@ vertex VOut vs_main(VERTEX_ARGS) {
 #endif
 #endif
     o.tint = I.tint; o.team = I.team; o.draw = I.draw; o.lod = I.lod;
+#if defined(LODFADE) && !defined(GPU_INSTANCE_BUFFER)
+    // Ordinary instanced draws keep their CPU-authored mask. A grouped
+    // indirect draw can retry with one MU0 and the same low coverage bits.
+    uint tag=iid>=256u ? (iid & 63u) : (AIVERSE_INST==1 ? iid : 0u);
+    if (tag >= 1u && tag <= 34u) {
+        const bool nearPart = tag < 18u;
+        o.lod.xy = float2(float(tag - (nearPart ? 1u : 18u))/16.0f, nearPart ? 1.0f : 0.0f);
+    }
+#endif
 #if defined(LIGHTMAP)
     o.uv2 = float2(float(in.lmuv.x) + float(in.lmuv.y) * 256.0, float(in.lmuv.z) + float(in.lmuv.w) * 256.0) * (1.0 / 65535.0) * I.anim.xy + I.anim.zw;
 #endif
@@ -990,6 +1026,80 @@ vertex VOut vs_main(VERTEX_ARGS) {
     o.pos = f.viewProj * wp;
     return o;
 }
+#if defined(AIVERSE_MESH_STAGE)
+// Consume the selected STRATA index stream directly, including merged parent
+// ranges. Cooked groups emit one vertex per remap entry. Old archives
+// and noncontiguous spans emit up to 21 triangles (63 unshared vertices).
+struct MeshInput {
+    packed_float3 pos, nrm;
+    packed_float2 uv;
+    packed_float4 tan;
+    uchar4 col, joints, weights;
+};
+static_assert(sizeof(MeshInput)==60, "ModelVertex ABI");
+struct MeshDraw {
+#if AIVERSE_INST > 1
+    Inst reserved;
+#else
+    MU0 u;
+#endif
+    MeshFrame f;
+    MU2 m;
+};
+// Rigid draws already bind MU0 at fragment slot 1.
+// Avoid writing the same four flat vectors for every vertex in the group.
+struct MeshVaryings {
+    float4 pos [[position]];
+    float3 wpos; float3 opos; float3 nrm; float2 uv; float4 col; float4 tan;
+#if AIVERSE_INST > 1
+    uint instanceID [[flat]];
+#endif
+};
+[[mesh]] void mesh_main(
+    mesh<MeshVaryings, void, 64, 124, topology::triangle> output,
+    device const MeshInput* vertices [[buffer(0)]],
+    device const uint* indices [[buffer(1)]],
+    constant MeshDraw& draw [[buffer(2)]],
+    constant uint4& range [[buffer(3)]],
+#if AIVERSE_INST > 1
+    constant MU0& instances [[buffer(4)]],
+#endif
+    uint2 grid [[threadgroup_position_in_grid]],
+    uint lane [[thread_index_in_threadgroup]]) {
+    const uint group=grid.x;
+    const bool table = range.w != 0;
+    uint start = group * 63;
+    uint n = min(63u, range.x - start);
+    uint nt = n / 3;
+    if (table) {
+        uint header = 4*(range.z+group);
+        start = indices[header];
+        uint triangles = indices[header+1];
+        n = indices[header+2];
+        nt = indices[header+3];
+        for (uint t=lane;t<nt;t+=32) {
+            uint packed = indices[triangles+t];
+            for (uint k=0;k<3;++k) output.set_index(3*t+k,(packed>>(8*k))&255u);
+        }
+    }
+    if (!lane) output.set_primitive_count(nt);
+    for (uint i=lane; i<n; i+=32) {
+        uint vid = indices[start+i] + range.y;
+        MeshInput v = vertices[vid];
+        VIn input;
+        input.pos=v.pos; input.nrm=v.nrm; input.uv=v.uv; input.tan=v.tan;
+        input.col=float4(v.col)*(1.0f/255.0f);
+#if AIVERSE_INST > 1
+        VOut o = meshVertex(input,vid,grid.y,instances,draw.f,draw.m);
+        output.set_vertex(i, MeshVaryings{o.pos,o.wpos,o.opos,o.nrm,o.uv,o.col,o.tan,grid.y});
+#else
+        VOut o = meshVertex(input,vid,0,draw.u,draw.f,draw.m);
+        output.set_vertex(i, MeshVaryings{o.pos,o.wpos,o.opos,o.nrm,o.uv,o.col,o.tan});
+#endif
+        if (!table) output.set_index(i,i);
+    }
+}
+#endif
 
 static float3 toLinear(float3 c) { return AIVERSE_HDR != 0 ? rtsSrgbDecode(c) : c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 static float3 toSrgb(float3 c) { return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(float3(0.0031308), c)); }
@@ -1104,7 +1214,14 @@ struct IcbPbrTextures {
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
 )" AIVERSE_MSL_ENVIRONMENT_BAND R"(#endif
 )" AIVERSE_MSL_REFLECTION_PROBES R"(
-fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
+// The material injectors require one unique fragment entry anchor.
+fragment float4 fs_main(
+#if !defined(AIVERSE_MESH_STAGE)
+                        VOut in [[stage_in]],
+#else
+                        MeshVaryings v [[stage_in]], constant MU0& meshU [[buffer(1)]],
+#endif
+                        bool frontFacing [[front_facing]],
                         constant U1& f [[buffer(2)]], constant MU2& sourceMaterial [[buffer(3)]],
                         constant LightU& lu [[buffer(6)]],
 #if defined(MATERIAL_PALETTE)
@@ -1176,6 +1293,14 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #define tex13 icbTextures.tex13
 #endif
 #endif
+#if defined(AIVERSE_MESH_STAGE)
+#if AIVERSE_INST > 1
+    constant Inst& instance = meshU.inst[v.instanceID];
+#else
+    constant Inst& instance = meshU.inst[0];
+#endif
+    VOut in{v.pos,v.wpos,v.opos,v.nrm,v.uv,v.col,v.tan,instance.tint,instance.team,instance.draw,instance.lod};
+#endif
 #if defined(STUDIO_DEBUG_VIEW)
 #if STUDIO_DEBUG_VIEW == 2
     return float4(normalize(in.nrm) * .5 + .5, 1.0);
@@ -1228,6 +1353,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #endif
     return float4(rtsEncodeScene(in.team.rgb), in.tint.a);
 #else
+    float edge = 0.0;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     // Actor aperture: dissolve only fragments strictly closer than the actor.
     if (m.reveal.w > 0.0) {
         float3 delta = in.wpos - m.reveal.xyz;
@@ -1239,14 +1366,14 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         uint rank = ((ap.x & 1u) ^ (ap.y & 1u))*8u+(ap.y & 1u)*4u+((ap.x>>1u) ^ (ap.y>>1u))*2u+(ap.y>>1u);
         if (coverage > (float(rank)+0.5)/16.0) discard_fragment();
     }
-    float edge = 0.0;
     if (in.draw.y > 0.0) {
         float nz = modelNoise3(in.opos * 7.0) * 0.7 + modelNoise3(in.opos * 19.0) * 0.3;
         if (nz < in.draw.y) discard_fragment();
         edge = 1.0 - smoothstep(0.0, 0.06, nz - in.draw.y);
     }
+#endif
     float2 opticalUv = in.uv;
-#if AIVERSE_Q >= 1
+#if AIVERSE_Q >= 1 && !defined(AIVERSE_OPAQUE_UNLIT)
     if (m.uv1.y > 2.5 && m.uv1.y < 3.5 && m.eyeOptics.z > 0.0) {
         float3 on = normalize(in.nrm);
         float3 ot = normalize(in.tan.xyz - on * dot(on, in.tan.xyz));
@@ -1281,6 +1408,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     }
     // SG_COLOR
     base.rgb *= in.tint.rgb;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     float eyeR = -1.0f;   // VIVID eye: distance from the iris centre in iris radii (GLSL notes)
 #if AIVERSE_Q >= 1
     if (m.uv1.y > 2.5 && m.uv1.y < 3.5 && m.eyeOptics.z > 0.0) {
@@ -1330,6 +1458,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         base.a = smoothstep(0.0f, 1.0f, base.a / cut);
     }
 #endif
+#endif
     float3 n = normalize(in.nrm);
     if (!frontFacing) n = -n;
     float3 shadowNormal = n;
@@ -1372,6 +1501,14 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     if(m.uv1.y > 0.5 && m.uv1.y < 1.5) discard_fragment(); // unlit only; VIVID skin/eye/hair stay
     return float4(clamp(base.rgb,float3(0.0),float3(1.0)),clamp(metallic,0.0f,1.0f));
 #endif
+    // Unlit still uses graph outputs, fixed shading and the common colour finish.
+    float3 col;
+#if defined(AIVERSE_OPAQUE_UNLIT)
+    col = base.rgb;
+#else
+    if (m.uv1.y > 0.5 && m.uv1.y < 1.5) {
+        col = m.light.w > 0.5 ? base.rgb * (m.uv1.z + m.uv1.w * clamp(dot(normalize(in.nrm), m.light.xyz), 0.0, 1.0)) : base.rgb;
+    } else {
     ao *= fmod(m.misc.w,8.0f) > 1.5 ? (fmod(m.misc.w,8.0f) > 3.5 && !frontFacing ? in.col.r : in.col.a) : 1.0;   // +4: back-face AO in red
     if (eyeR > 0.0f) ao *= mix(1.0f, 0.6f, smoothstep(1.4f, 2.4f, eyeR));
     rough = clamp(rough, 0.045, 1.0);
@@ -1503,7 +1640,7 @@ inline const char* kModelMSLPart2 =
 #else
     ambSpec *= giOcc;
 #endif
-    float3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
+    col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     col += diff * dynamicGiAt(DYNAMIC_GI_TEXTURE,dgi,in.wpos,n) * ao;
 #endif
@@ -1631,7 +1768,8 @@ inline const char* kModelMSLPart2 =
         float ndvGeo = clamp(abs(dot(normalize(in.nrm), V)), 0.0, 1.0);
         col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
-    if (m.uv1.y > 0.5 && m.uv1.y < 1.5) col = m.light.w > 0.5 ? base.rgb * (m.uv1.z + m.uv1.w * clamp(dot(normalize(in.nrm), m.light.xyz), 0.0, 1.0)) : base.rgb;
+    } // lit material
+#endif
     uint flashRGB = uint(max(in.lod.w - 1.0, 0.0));
     float3 flashColor = in.lod.w > 0.0 ? float3((flashRGB >> 16u) & 255u, (flashRGB >> 8u) & 255u, flashRGB & 255u) / 255.0 : float3(1.0, 0.85, 0.7);
     col += emis * (1.0 + lu.info.w) + in.team.a * flashColor + edge * float3(1.0, 0.45, 0.12) * 3.0 + in.team.rgb * (in.draw.w * teamW);
