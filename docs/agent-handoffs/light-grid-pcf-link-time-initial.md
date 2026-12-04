@@ -1,6 +1,6 @@
 # Lit GL programs link in seconds in Chrome instead of 30 s
 
-PR: not opened yet. Base: main at e9002c897. In desktop Chrome on Windows (ANGLE D3D11) every GL program that includes the light grid code takes about 33 s in `glGetProgramiv(GL_LINK_STATUS)` on a cold shader cache. The cause is the `continue` in the outer loop of the 6x6 B-spline PCF in `gridVisibility`.
+Base: main at 31d9b2211. In desktop Chrome on Windows (ANGLE D3D11) every GL program that includes the light grid code takes about 33 s in `glGetProgramiv(GL_LINK_STATUS)` on a cold shader cache. The cause is the `continue` in the outer loop of the 6x6 B-spline PCF in `gridVisibility`.
 
 Implementation paths: engine/render/LightShaders.h.
 
@@ -15,4 +15,6 @@ Verification: measured on main at de66735f3 with PR 295, 296, 297, 300 and 303 m
 - Phones and tablets (one build, old or new line switched at run time, cold cache, 2 runs each): no change. iPad A16 Safari 1.8, 1.7 s against 3.7, 1.6 s to the first map frame; iPhone 8 Safari 4.5, 5.0 against 7.7, 6.2 s; Galaxy S7 Chrome 66.1, 66.5 against 66.6, 65.8 s (lit 24 s, model 12 s each, terrain 6 s with either line); Galaxy J5 2017 Chrome loses the WebGL2 context after 61 s with either line.
 - Fork CI (VirtualMaestro/AIVERSE run 47198985310): the web job (Emscripten build with -Werror, platform/web/smoke.mjs in headless Chromium) and Linux x64 gcc with all non-GPU CTest entries passed.
 
-Not run: a scene that has a static light grid (skirmish has none, so this code does not execute there; no picture comparison was made), Firefox, desktop Safari, native GL/Vulkan/Metal builds, macOS.
+Firefox: on Windows the same shader pairs linked alone in a blank WebGL2 page went from 33.0 s to 2.7 s (groundfx) and from 35.2 s to 6.2 s (lit). On a OnePlus Nord 2 the first map frame came after 9.4 s at 39.8 fps with the new line, and after 9.2 s at 39.9 fps on main without it (one run each). On the Galaxy S7 and J5 Firefox stays on the loading screen for 10 minutes on main without this change, so no comparison was possible there; that is a separate problem.
+
+Not run: a scene that has a static light grid (skirmish has none, so this code does not execute there; no picture comparison was made), desktop Safari, native GL/Vulkan/Metal builds, macOS.
