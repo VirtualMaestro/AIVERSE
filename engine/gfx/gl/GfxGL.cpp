@@ -1374,9 +1374,10 @@ public:
         }
         currentProgram_ = p;
         s.state = GLShaderState::Ready;
-        // One line per slow program: on the web these builds are the wait before a level looks complete.
+        // One line per program that was slow or had its draws skipped: on the web these builds are the wait
+        // before a level looks complete. Eager hosts stay silent.
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - s.buildStart).count();
-        if (seconds >= 0.25)
+        if (deferredBuild_ && (seconds >= 0.25 || s.skippedBinds))
             std::printf("[gfx] shader '%s' ready after %.1f s, %u binds skipped\n", // stdout: not an error
                         s.label.empty() ? "?" : s.label.c_str(), seconds, s.skippedBinds);
         return true;
