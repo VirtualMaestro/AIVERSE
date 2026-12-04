@@ -28,3 +28,40 @@ Next step: none in this change. A host that wants a static light grid on GLES se
 - Galaxy J5 2017, Firefox 159: still on the loading screen ("Loading Peasant 0%") without the grid code. The tab process works for about 30 s, the GPU process for about 45 s, then every Firefox process is idle; no error and no killed process in logcat. Cause not known; not fixed by this change.
 - Fork CI on the branch merged with main 0e4958465: web build and `smoke.mjs` passed; Linux x64 gcc 632 of 634 tests passed, `macro_appearance_shaders` and `macro_analytic` fail as on main (upstream run 47280799139).
 - `aiverse_client` builds with MSVC (Release) on Windows.
+
+## Three runs per point and native Android (2026-12-04, same build and branch)
+
+Before = with the grid code (`AIVERSE_LIGHT_GRID=1`), after = without. A cell is the median with the lowest and highest run in brackets; 3 runs unless noted. Native Android: Release APK (arm64-v8a), `--gfx gl`, `pm clear` before every run. These tables replace the single-run numbers above where they differ.
+
+**First map frame, seconds** (web: after navigation; native: the engine's `first map frame in` time, app data cleared before every run)
+
+| device | before | after | change |
+|---|---|---|---|
+| Galaxy S7, Chrome 101 (Mali-T880) | 103.1 (101.9-103.3) | 23.1 (23.0-24.1) | -78% (4.5x faster) |
+| Galaxy S7, native Android (GLES) | 69.6 (69.5-71.5) | 8.1 (8.0-8.1) | -88% (8.6x faster) |
+| Galaxy S7, Firefox 159 | still loading after 7 minutes (1 run) | 53.4 (50.2-56.6), 2 runs | now runs |
+| Galaxy J5 2017, Chrome 138 (Mali-T830) | WebGL2 context lost (3 of 3) | 44.1 (31.5-52.0) | now runs |
+| OnePlus Nord 2, Chrome (Mali-G77) | 17.5 (14.7-18.4) | 9.7 (9.7-10.6) | -45% (1.8x faster) |
+| OnePlus Nord 2, native Android (GLES) | 7.4 (7.2-9.4) | 3.4 (3.3-4.2) | -54% (2.2x faster) |
+| OnePlus Nord 2, Firefox 159 | 16.7 (1 run) | 10.0 (1 run) | -40% (1.7x faster) |
+| iPad A16, Safari | 1.7 (1.7-3.7) | 1.7 (1.7-2.7) | same |
+| iPhone 8, Safari | 11.2 (9.7-13.9) | 12.0 (10.5-13.0) | same |
+| Desktop Chrome, Windows (ANGLE D3D11, RTX 4080 Laptop GPU), new profile | 152.4 (1 run) | 9.2 (9.1-9.2), 2 runs | -94% (16.7x faster) |
+
+**Frame rate in the match, fps**
+
+| device | before | after | change |
+|---|---|---|---|
+| Galaxy S7, Chrome 101 (Mali-T880) | 14.1 (14.0-14.7) | 14.0 (13.7-14.5) | same |
+| Galaxy S7, native Android (GLES) | 59.6 (59.5-59.6) | 59.7 (59.7-59.7) | same |
+| Galaxy S7, Firefox 159 | no match | 20.7 (20.6-20.8), 2 runs | now runs |
+| Galaxy J5 2017, Chrome 138 (Mali-T830) | no match | 10.9 (10.9-11.1) | now runs |
+| OnePlus Nord 2, Chrome (Mali-G77) | 26.3 (25.6-26.5) | 26.5 (24.6-31.6) | same |
+| OnePlus Nord 2, native Android (GLES) | 59.4 (59.4-59.5) | 59.4 (59.4-59.4) | same |
+| OnePlus Nord 2, Firefox 159 | 36.6 (1 run) | 40.7 (1 run) | +11% (1 run) |
+| iPad A16, Safari | 55.3 (55.2-55.4) | 55.1 (55.0-55.6) | same |
+| iPhone 8, Safari | 12.2 (11.7-12.5) | 13.3 (12.2-13.7) | same |
+| Desktop Chrome, Windows (ANGLE D3D11, RTX 4080 Laptop GPU), new profile | 60.0 (1 run) | 60.0 (60.0-60.0), 2 runs | same |
+
+- The APK does not install on the Galaxy J5 2017 (32-bit Android, `INSTALL_FAILED_NO_MATCHING_ABIS`), so there is no native run for it.
+- iPhone 8, Safari: every run of both variants reports "WebGL2 context lost" after its result; not caused by this change.
