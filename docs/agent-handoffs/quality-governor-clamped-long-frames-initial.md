@@ -17,7 +17,7 @@ PR pending.
 Code commit 4737fc5bc.
 
 - `QualityGovernor.cpp` and the cases of the test compiled alone with Emscripten 6.0.13 and run under Node on Windows. Fed with 250 ms frames for 40 s from medium tiers: main keeps shadows 2 / lights 2 (0 steps), this branch reaches shadows 1 / lights 1 (2 steps). Unchanged on both: 600 ms frames reach low; a 33.3 ms cap changes nothing; one 250 ms frame between smooth frames changes nothing.
-- Fork CI: see the pull request text.
+- Fork CI run 47378698550, Linux x64 gcc with `-Werror`: `aiverse_tests` built and passed (the new case is in `lighting_quality_governor`).
 - Not run: a device. None of my devices has frames of 250 ms or longer in a match.
 
 ## Next
