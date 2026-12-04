@@ -1377,8 +1377,8 @@ public:
         // One line per slow program: on the web these builds are the wait before a level looks complete.
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - s.buildStart).count();
         if (seconds >= 0.25)
-            std::fprintf(stderr, "[gfx] shader '%s' ready after %.1f s, %u binds skipped\n",
-                         s.label.empty() ? "?" : s.label.c_str(), seconds, s.skippedBinds);
+            std::printf("[gfx] shader '%s' ready after %.1f s, %u binds skipped\n", // stdout: not an error
+                        s.label.empty() ? "?" : s.label.c_str(), seconds, s.skippedBinds);
         return true;
     }
     // Program of a shader, built now if it was deferred; 0 when it does not build (logged once) or is not built yet.
