@@ -1,6 +1,6 @@
 # A GL pipeline bind does not wait for a program that is still building
 
-PR pending.
+Pull request #307.
 
 ## Problem
 
@@ -12,34 +12,82 @@ With deferred shader builds (`Device::setDeferredShaderBuild`, the GLES / WebGL 
 - `buildPending(GLShader&)`: in deferred mode with `KHR_parallel_shader_compile` it starts the build if needed and returns true while `GL_COMPLETION_STATUS_KHR` is false. It never waits.
 - `programFor` returns 0 while the build is pending, so `setPipeline` skips the draws of that pipeline (the path a failed program already takes). No error is set and nothing is logged per frame.
 - `warmPipelineColorStatus` uses the same helper.
-- `finishBuild` logs one line for a program that took 0.25 s or longer: `[gfx] shader '<label>' ready after N s, M binds skipped`.
+- `finishBuild` logs one line, in deferred mode, for a program that took 0.25 s or longer or had a bind skipped: `[gfx] shader '<label>' ready after N s, M binds skipped` (stdout).
 - `AIVERSE_BLOCKING_SHADERS` (any value) keeps the waiting bind.
 
 Not changed: a shader created with `ShaderDesc::requireLinkedProgram` (the terrain tier selection) still links at creation and waits; devices without `KHR_parallel_shader_compile` behave as before.
 
 ## Verification
 
-Code commits a2ca3b1df and 5e27a0f0a (the second moves the log line to stdout; measured on the first). Web Release build on Windows 11 (emsdk 6.0.13), skirmish `?map=0&spectate`. One build per base; `AIVERSE_BLOCKING_SHADERS=1` (before) against the default (after), runs interleaved, a new browser process per run, desktop Chrome with a new profile folder per run. Median of 3 runs (6 on the iPhone 8).
+Code commits a2ca3b1df, 5e27a0f0a (log line to stdout) and 032b9ecd9 (log line only in deferred mode, also for skipped binds). The tables were measured on the first; the repeat visits and the list of skipped programs on the last.
 
-Desktop Chrome on Windows (ANGLE D3D11), before -> after, seconds:
+Web Release build on Windows 11 (emsdk 6.0.13), skirmish `?map=0&spectate`. One build per base; the waiting bind is selected at run time with `AIVERSE_BLOCKING_SHADERS=1` (before) against the default (after). Runs interleaved, a new browser process per run, desktop Chrome with a new profile folder per run (cold shader cache). The phones and tablets keep their shader cache, so their numbers are repeat visits. 3 runs per point on desktop and the iPad; 6 on the iPhone 8 (its start time grows from run to run in both modes, 10 s to 19 s); 6 on the Galaxy S7 and J5, where the first run of each mode filled the cache and is left out. A cell is the median. "same" = the ranges of the runs overlap or the medians differ by less than 3%.
 
-| base | first map frame | scene complete | longest frame |
+Three bases on desktop: main at 60da8ed2f, main with #305, main with #305 and #306. Phones and tablets: main with #305 and #306 (without #306 the Galaxy J5 loses the context before the first map frame).
+
+✅ The freeze at the first map frame is gone where the browser builds in the background. Nothing changes where it does not.
+
+**First map frame, seconds after navigation**
+
+| device | before | after | change |
 |---|---|---|---|
-| main at 60da8ed2f | 156.3 -> 54.0 | 156.3 -> 95.4 | 153.8 -> 51.5 |
-| main + #305 | 35.8 -> 14.6 | 35.8 -> 30.6 | 33.6 -> 12.4 |
-| main + #305 + #306 | 9.5 -> 3.0 | 9.5 -> 9.2 | 7.2 -> 1.1 |
+| Desktop Chrome, Windows, main | 156.3 | 54.0 | -65% (2.9x faster) |
+| Desktop Chrome, Windows, main + #305 | 35.8 | 14.6 | -59% (2.5x faster) |
+| Desktop Chrome, Windows, main + #305 + #306 | 9.5 | 3.0 | -69% (3.2x faster) |
+| iPad A16, Safari | 1.7 | 1.6 | -6% |
+| iPhone 8, Safari | 12.8 | same | same |
+| Galaxy S7, Chrome 101 | 16.4 | same | same |
+| Galaxy J5 2017, Chrome 138 | 17.5 | same | same |
 
-"Scene complete" is the time of the last `[gfx] shader ... ready after` line. Frame rate is 60 fps in every cell.
+**Scene complete (the last slow program is ready), seconds after navigation**
 
-Phones and tablets, main + #305 + #306, no difference between the modes (ranges of the runs overlap): iPad A16 Safari first map frame 1.7 / 1.6 s; iPhone 8 Safari 12.8 / 11.8 s (10 to 19 s in both modes, growing from run to run); Galaxy S7 Chrome 101 18.4 / 16.4 s; Galaxy J5 2017 Chrome 138 24.8 / 24.5 s. Chrome on the S7 and J5 reports no `KHR_parallel_shader_compile`, Safari and desktop Chrome do.
+| device | before | after | change |
+|---|---|---|---|
+| Desktop Chrome, Windows, main | 156.3 | 95.4 | -39% (1.6x faster) |
+| Desktop Chrome, Windows, main + #305 | 35.8 | 30.6 | -15% |
+| Desktop Chrome, Windows, main + #305 + #306 | 9.5 | same | same |
+| iPhone 8, Safari | 12.4 | same | same |
+| Galaxy S7, Chrome 101 | 15.3 | same | same |
 
-Picture: desktop screenshots of both modes after the programs are ready show the same terrain, sun shadows, buildings, units, water and minimap.
+The iPad and the Galaxy J5 (repeat visits) have no program slower than 0.25 s, so they have no row here.
 
-Fork CI: see the pull request text.
+**Longest frame of the run, seconds**
 
-Not run: Firefox, desktop Safari, OnePlus Nord 2, native Android GLES, desktop GL, a game other than skirmish, macOS.
+| device | before | after | change |
+|---|---|---|---|
+| Desktop Chrome, Windows, main | 153.8 | 51.5 | -67% (3.0x faster) |
+| Desktop Chrome, Windows, main + #305 | 33.6 | 12.4 | -63% (2.7x faster) |
+| Desktop Chrome, Windows, main + #305 + #306 | 7.2 | 1.1 | -85% (6.6x faster) |
+| iPad A16, Safari | 0.5 | same | same |
+| iPhone 8, Safari | 8.9 | same | same |
+| Galaxy S7, Chrome 101 | 6.1 | same | same |
+| Galaxy J5 2017, Chrome 138 | 10.5 | same | same |
+
+**Frame rate in the match, fps** (measured after the scene is complete)
+
+| device | before | after | change |
+|---|---|---|---|
+| Desktop Chrome, Windows, main | 60.0 | same | same |
+| Desktop Chrome, Windows, main + #305 | 60.0 | same | same |
+| Desktop Chrome, Windows, main + #305 + #306 | 60.0 | same | same |
+| iPad A16, Safari | 60.0 | same | same |
+| iPhone 8, Safari | 13.5 | same | same |
+| Galaxy S7, Chrome 101 | 12.8 | same | same |
+| Galaxy J5 2017, Chrome 138 | 10.7 | same | same |
+
+✅ Picture: desktop screenshots of both modes after the programs are ready show the same terrain, sun shadows, buildings, units, water and minimap (main, and main + #305 + #306).
+✅ Repeat visit in desktop Chrome (the same profile folder again), main + #305 + #306: complete from the cache in both modes, first map frame 2.1-2.3 s, no program slower than 0.25 s (3 repeat visits per mode).
+❌ Repeat visit, main alone: the second visit in the new mode builds one or two heavy programs again (terrain, groundfx or lit, 37-40 s), so the scene is complete after 40 s there against 2 s with the waiting bind. 4 of 4 profiles. The third and fourth visits are complete from the cache (1 profile).
+✅ Repeat visit, main + #305: complete from the cache in 2 of 3 profiles; in the third groundfx was built again (3 s). The third visit is complete in all three.
+✅ Web build (Emscripten, `-Werror`) and `smoke.mjs` in headless Chromium: passed in my fork CI. That Chromium skipped no bind, so the smoke test covers the build and the waiting path only.
+✅ Linux x64 gcc, `-Werror`: `aiverse_client` builds in my fork CI. The tests were not run there: main does not build its tests with gcc at the moment (#308).
+⚪ OnePlus Nord 2, Firefox on any device, desktop Safari: not run.
+⚪ Native Android GLES: not run. Desktop GL, the editor and other hosts do not use deferred builds, so nothing changes there.
+⚪ A game other than skirmish: not run.
+⚪ macOS: not run, I have no Mac.
 
 ## Next
 
+- Repeat visit on main alone: find out why Chrome does not keep every program of a group of 40 s links that were built at the same time.
 - The terrain tier selection (`requireLinkedProgram`) is the longest wait left at a level start.
 - The loading warmup covers model pipelines only; the other passes start their builds at the first map frame.
