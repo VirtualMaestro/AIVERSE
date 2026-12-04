@@ -778,6 +778,22 @@
       ],
       "roadmap": [
         {
+          "id": "strata-metal-mesh",
+          "status": "in-progress",
+          "target": null,
+          "title": "Подготовка STRATA в редакторе и групповой запуск Mesh Shaders на Metal",
+          "titleEn": "Editor-cooked STRATA, meshlet reuse and instanced Metal mesh dispatch"
+        },
+        {
+          "id": "strata-two-pass-hiz",
+          "status": "in-progress",
+          "target": null,
+          "title": "Двухпроходное GPU-отсечение по глубине Hi-Z на Metal и Vulkan",
+          "titleEn": "Two-pass GPU occlusion with temporal Hi-Z on Metal and Vulkan",
+          "text": "Группировка видимых экземпляров LOD на GPU с сохранением порядка в обоих проходах Metal.",
+          "textEn": "Encode ordered visible LOD instances on the GPU in both Metal passes."
+        },
+        {
           "id": "impostor-mask-authoring",
           "status": "done",
           "title": "Выбор геометрии импостера по маске",
@@ -869,10 +885,11 @@
         {
           "status": "planned",
           "target": null,
+          "id": "strata-default-enable",
           "title": "Включение по умолчанию",
-          "text": "Архив замка на Galaxy A05s загрузился без перестроения. В Chrome со STRATA кадр занял в среднем 616 мс, без неё — 582 мс. Перед включением по умолчанию нужно сократить время кадра и проверить пиковое потребление памяти.",
+          "text": "На Galaxy A05s с исходным замком из 732 376 треугольников средняя частота в Android GLES выросла с 17,3 до 32,2–32,3 кадра/с. В первые пять секунд двух запусков получилось 24,1 и 27,8 кадра/с. Для включения по умолчанию ещё нужны стабильные 30 кадров/с на всём маршруте и замер пиковой памяти. В предыдущих тестах Vulkan показал 9,1 кадра/с, а Chrome в альбомной ориентации — 10,48 кадра/с в полёте.",
           "titleEn": "On by default",
-          "textEn": "The Galaxy A05s loaded the castle archive without rebuilding it. Chrome averaged 616 ms per frame with STRATA and 582 ms without it. Frame cost and peak memory still need work before enabling it by default."
+          "textEn": "On Galaxy A05s, the original 732,376-triangle castle went from 17.3 to 32.2–32.3 fps on average in Android GLES. The first five seconds averaged 24.1 and 27.8 fps in two runs. Default enablement still needs sustained 30 fps on the full route and a peak memory measurement. Earlier tests reached 9.1 fps on Vulkan and 10.48 fps in flight in landscape Chrome."
         }
       ],
       "taglineEn": "Virtualized geometry",
@@ -2935,8 +2952,8 @@
           "date": "2026-12-04",
           "title": "Одни волны в симуляции и на экране",
           "titleEn": "One wave model for simulation and screen",
-          "text": "Корабль поднимается на гребне и опускается во впадине. NEREID рассчитывает высоту воды для плавучести, поверхности океана и положения корабля по одной модели.",
-          "textEn": "Ships rise on crests and fall into troughs. Buoyancy, ocean geometry and ship placement share the same NEREID swell model."
+          "text": "Корабль поднимается на гребне и опускается во впадине. В трёхмерном демо планету рисует AIVERSE, а NEREID задаёт высоту океана и положение буя.",
+          "textEn": "Ships rise on crests and fall into troughs. The 3D demo uses the AIVERSE planet renderer and NEREID to move the ocean and buoy together."
         }
       ],
       "includes": [
@@ -3784,7 +3801,7 @@
           "textEn": "Logical image loading reconstructs atlas entries, preserving minimap backgrounds in packaged builds."
         },
         {"id": "engine-brand-splash", "status": "done", "date": "2026-12-03", "title": "Заставка AIVERSE ENGINE при запуске", "titleEn": "AIVERSE ENGINE startup animation"},
-        {"id": "site-brandbook", "status": "done", "date": "2026-12-03", "title": "Брендбук и логотипы AIVERSE", "titleEn": "AIVERSE brand guide and logos"},
+        {"id": "site-brandbook", "status": "done", "text": "Брендбук и шаблоны логотипов для плагинов.", "textEn": "Brand guidelines and plugin logo templates.", "date": "2026-12-03", "title": "Брендбук и логотипы AIVERSE", "titleEn": "AIVERSE brand guide and logos"},
         {
           "id": "site-devlog-roadmap",
           "status": "done",
@@ -3928,6 +3945,15 @@
           "titleEn": "Keep GPU owners alive on failed Android exit barriers",
           "text": "Завершать процесс Android без удаления занятых GPU-ресурсов.",
           "textEn": "Keep GPU owners alive on failed Android exit barriers."
+        },
+        {
+          "id": "gpu-lod-crossfade",
+          "status": "in-progress",
+          "target": null,
+          "title": "Плавные переходы между уровнями детализации на GPU",
+          "titleEn": "GPU-driven dithered LOD transitions",
+          "text": "Объединить видимые GPU LOD в упорядоченные серии экземпляров на обоих проходах Hi-Z в Metal.",
+          "textEn": "Compact GPU-selected LOD ranges into ordered Metal instance runs on both Hi-Z passes."
         },
         {
           "id": "web-frame-upload-gl-errors",
