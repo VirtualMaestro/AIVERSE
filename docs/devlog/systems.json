@@ -3296,6 +3296,16 @@
       ],
       "roadmap": [
         {
+          "id": "ui-geometry-buffer-reuse",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "target": null,
+          "title": "Интерфейс переиспользует буферы геометрии на GL",
+          "titleEn": "The UI reuses its geometry buffers on the GL backends",
+          "text": "Интерфейс переиспользует буферы геометрии на GL.",
+          "textEn": "RmlUi compiles new geometry for every changed text, and each new GL buffer is a checked allocation: a synchronous glGetError in WebGL. Released buffers are kept by size class and written again; a match in Chrome goes from 13.2 to 17.7 fps on a Galaxy S7 and from 25.1 to 38.0 fps on a OnePlus Nord 2."
+        },
+        {
           "id": "studio-windows-session-end",
           "status": "done",
           "date": "2026-12-02",
