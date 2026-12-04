@@ -3725,6 +3725,16 @@
       ],
       "roadmap": [
         {
+          "id": "pack-unreferenced-fx-sheets",
+          "status": "in-progress",
+          "date": "2026-12-05",
+          "target": null,
+          "title": "Листы эффектов полного разрешения входят в пак только по ссылке из проекта",
+          "titleEn": "Full-resolution effect sheets ship only to projects that name them",
+          "text": "Три листа эффектов полного разрешения из engine/assets/fx/physis попадают в пак, только если данные проекта называют их путь. Пак пустого проекта уменьшается с 7.5 до 2.3 МБ.",
+          "textEn": "The three full-resolution flipbooks in engine/assets/fx/physis go into a game pack only when the project's own data names their path. The pack of an empty project goes from 7.5 MB to 2.3 MB."
+        },
+        {
           "id": "linux-egl-forest",
           "status": "done",
           "date": "2026-12-04",
