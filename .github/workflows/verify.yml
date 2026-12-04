@@ -175,7 +175,7 @@ jobs:
     if: needs.plan.outputs.android == 'true'
     name: Android APK + emulator
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180   # native library ~30 min + APK ~60 min without a cache; 90 cancelled the run before the emulator
     env: { CMAKE_C_COMPILER_LAUNCHER: '', CMAKE_CXX_COMPILER_LAUNCHER: '' }
     steps:
       - uses: actions/checkout@v5
