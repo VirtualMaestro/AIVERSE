@@ -4539,3 +4539,17 @@ Roadmap update f82b75b4735942141728f52372c230ff10113bf1 in docs/devlog/systems.j
 - Built aiverse_studio. In the real macOS WebView and Metal scene (1440 × 900), Hierarchy selection showed Allow ledge grab off for the ground and on for the marked box. Unchecked it, observed unsaved state, pressed Cmd-Z, reselected, verified checked, Cmd-S saved with zero errors. Verified true on disk. Narrow dock and other operating systems not exercised.
 
 Next run the merged-tree quick gate, regenerate portable evidence and publish only on success.
+
+## 2026-12-04 • Ocean LOD acceptance scope
+
+Baseline 64f73028aa7d216999c13d27bb86d6d294db8970. Extend the existing renderbench regression with submerged markers, depth bounds and a snap boundary. Verify the same ring configuration in an Android WorldScene and inspect the terrain seam in the editor. No new authoring surface or simulation owner. Keep open until all views have evidence.
+
+## 2026-12-04 • Ocean LOD Metal and Studio
+
+Head ea9bfcfef7a643ae39ffc039aef4a019db326011. Paths tests/render/verify_nereid_{ocean_lod,studio_shore}.py, docs/nereid/{ocean-lod,HANDOFF}.md, docs/devlog/systems.json and docs/features/nereid-ocean-acceptance.json. Recorded docs/evidence/nereid-ocean-accept-20261204.{json,log.txt}.
+
+The exploratory Studio camera used degrees where radians were required and showed the underside. The first generated minimal project had no unit type and Studio rejected it. Corrected the camera and fixture. Repeated CTest ecs_nereid_ocean_lod_test passed, all seven renderbench checks passed on Metal, submerged crossing delta 0.3405/255. Paired Studio 1280 × 800 captures covered 520 sampled rows with no gaps and zero land delta. No engine, save, editor API or asset format changes. Next inspect Android GLES frames with the same 6 km rings and hold the roadmap open until confirmed.
+
+## 2026-12-04 • Android scene comparison
+
+Initial APK launch entered the menu. Excluded its timing. Used map 0 in spectator mode with GLES for both comparisons. In the second pair captured the screen after four five-second windows, both displays at 0:20. Galaxy A05s SM-A057F, 1200 × 540, arm64 libmain.so SHA-256 prefix 1d266080a2b73d09, classes.dex 99105b64a2eaa6fc for both. Map streamedWorld.nereidWater used a 6 km ring ocean at Y=2 over the same valley with a river. Dry control omitted that block. Application windows 54.2/56.5/56.3/56.0 vs 14.5/14.0/13.9/14.0 fps. Roofs remained visible above the flooded ground. No performance acceptance. Earlier evidence at ea9bfcfef became stale after the mandatory update to this log. Record again after the roadmap change and use the separate agent handoff for subsequent evidence-only notes.
