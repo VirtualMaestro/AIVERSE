@@ -19,3 +19,12 @@ Verification at 95cff4936 (main 31d9b2211 plus this change): Web Release build o
 Not run: native Android (the same `GLES3` branch), iOS Safari, Firefox, a scene with a static light grid on a GLES host with `AIVERSE_LIGHT_GRID=1`, Linux, macOS.
 
 Next step: none in this change. A host that wants a static light grid on GLES sets `AIVERSE_LIGHT_GRID=1` or does not call `setStaticLightGridShaders(false)`.
+
+## More devices (2026-12-04, same build)
+
+- OnePlus Nord 2, Chrome (Mali-G77): first map frame 18.3 / 14.6 s with the grid code, 9.6 / 9.6 s without; 26.5 / 26.3 fps against 31.6 / 24.6 fps.
+- OnePlus Nord 2, Firefox 159, one run each: 16.6 s and 36.6 fps with, 9.9 s and 40.7 fps without.
+- Galaxy S7, Firefox 159: with the grid code the page is still on the loading screen after 7 minutes (one run); without it the first map frame comes after 56.4 / 50.1 s, 20.8 / 20.6 fps.
+- Galaxy J5 2017, Firefox 159: still on the loading screen ("Loading Peasant 0%") without the grid code. The tab process works for about 30 s, the GPU process for about 45 s, then every Firefox process is idle; no error and no killed process in logcat. Cause not known; not fixed by this change.
+- Fork CI on the branch merged with main 0e4958465: web build and `smoke.mjs` passed; Linux x64 gcc 632 of 634 tests passed, `macro_appearance_shaders` and `macro_analytic` fail as on main (upstream run 47280799139).
+- `aiverse_client` builds with MSVC (Release) on Windows.
