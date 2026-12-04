@@ -16,7 +16,7 @@ No built-in effect names them. The PHYSIS cues in `engine/world/PhysisNatureCues
 - `contentPack` adds them to the engine ignore rules; `placeContent` removes them from the loose content of `--no-pack`.
 - `projectNames` is the project scan that `projectUsesEngineMaterials` already did, now for several paths in one pass. `projectUsesEngineMaterials` calls it and behaves as before.
 
-A project that names a sheet in its JSON, Lua, RML, RCSS or glTF keeps that sheet. A project that cannot be scanned keeps all three.
+A project that names a sheet in its JSON, Lua, RML, RCSS or glTF keeps that sheet. A project that cannot be scanned keeps all three. A project with `imports` in `game.json` keeps all three: imported archives are not scanned.
 
 ## Why this way
 It is the rule `engine/materials` and `roads/markings.png` already follow. The four reduced sheets stay in every pack: the built-in PHYSIS effects name them in engine code, so the build tool cannot tell whether a game shows them.
@@ -34,8 +34,9 @@ Engine at e171e29dc, `aiversebuild --target web --estimate`, Windows. Before = `
 | Empty, gzip | 7 316 832 | 2 293 708 | -69% |
 | Empty, brotli | 7 178 089 | 2 289 375 | -68% |
 
-✅ `size-report.json` of the empty project: before lists all three full-resolution sheets, after lists none; the reduced sheets are in both.
+✅ `size-report.json` of the empty project: before lists all three full-resolution sheets, after lists none. `flame_16x4.png`, `flame_tall_16x4.png` and the `effects` atlas of two textures are in both.
 ✅ A project with one JSON file that names `engine/fx/physis/smoke_full_8x8.png`: the pack keeps that sheet and leaves out the other two (3 896 109 bytes).
+✅ A project with an optional import in `game.json`: the pack keeps all three sheets (7 531 724 bytes).
 ✅ `aiversebuild` builds with MSVC.
 ⚪ No packaged game was started: the change removes files that no built-in effect names.
 ⚪ `--no-pack` loose content: not run.
@@ -46,4 +47,4 @@ Engine at e171e29dc, `aiversebuild --target web --estimate`, Windows. Before = `
 - The empty project's pack still has `roads/markings.png` (328 kB): `projectUsesRoads` keeps everything when the project has no readable rules file.
 - After this change the four reduced sheets (1.7 MB) are most of what is left of the empty project's pack.
 
-Code commit 244762e80.
+Code commits 244762e80 and 5b0ec528f.
