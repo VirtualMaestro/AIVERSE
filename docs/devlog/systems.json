@@ -3725,6 +3725,16 @@
       ],
       "roadmap": [
         {
+          "id": "disabled-sim-adapters-build",
+          "status": "in-progress",
+          "date": "2026-12-05",
+          "target": null,
+          "title": "Сборка клиента с выключенными системами симуляции",
+          "titleEn": "Client builds with simulation systems turned off",
+          "text": "Проект, который выключает системы симуляции через packaging.engineModules, снова собирается.",
+          "textEn": "A project that turns simulation systems off with packaging.engineModules builds again: the five disabled adapters match their headers."
+        },
+        {
           "id": "linux-egl-forest",
           "status": "done",
           "date": "2026-12-04",
