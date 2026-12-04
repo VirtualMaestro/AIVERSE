@@ -29,3 +29,7 @@ Not run: a real scene that has a static light grid (skirmish has none, so this c
 - Build of this program: 12.9 s with the old line, 0.5 s with the new one.
 
 Not covered: a real scene, the rest of `gridLight`, other GPUs and browsers.
+
+## Three runs per point (2026-12-04)
+
+One build, old or new line selected at run time, cold shader cache, median of 3 runs. First map frame, seconds: desktop Chrome on Windows 174.8 -> 31.8; Galaxy S7 Chrome 66.7 / 66.9; OnePlus Nord 2 Chrome 10.0 / 10.5; iPad A16 Safari 1.7 / 1.7; iPhone 8 Safari 5.2 / 5.7 (runs 4.6, 5.2, 6.0 against 4.5, 5.7, 5.7). The ranges of the runs overlap on every phone and tablet: no change there. Frame rate is the same on every device. The earlier two-run iPhone 8 numbers (4.5, 5.0 against 7.7, 6.2) were noise.
