@@ -3,9 +3,9 @@
 PR pending.
 
 ## Problem
-On current main a match in Chrome runs at 13.2 fps on a Galaxy S7 and at 25.1 fps on a OnePlus Nord 2. The S7 ran at 17.8 fps on the build before the #299 integration.
-- RmlUi compiles new geometry whenever a text or a layout changes and releases the old one. In a match the client creates about 20 `ui-vb` and 20 `ui-ib` buffers a second (99 to 143 of each per 5 s), on average 0.5 kB each. No other buffer is created during the match.
-- `createBuffer` in `engine/gfx/gl/GfxGL.cpp` checks every allocation with `glGetError` (twice: the drain before and the check after). In Chrome that call is a synchronous round trip to the GPU process, about 2.4 ms on this phone.
+On current main a match in Chrome runs at 13.2 fps on a Galaxy S7 and at 25.1 fps on a OnePlus Nord 2. With the two checks in `createBuffer` switched off locally the same main runs at 17.7 fps on the S7.
+- RmlUi compiles new geometry whenever a text or a layout changes and releases the old one. In a match the client creates about 20 `ui-vb` and 20 `ui-ib` buffers a second (99 to 143 of each per 5 s), on average 0.5 kB each. In the measured 25 s of the match no other buffer was created.
+- `createBuffer` in `engine/gfx/gl/GfxGL.cpp` checks every allocation with `glGetError` (twice: the drain before and the check after). In Chrome that call is a synchronous round trip to the GPU process.
 - Safari and native GLES answer `glGetError` locally, so they do not pay.
 
 ## Fix
@@ -16,7 +16,7 @@ The allocation check stays as it is. The UI stops creating buffers in the frame.
 - `tests/tests.cpp`: `ui_spare_buffers`.
 
 ## Why this way
-You restored the check for buffer allocations on purpose, so I did not touch it. With reuse every real allocation is still checked, and the frame has none.
+You restored the check for buffer allocations on purpose, so I did not touch it. With reuse every real allocation is still checked, and the frame has none. I found no shared pool of GPU buffers in `engine/gfx` or `engine/render` to reuse, so the list lives in the UI renderer.
 
 ## Risk
 - UI geometry buffers on GL are now `Usage::Dynamic` and rounded up to a size class: up to 2x the bytes of one geometry, plus at most 256 kept buffers per kind.
@@ -57,6 +57,6 @@ On the iPhone 8 the 95th percentile varies between runs of one build (84 to 169 
 ✅ Fork CI, Linux x64 gcc with `-Werror`: `aiverse_tests` and `aiverse_ui` build, the tests pass with the new `ui_spare_buffers`.
 ✅ Fork CI, Web (Emscripten) + Chromium: passes.
 ⚪ WebGL context loss and restore with kept buffers: not run on a device.
-⚪ MSVC, clang, MinGW, macOS, native Android, Vulkan and Metal: not run. Vulkan, Metal and Direct3D keep the old path.
+⚪ MSVC, clang, MinGW, macOS, native Android: not run. Native GL and GLES take the new path too and were not run. Vulkan, Metal and Direct3D keep the old path.
 
-Code commit: see the branch history.
+Code commit 3a54f84fb.
