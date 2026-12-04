@@ -17,4 +17,15 @@ Verification: measured on main at de66735f3 with PR 295, 296, 297, 300 and 303 m
 
 Firefox: on Windows the same shader pairs linked alone in a blank WebGL2 page went from 33.0 s to 2.7 s (groundfx) and from 35.2 s to 6.2 s (lit). On a OnePlus Nord 2 the first map frame came after 9.4 s at 39.8 fps with the new line, and after 9.2 s at 39.9 fps on main without it (one run each). On the Galaxy S7 and J5 Firefox stays on the loading screen for 10 minutes on main without this change, so no comparison was possible there; that is a separate problem.
 
-Not run: a scene that has a static light grid (skirmish has none, so this code does not execute there; no picture comparison was made), desktop Safari, native GL/Vulkan/Metal builds, macOS.
+Not run: a real scene that has a static light grid (skirmish has none, so this code does not execute there; see the synthetic comparison below), desktop Safari, native GL/Vulkan/Metal builds, macOS.
+
+## Picture comparison of the filter (2026-12-04)
+
+`gridVisibility(..., 6)` from main (with the `continue`) and from this branch drew the same synthetic baked shadow cube in a blank WebGL2 page: light at the origin, floor at z=-1, rectangular blocker at z=-0.5, cube resolution 32, one record with source radius 0 (spread 1) and one with 0.3 (PCSS, spread above 1). Desktop Chrome on Windows, ANGLE D3D11, RTX 4080 Laptop GPU, 512x512, red channel read back.
+
+- Point source: 40 418 partly shadowed pixels, 0 pixels differ between old and new.
+- Area source: 53 569 partly shadowed pixels, 0 pixels differ.
+- Controls: new drawn twice: 0 differ. New with one tap row removed: 125 218 and 129 834 pixels differ. The two source pictures differ from each other, so the widened branch ran.
+- Build of this program: 12.9 s with the old line, 0.5 s with the new one.
+
+Not covered: a real scene, the rest of `gridLight`, other GPUs and browsers.
