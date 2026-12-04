@@ -196,6 +196,7 @@ std::vector<bool> projectNames(const Options& o, const std::vector<std::string>&
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         for (size_t i = 0; i < needles.size(); ++i)
             if (!found[i] && text.find(needles[i]) != std::string::npos) found[i] = true;
+        if (std::find(found.begin(), found.end(), false) == found.end()) return found;
     }
     if (ec) found.assign(needles.size(), true);
     return found;
@@ -210,7 +211,9 @@ bool projectUsesEngineMaterials(const Options& o) { return projectNames(o, {"eng
 // The full-resolution CC0 flipbooks in engine/assets/fx/physis (5.2 MB of PNG). No built-in effect
 // names them: the PHYSIS cues use the reduced sheets beside them. Each ships only to a project whose
 // own data names its path. Returns the paths, relative to engine/assets, this project does not name.
+// A project with game.json "imports" keeps all of them: imported archives are not scanned.
 std::vector<std::string> unusedEngineFxSheets(const Options& o) {
+    if (o.gameJson["imports"].size() > 0) return {};
     static const std::vector<std::string> kSheets = {"fx/physis/fireball_full_8x8.png", "fx/physis/flame_tall_full_16x4.png",
                                                      "fx/physis/smoke_full_8x8.png"};
     std::vector<std::string> needles, unused;
