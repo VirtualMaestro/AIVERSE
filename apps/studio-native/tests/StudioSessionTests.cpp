@@ -792,6 +792,44 @@ void projectFileRecoveryWorkflow() {
     }
     removeFixtureRoot(root);
 }
+void planetCurrentAuthoringWorkflow(){
+    using namespace aiverse; namespace fs=std::filesystem;
+    const auto root=fs::canonical(fs::temp_directory_path())/("studio-drift-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto project=root/"fixture";
+    fs::create_directories(project/"maps");
+    fixtureFile(project/"game.json")<<R"({"module":"game","rules":"rules.json","maps":[{"file":"maps/sea.json"}]})";
+    fixtureFile(project/"rules.json")<<R"({"types":{"boat":{"health":{"max":100},"move":{"speed":3,"layer":"naval"}}}})";
+    fixtureFile(project/"maps/sea.json")<<R"({"players":[{"name":"Blue","team":1},{"name":"Red","team":2}],
+        "world":{"start":"sea","bodies":[{"id":"sea","kind":"planet","radius":64,"faceSize":8,"seaLevel":4},
+        {"id":"moon","kind":"moon","radius":32,"faceSize":4}]}})";
+    {
+        studio::StudioSession session(root.string(),project.string());
+        auto call=[&](const char* method,Json params=Json::object()){
+            Json request=Json::object();request.set("id",Json::number(int64_t(1)));
+            request.set("method",Json::string(method));request.set("params",std::move(params));
+            const auto reply=session.dispatch(request);
+            AIVERSE_TEST_CHECK(!reply.has("error"));
+            return reply["result"];
+        };
+        auto bodies=[&](){
+            Json params=Json::object();params.set("scope",call("studio.snapshot")["graphDocument"]);
+            params.set("includeBodies",Json::fromBool(true));
+            return call("studio.mapProperties",params)["bodies"];
+        };
+        const auto original=bodies();
+        AIVERSE_TEST_CHECK(original.size()==2&&!original[0]["metadata"].has("nereid"));
+        const auto patch=Json::parse(R"({"path":"world.bodies[0].nereid","value":{"current":5,"drift":true,"waves":{"amplitude":1.3,"period":6,"cycles":5,"direction":[1,0,0]}}})");
+        const auto result=session.workspace().call("map_set",patch);
+        AIVERSE_TEST_CHECK(!result.has("error"));
+        const auto changed=bodies();
+        AIVERSE_TEST_CHECK(changed[0]["metadata"]["nereid"]==patch["value"]&&changed[1]==original[1]);
+        AIVERSE_TEST_CHECK(session.workspace().map.toJson()["world"]["bodies"][0]["nereid"]==patch["value"]);
+        call("studio.undo");
+        AIVERSE_TEST_CHECK(bodies()==original);
+    }
+    std::error_code ignored;fs::remove_all(root,ignored);
+}
+
 void planetWorldProcessAuthoringWorkflow(){
     using namespace aiverse;namespace fs=std::filesystem;
     const auto root=fs::canonical(fs::temp_directory_path())/("studio-planet-wp-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -1131,6 +1169,25 @@ void authoredEntityWorkflow() {
        studio::StudioAssetCatalog assets(project);assets.rebuild();
        const auto color=assets.byPath("stone-color.png"), normal=assets.byPath("stone-normal.png");
        AIVERSE_TEST_CHECK(color && normal);
+       // MACRO reuses the material library write transaction and GUID
+       // picker. Invalid edits must preserve the exact saved document.
+       const auto macroCreated=call("studio.materialCreate",R"({"name":"macro_sand","preset":"matte"})");
+       AIVERSE_TEST_CHECK(!macroCreated.has("error"));
+       Json macroRequest=Json::parse(R"({"name":"macro_sand","patch":{"aiverseMacro.mode":"normalHeight","aiverseMacro.tileMetres":"0.2,0.4","aiverseMacro.grain.seed":"18446744073709551615","aiverseMacro.appearance.minScaleMetres":0.000000000001}})");
+       macroRequest.member("patch").set("normalMap",Json::string(normal->guid));
+       macroRequest.member("patch").set("aiverseMacro.heightTexture",Json::string(color->guid));
+       const auto macroSaved=call("studio.materialPatch",macroRequest.dump().c_str());
+       AIVERSE_TEST_CHECK(!macroSaved.has("error"));
+       const auto macroFile=macroSaved["result"]["files"].getStr("macro_sand");
+       const auto macroDisk=Json::parseFile((project/macroFile).string());
+       AIVERSE_TEST_CHECK(macroDisk["aiverseMacro"].getStr("heightTexture")=="content/stone-color.png");
+       AIVERSE_TEST_CHECK(macroDisk["aiverseMacro"]["grain"].getStr("seed")=="18446744073709551615");
+       AIVERSE_TEST_CHECK(macroSaved["result"]["library"]["macro_sand"]["aiverseMacro"]==macroDisk["aiverseMacro"]);
+       AIVERSE_TEST_CHECK(call("studio.materialPatch",R"({"name":"macro_sand","patch":{"aiverseMacro.heightTexture":"../../secret.png"}})").has("error"));
+       AIVERSE_TEST_CHECK(call("studio.materialPatch",R"({"name":"macro_sand","patch":{"aiverseMacro.maxDetail":4}})").has("error"));
+       AIVERSE_TEST_CHECK(Json::parseFile((project/macroFile).string())==macroDisk);
+       AIVERSE_TEST_CHECK(!call("studio.materialPatch",R"({"name":"macro_sand","patch":{"aiverseMacro.mode":"off"}})").has("error"));
+       AIVERSE_TEST_CHECK(Json::parseFile((project/macroFile).string())["aiverseMacro"].getStr("heightTexture")=="content/stone-color.png");
        Json create=Json::parse(R"({"name":"cliff","preset":"triplanar","repeatMetres":0.75})");
        create.set("colorGuid",Json::string(color->guid));
        create.set("normalGuid",Json::string(normal->guid));
@@ -2929,6 +2986,7 @@ static int runStudioSessionTests() {
     catch (const std::exception&) { openRejected = true; }
     AIVERSE_TEST_CHECK(openRejected);
     AIVERSE_TEST_CHECK(call(R"({"id":50,"method":"studio.cavernsGraphInspect","params":{}})").has("error"));
+    planetCurrentAuthoringWorkflow();
     planetWorldProcessAuthoringWorkflow();
     authoredEntityWorkflow();
     entityWorkflow();
@@ -2942,6 +3000,11 @@ static int runStudioSessionTests() {
 // Windows reports an uncaught exception only as 0xc0000409: print it first.
 int main(int argc, char** argv) {
     try {
+        if(argc==2 && std::string(argv[1])=="--planet-current"){
+            planetCurrentAuthoringWorkflow();
+            std::cout << "Studio planet current PASS\n";
+            return 0;
+        }
         if(argc==2 && std::string(argv[1])=="--world-persistence"){
             worldPersistenceWorkflow();
             std::cout << "Studio world persistence PASS\n";

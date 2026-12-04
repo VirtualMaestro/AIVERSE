@@ -4477,3 +4477,42 @@ Legacy water: `TerrainRenderer::legacyWaterLayout` + `RtsWaterNereid.h` converte
 switched to NEREID (tiles2d no-op, lastcolony unverified). `aiverse_client` builds. Web,
 Studio HTML5, LENS secondary cameras, played-match captures NOT RUN. Details:
 `docs/nereid/legacy-water-migration.md`.
+
+
+## 2026-12-04 Planetary current transport
+
+codex/planet-drift-dec03 at 85a0410663f59c7770c89eedef6aaff4b622bc32 on e9002c89780adf1fb8d0b2629b4a9d819b56132c.
+NEREID advectSphereCurrent uses the existing fixed flow. The GameCore adapter selects pure mobile naval units and non-unit WaterDrifterComponent debris only on opt-in seas. The marker is persisted only when drift is installed. Maps without drift keep their old pipeline. No new shader or fluid solver. Kinematic only, one adjacent cell per tick, no independent rigid-body integration or wave matching.
+
+Initial 100-step test failed radial precision. Corrected truncation on the dominant axis and reran with the original threshold. Both sphere and GameCore CTests passed. Tested six faces, reversed speed, pause, barriers, a face crossing, a second body, rollback and disk replay. Release tests/checksums/check.sh matched 96 fixtures. Studio --planet-current passed map_set, metadata lookup, map JSON and undo. MCP audit passed 495 registrations, 18 families. Skill catalog and strict audit passed. Site validation failed for missing completion date. See docs/evidence/planet-drift-20261204.json and its log. Next correct the date, repeat verification and run the Mac quick suite. Other platforms and visual waves untested.
+
+Paths
+- apps/studio-native/tests/StudioSessionTests.cpp
+- docs/agent-handoffs/planet-drift-initial-2026-12-03.md
+- docs/agents/feature-policy.json
+- docs/devlog/systems.json
+- docs/features/planet-current-drift.json
+- docs/planets.md
+- engine/game/Planets.cpp
+- engine/world/nereid/NereidSphereDrift.h
+- skills/world/aiverse-planets/SKILL.md
+- tests/ecs_nereid_sphere_water_test.cpp
+- tests/world_processes_gamecore_native_test.cpp
+
+## 2026-12-04 Planetary swell
+
+Implementation 9c37bbed06978c1c0ba1e075dcfcc329b168b153 on ee432de232fdc455bdf3cc0719c80b1cd3a0ccd1.
+Body-local NEREID phase and amplitude drive ocean displacement, normals and naval placement.
+No serialization or dependency changes. Existing waves now move the visible ocean.
+Calm default, ground clamp and independent cosmetic detail remain. Coarse meshes
+interpolate point heights. No additional pitch, roll or drag solver.
+
+Mac Debug game view and RTS pose build and test passed. NEREID sphere tests passed
+including pause and rollback. Metal compiled 48 variants and verified 240 heights.
+Release Studio --planet-current passed including waves, sibling preservation and undo.
+Headless Chrome WebGL 2 with SwiftShader passed cold and repeat at desktop and mobile sizes,
+10 samples each within 0.06 mm. First mobile pause screenshot was taken before paint.
+After waiting for animation frames both pause captures matched. Site build 729 pages,
+122 entries, brandbook test, four web demo tests and skill checks passed. Other
+platforms untested. Next record reproducible checks, run full Mac quick, squash
+only a passing tree, then verify Pages.
