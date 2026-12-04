@@ -1,6 +1,6 @@
 # Lit GL programs link in seconds in Chrome instead of 30 s
 
-Base: main at 31d9b2211. In desktop Chrome on Windows (ANGLE D3D11) every GL program that includes the light grid code takes about 33 s in `glGetProgramiv(GL_LINK_STATUS)` on a cold shader cache. The cause is the `continue` in the outer loop of the 6x6 B-spline PCF in `gridVisibility`.
+PR: #305. Base: main at 31d9b2211. In desktop Chrome on Windows (ANGLE D3D11) every GL program that includes the light grid code takes about 33 s in `glGetProgramiv(GL_LINK_STATUS)` on a cold shader cache. The cause is the `continue` in the outer loop of the 6x6 B-spline PCF in `gridVisibility`.
 
 Implementation paths: engine/render/LightShaders.h.
 
