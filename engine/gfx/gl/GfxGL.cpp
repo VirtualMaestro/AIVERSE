@@ -8,6 +8,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <limits>
 #include <cstring>
@@ -167,6 +168,8 @@ struct GLShader {
     int textures = 0, uniforms = 0;
     bool linear = false;
     GLShaderState state = GLShaderState::Source;
+    std::chrono::steady_clock::time_point buildStart; // set by startBuild
+    uint32_t skippedBinds = 0;                        // binds refused while the build was pending
 };
 // The program is looked up through desc.shader when the pipeline is bound: with deferred builds it may not exist yet.
 struct GLPipeline { PipelineDesc desc; PipelineHandle hdr; ShaderHandle hdrShader; bool hdrFailed = false; };
@@ -254,6 +257,7 @@ public:
         anisotropy_ = anisotropy_ && emscripten_webgl_enable_extension(ctx, "EXT_texture_filter_anisotropic");
         parallelCompile_ = parallelCompile_ && emscripten_webgl_enable_extension(ctx, "KHR_parallel_shader_compile");
 #endif
+        blockingBinds_ = std::getenv("AIVERSE_BLOCKING_SHADERS") != nullptr;
         if (anisotropy_) {
             GLfloat maxAniso = 1.0f;
             glGetFloatv(kGL_MAX_ANISOTROPY, &maxAniso);
@@ -1256,6 +1260,7 @@ public:
     void setDeferredShaderBuild(bool on) override { deferredBuild_ = on; }
     bool deferredBuild_ = false;
     bool parallelCompile_ = false;
+    bool blockingBinds_ = false; // AIVERSE_BLOCKING_SHADERS: a bind waits for its program as before
     static bool shaderContextAvailable() {
 #if defined(__EMSCRIPTEN__)
         const auto context = emscripten_webgl_get_current_context();
@@ -1294,6 +1299,7 @@ public:
             s.state = GLShaderState::Failed;
         };
         const std::string hdr = colorShaderPrefix(false, s.linear);
+        s.buildStart = std::chrono::steady_clock::now();
         s.vsObj = compileStart(GL_VERTEX_SHADER, s.prelude, hdr + s.vs);
         if (!s.vsObj) { fail(); return; }
         s.fsObj = compileStart(GL_FRAGMENT_SHADER, s.prelude, hdr + s.fs);
@@ -1307,6 +1313,16 @@ public:
         glAttachShader(s.program, s.vsObj); glAttachShader(s.program, s.fsObj);
         glLinkProgram(s.program);
         s.state = GLShaderState::Linking;
+    }
+    // Deferred mode with KHR_parallel_shader_compile: starts the build if needed and tells whether the driver
+    // is still working on it. Never waits. False on every other device, where only finishBuild can tell.
+    bool buildPending(GLShader& s) {
+        if (!deferredBuild_ || !parallelCompile_) return false;
+        if (s.state == GLShaderState::Source) startBuild(s);
+        if (s.state != GLShaderState::Linking) return false;
+        GLint done = 0;
+        glGetProgramiv(s.program, GL_COMPLETION_STATUS_KHR, &done);
+        return !done;
     }
     static std::string shaderLog(GLuint sh) {
         char log[2048]; GLsizei n = 0;
@@ -1358,14 +1374,22 @@ public:
         }
         currentProgram_ = p;
         s.state = GLShaderState::Ready;
+        // One line per slow program: on the web these builds are the wait before a level looks complete.
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - s.buildStart).count();
+        if (seconds >= 0.25)
+            std::fprintf(stderr, "[gfx] shader '%s' ready after %.1f s, %u binds skipped\n",
+                         s.label.empty() ? "?" : s.label.c_str(), seconds, s.skippedBinds);
         return true;
     }
-    // Program of a shader, built now if it was deferred; 0 when it does not build (logged once).
+    // Program of a shader, built now if it was deferred; 0 when it does not build (logged once) or is not built yet.
     GLuint programFor(uint32_t shaderId) {
         auto* s = shaders_.get(shaderId);
         if (!s) return 0;
         if (s->state == GLShaderState::Ready) return s->program;
         if (s->state == GLShaderState::Failed) return 0;
+        // A bind does not wait for the driver: the draws of this pipeline are skipped until its program is
+        // ready, and the programs first used in one frame build at the same time instead of one after another.
+        if (!blockingBinds_ && buildPending(*s)) { ++s->skippedBinds; return 0; }
         if (!finishBuild(*s)) {
             std::fprintf(stderr, "[gfx] shader '%s': %s\n", s->label.empty() ? "?" : s->label.c_str(), error_.c_str());
             return 0;
@@ -1462,12 +1486,7 @@ public:
         }
         auto* s = p ? shaders_.get(p->desc.shader.id) : nullptr;
         if (!s) { error_ = "warmup: missing shader"; return PipelineColorWarmStatus::Failed; }
-        if (s->state == GLShaderState::Source) startBuild(*s);
-        if (s->state == GLShaderState::Linking && deferredBuild_ && parallelCompile_) {
-            GLint done = 0;
-            glGetProgramiv(s->program, GL_COMPLETION_STATUS_KHR, &done);
-            if (!done) return PipelineColorWarmStatus::Pending;
-        }
+        if (buildPending(*s)) return PipelineColorWarmStatus::Pending;
         return finishBuild(*s) ? PipelineColorWarmStatus::Ready : PipelineColorWarmStatus::Failed;
     }
     bool warmPipelineColor(PipelineHandle h, PixelFormat format) override {
