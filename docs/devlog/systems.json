@@ -4397,7 +4397,7 @@
         },
         {
           "id": "gl-program-delete-during-builds",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-05",
           "target": null,
           "title": "GL не удаляет программу, пока другие программы ещё собираются",
