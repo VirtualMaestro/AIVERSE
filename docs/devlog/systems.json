@@ -3441,6 +3441,30 @@
       ],
       "roadmap": [
         {
+          "id": "aiverse-agent-bridge",
+          "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
+          "titleEn": "Agent Bridge — connect Debug builds to AI agents",
+          "text": "Общие сессии, замечания MARKUP и доставка LivePatch через MCP и защищённый API.",
+          "textEn": "Shared sessions, MARKUP feedback and LivePatch delivery through MCP and authenticated API.",
+          "status": "in-progress"
+        },
+        {
+          "id": "aiverse-livepatch",
+          "title": "LivePatch — обновление запущенного Debug-билда",
+          "titleEn": "LivePatch — update a running Debug build",
+          "text": "Проверяемые транзакции патчей на паузе, предпросмотр и откат без потери игровой сессии.",
+          "textEn": "Validated patch transactions while paused, preview and rollback without losing the play session.",
+          "status": "in-progress"
+        },
+        {
+          "id": "aiverse-markup",
+          "title": "MARKUP — визуальные задачи агентам",
+          "titleEn": "MARKUP — visual feedback for agents",
+          "text": "Разметка игрового кадра с привязкой к контексту движка и передачей задач агенту.",
+          "textEn": "Annotate a game frame with engine context and hand off feedback to an agent.",
+          "status": "in-progress"
+        },
+        {
           "id": "studio-preview-sessions",
           "title": "Независимые нативные preview-сессии",
           "titleEn": "Independent native preview sessions",
