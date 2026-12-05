@@ -164,6 +164,18 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
           emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=$WERROR
           cmake --build build/web
+      - name: Web build files (size audit)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          path: |
+            build/web/index.html
+            build/web/index.js
+            build/web/index.wasm
+            build/web/index.data
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Smoke test in headless Chromium
         run: |
           npm install --no-save playwright@1.48.2
