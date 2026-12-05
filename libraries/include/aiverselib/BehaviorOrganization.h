@@ -47,7 +47,7 @@ inline bool validAiOrganization(const AiOrganization& o){
         const auto& a=o.offices[i];
         if(a.parent){
             const auto* p=findAiOffice(o,a.parent);
-            if(!p||(a.permissions&~p.permissions))return false;
+            if(!p||(a.permissions&~p->permissions))return false;
         }
         if(a.filled)for(std::size_t k=0;k<i;++k)
             if(o.offices[k].filled&&o.offices[k].occupant==a.occupant)return false;
