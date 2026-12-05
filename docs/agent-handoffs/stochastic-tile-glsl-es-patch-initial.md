@@ -1,6 +1,6 @@
 # The terrain shader builds in WebGL again
 
-Base: main at 655865212. Code commit 848c2482c.
+PR #325. Base: main at 655865212. Code commit 848c2482c.
 
 ## Problem
 
