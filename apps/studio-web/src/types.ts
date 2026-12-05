@@ -559,6 +559,7 @@ export interface StudioSpectraPreviewState {
   gpuOwnedAllocationRequested?:boolean;gpuOwnedAllocation?:boolean;aliveEstimated?:boolean;
   gpuAllocatedCapacity?:number;gpuBytes?:number;gpuLiveCompactions?:number;gpuAllocationBudgetDenied?:number;
   volume?:boolean;hybrid?:boolean;volumeRendered?:boolean;volumeDimension?:number;volumeBytes?:number;volumeImpulse?:boolean;
+  functionalVolume?:boolean;functionalParts?:number;functionalActiveParts?:number;functionalMasks?:number;functionalLevel?:number;functionalPrimaryCap?:number;functionalShadowCap?:number;
   speed:number;loop:boolean;
   bursts:number;queuedBursts:number;clearing:boolean;
   checkpoints?:Array<{id:number;tick:number}>;
@@ -627,6 +628,7 @@ export interface StudioParams {
     captureId?:number;
     gpuBirthRandom?:boolean;
     gpuOwnedAllocation?:boolean;
+    preserveTime?:boolean;
     requireReplayReady?:boolean;
     gpuAllocationSeed?:number;
     speed?:number;loop?:boolean;count?:number;maxSide?:number;
