@@ -1,6 +1,6 @@
 # The client links again with the gamepad module off
 
-PR pending.
+PR #320. Code commit 715ef63f7.
 
 ## Problem
 A project whose `packaging.engineModules` in `game.json` does not list `gamepad` builds the client with `-DAIVERSE_CLIENT_WITH_GAMEPAD=OFF`. That client does not link. MSVC:
