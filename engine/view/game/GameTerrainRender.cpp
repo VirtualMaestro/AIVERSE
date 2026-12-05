@@ -1761,11 +1761,20 @@ TerrainRenderer::prepareFrameVisible(
             sd.requireLinkedProgram=true;
             pending->shader_=dev_->createShader(sd);
             if(!pending->shader_.valid()) {
-                // A link rejection is deterministic for this device and variant.
-                // Leave allocation/context failures retryable.
+                // A link rejection, or a compile rejection with a log, is deterministic
+                // for this device and variant: report it once and stop rebuilding it every
+                // frame. Leave allocation/context failures (no log) retryable.
+                const std::string& err=dev_->lastError();
+                const auto rejected=[&err](const char* prefix,bool needLog) {
+                    const size_t n=std::char_traits<char>::length(prefix);
+                    return err.rfind(prefix,0)==0 && (!needLog || err.size()>n);
+                };
                 if(dev_->info().backend==gfx::Backend::GLES3 &&
-                   dev_->lastError().rfind("link: ",0)==0)
+                   (rejected("link: ",false) || rejected("vertex shader: ",true) ||
+                    rejected("fragment shader: ",true))) {
+                    std::fprintf(stderr,"[terrain] staged tier %d shader: %s\n",tier,err.c_str());
                     shaderFailed_[slot]=true;
+                }
                 continue;
             }
         }
