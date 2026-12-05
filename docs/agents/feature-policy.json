@@ -157,7 +157,8 @@
     "quality-governor-clamped-long-frames": {"requires": [], "roadmap": {"system": "render", "id": "quality-governor-clamped-long-frames"}, "api_paths": []},
     "disabled-sim-adapters-build": {"requires": [], "roadmap": {"system": "build", "id": "disabled-sim-adapters-build"}, "api_paths": []},
     "light-grid-pcf-link-time": {"requires": [], "roadmap": {"system": "render", "id": "light-grid-pcf-link-time"}, "api_paths": []},
-    "gles-light-grid-out-of-programs": {"requires": [], "roadmap": {"system": "render", "id": "gles-light-grid-out-of-programs"}, "api_paths": []}
+    "gles-light-grid-out-of-programs": {"requires": [], "roadmap": {"system": "render", "id": "gles-light-grid-out-of-programs"}, "api_paths": []},
+    "ui-geometry-buffer-reuse": {"requires": [], "roadmap": {"system": "ui", "id": "ui-geometry-buffer-reuse"}, "api_paths": []}
   },
   "claims": []
 }
