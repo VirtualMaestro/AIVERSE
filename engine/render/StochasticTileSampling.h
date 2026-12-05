@@ -92,7 +92,8 @@ inline StochasticTileChart stochasticTileChart(std::array<int32_t,2> originSite,
 } // namespace aiverse::render
 
 // Shader text (string literals, so they concatenate with other literal
-// shader blocks). Same arithmetic as the C++ reference above.
+// shader blocks). Same arithmetic as the C++ reference above. GLSL ES 3.00
+// reserves `patch`: WebGL (ANGLE) rejects it as a name, glslang does not.
 #define AIVERSE_STOCHASTIC_TILE_GLSL R"GLSL(
 struct AvStochasticChart { vec2 uv[3]; uvec3 turn; vec3 weight; float gain; };
 uint avStochasticHash(ivec2 site,uint seed) {
@@ -103,7 +104,7 @@ vec2 avStochasticTurn(vec2 p,uint turn) {
     return turn==1u?vec2(-p.y,p.x):(turn==2u?-p:(turn==3u?vec2(p.y,-p.x):p));
 }
 vec2 avStochasticNormalXY(vec2 xy,uint turn) {return avStochasticTurn(xy,(4u-turn)&3u);}
-ivec2 avStochasticPatchOrigin(ivec2 patch) {return ivec2(7*patch.x-4*patch.y,8*patch.y);}
+ivec2 avStochasticPatchOrigin(ivec2 anchor) {return ivec2(7*anchor.x-4*anchor.y,8*anchor.y);}
 AvStochasticChart avStochasticChart(ivec2 originSite,vec2 uv,float footprint,uint seed) {
     AvStochasticChart c;
     vec2 grid=vec2(1.75*uv.x-uv.y,2.0*uv.y);
@@ -140,7 +141,7 @@ static float2 avStochasticTurn(float2 p,uint turn) {
     return turn==1u?float2(-p.y,p.x):(turn==2u?-p:(turn==3u?float2(p.y,-p.x):p));
 }
 static float2 avStochasticNormalXY(float2 xy,uint turn) {return avStochasticTurn(xy,(4u-turn)&3u);}
-static int2 avStochasticPatchOrigin(int2 patch) {return int2(7*patch.x-4*patch.y,8*patch.y);}
+static int2 avStochasticPatchOrigin(int2 anchor) {return int2(7*anchor.x-4*anchor.y,8*anchor.y);}
 static AvStochasticChart avStochasticChart(int2 originSite,float2 uv,float footprint,uint seed) {
     AvStochasticChart c;
     float2 grid=float2(1.75*uv.x-uv.y,2.0*uv.y);
