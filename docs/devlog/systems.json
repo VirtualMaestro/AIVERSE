@@ -1623,6 +1623,15 @@
           "textEn": "Shared stochastic tiling for repeating ground maps: a lattice finer than one tile, a rotation and shift per site, and a contrast-preserving blend. It is enabled per ground layer (game.json, MCP terrain_layer_tiling, the Studio Terrain panel) and per TerraWeave palette slot. In a Metal frame the similarity one tile away dropped from 0.86–0.91 with the old detile to 0.07 or less, with contrast nearly unchanged. Still ahead: checks on Vulkan, GL, WebGL and Android and a GPU time measurement."
         },
         {
+          "id": "stochastic-tile-glsl-es-patch",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "Шейдер рельефа снова собирается в WebGL",
+          "titleEn": "The terrain shader builds in WebGL again",
+          "text": "Ядро стохастического тайлинга называло параметр GLSL словом patch, которое GLSL ES 3.00 резервирует. WebGL (ANGLE) отвергал весь шейдер рельефа, и веб-клиент останавливался при загрузке карты: «TerrainRenderer: no usable staged pipeline». Параметр переименован в GLSL и MSL, тест следит, чтобы слово не вернулось.",
+          "textEn": "The stochastic tiling kernel named a GLSL parameter patch, a word GLSL ES 3.00 reserves. WebGL (ANGLE) rejected the whole terrain shader, and the web client stopped while loading a map: \"TerrainRenderer: no usable staged pipeline\". The parameter is renamed in GLSL and MSL, and a test keeps the word out."
+        },
+        {
           "status": "done",
           "date": "2026-11-18",
           "title": "Архитектура и план миграции",

@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "id": "stochastic-tile-glsl-es-patch",
+  "owner": "render",
+  "changed_paths": [
+    "engine/render/StochasticTileSampling.h",
+    "tests/render/stochastic_tile_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "avStochasticPatchOrigin names its parameter anchor instead of patch, in GLSL and MSL. GLSL ES 3.00 reserves patch, so ANGLE (WebGL) rejected the terrain fragment shader.",
+      "evidence": [
+        "docs/agent-handoffs/stochastic-tile-glsl-es-patch-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Rename inside the shared kernel only; the arithmetic is unchanged.",
+      "evidence": [
+        "docs/agent-handoffs/stochastic-tile-glsl-es-patch-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change; the shader function keeps its name and signature.",
+      "evidence": [
+        "docs/agent-handoffs/stochastic-tile-glsl-es-patch-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Not measured. A parameter rename; the compiled shader does the same work.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Web (local Emscripten build, Playwright Chromium with SwiftShader) and Linux x64 gcc (fork CI). Not run: macOS/Metal (MSL rename not compiled), Android, Windows MSVC, WebGL on a phone.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/stochastic-tile-glsl-es-patch-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "stochastic_tile and stochastic_tile_glsl pass in fork CI on Linux x64 gcc; the new check in stochastic_tile fails on main without the rename. The web smoke test passes 3 of 3 locally with the fix and fails on main. No test report file is recorded.",
+      "evidence": [
+        "docs/agent-handoffs/stochastic-tile-glsl-es-patch-initial.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/stochastic-tile-glsl-es-patch-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "A comment in StochasticTileSampling.h states that GLSL ES 3.00 reserves patch.",
+      "evidence": [
+        "docs/agent-handoffs/stochastic-tile-glsl-es-patch-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

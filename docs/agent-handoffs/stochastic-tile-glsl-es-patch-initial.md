@@ -1,0 +1,52 @@
+# The terrain shader builds in WebGL again
+
+Base: main at 655865212. Code commit 848c2482c.
+
+## Problem
+
+Since 57ca28e17 (sediment stochastic tiling) the web client stops while loading a map. The web smoke test (`platform/web/smoke.mjs`) fails with a bare number as the page error. A web build with `-fexceptions -sEXCEPTION_STACK_TRACES=1` shows the exception:
+
+```
+runtime_error: TerrainRenderer: no usable staged pipeline
+```
+
+It comes from `engine/view/game/GameTerrainRender.cpp`, after every tier of the terrain shader failed to build. A temporary print of `lastError()` at the failed `createShader` gave:
+
+```
+fragment shader: ERROR: 0:950: 'patch' : Illegal use of reserved word
+```
+
+## Cause
+
+`AIVERSE_STOCHASTIC_TILE_GLSL` in `engine/render/StochasticTileSampling.h` declares `ivec2 avStochasticPatchOrigin(ivec2 patch)`. GLSL ES 3.00 reserves `patch`, so ANGLE (WebGL 2) rejects the whole terrain fragment shader. Desktop GLSL 3.30 and glslang accept the name, so `stochastic_tile_glsl` (ES 300 through glslang) and the Mac runs passed.
+
+## Fix
+
+- `engine/render/StochasticTileSampling.h`: the parameter is `anchor` in the GLSL and the MSL function. Same arithmetic. A comment says why.
+- `tests/render/stochastic_tile_test.cpp`: the shared-token check now looks for `7*anchor.x-4*anchor.y`, and a new check fails if the GLSL kernel contains `patch`.
+
+## Tests
+
+Web, local: Emscripten 6.0.13, Release, the root CMake web build as in CI (`AIVERSE_BUILD_TOOLS/TESTS/EDITOR/HEADLESS=OFF`) plus `-fexceptions`, `platform/web/smoke.mjs` in Playwright Chromium (SwiftShader):
+
+| Web smoke | main 8e86c1034 | this branch (on 655865212) |
+|---|---|---|
+| Runs | fails 1 of 1, `TerrainRenderer: no usable staged pipeline` | passes 3 of 3, match frame rendered |
+
+The same failure is in the CI web build of main 57ca28e17 (the plain build, without exceptions): `pageerror: <number>` in 6 of 6 local runs and in a fork CI run.
+
+Linux x64 gcc, fork CI ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47561822452)): `stochastic_tile` and `stochastic_tile_glsl` pass.
+
+The new check fails on main without the rename ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47561854549)): `FAILED: GLSL kernel does not use the reserved word patch`.
+
+The fork CI web job of this branch stops before the smoke test: `-Werror` at `engine/game/Native.cpp:68` (`missing field 'code' initializer`), a file this branch does not touch.
+
+## Not run
+
+- macOS / Metal: the MSL rename was not compiled.
+- Android (GLES3) and WebGL on a phone.
+- Windows MSVC.
+
+## Next step
+
+Mac quick gate on the merged tree (MSL compile, `stochastic_tile_metal_compile`).
