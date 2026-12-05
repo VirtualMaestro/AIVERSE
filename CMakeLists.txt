@@ -2853,6 +2853,8 @@ if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS OR TARGET aiverse_editor_core)
 endif()
 if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BrandingOps.cpp)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/DeviceLinkOps.cpp)
+    target_link_libraries(aiverse_editor_core PRIVATE AIVERSE::lib_devicelink)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_branding)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/UiOps.cpp)   # UI agent: game screens + ui_preview
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
@@ -3189,6 +3191,9 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_library_noise_tests tests/libraries/noise_tests.cpp)
     target_link_libraries(aiverse_library_noise_tests PRIVATE AIVERSE::lib_noise)
     add_test(NAME library_noise COMMAND aiverse_library_noise_tests)
+    add_executable(aiverse_library_devicelink_tests tests/libraries/devicelink_tests.cpp)
+    target_link_libraries(aiverse_library_devicelink_tests PRIVATE AIVERSE::lib_devicelink)
+    add_test(NAME library_devicelink COMMAND aiverse_library_devicelink_tests ${CMAKE_CURRENT_SOURCE_DIR}/libraries/devices/profiles)
 endif()
 
 # Meta-game policies: CPU-only tests, usable independently of a game or GPU.
