@@ -18,24 +18,25 @@ fragment shader: ERROR: 0:950: 'patch' : Illegal use of reserved word
 
 ## Cause
 
-`AIVERSE_STOCHASTIC_TILE_GLSL` in `engine/render/StochasticTileSampling.h` declares `ivec2 avStochasticPatchOrigin(ivec2 patch)`. GLSL ES 3.00 reserves `patch`, so ANGLE (WebGL 2) rejects the whole terrain fragment shader. Desktop GLSL 3.30 and glslang accept the name, so `stochastic_tile_glsl` (ES 300 through glslang) and the Mac runs passed.
+`AIVERSE_STOCHASTIC_TILE_GLSL` in `engine/render/StochasticTileSampling.h` declares `ivec2 avStochasticPatchOrigin(ivec2 patch)`. GLSL ES 3.00 reserves `patch`, so ANGLE (WebGL 2) rejects the whole terrain fragment shader. Desktop GLSL 3.30 accepts the name. `stochastic_tile_glsl` (glslang, ES 300) does fail on main with `'patch' : Reserved word`, but glslang is built only with Vulkan (Windows, Linux, Android), so the Mac runs did not have that test.
 
 ## Fix
 
 - `engine/render/StochasticTileSampling.h`: the parameter is `anchor` in the GLSL and the MSL function. Same arithmetic. A comment says why.
-- `tests/render/stochastic_tile_test.cpp`: the shared-token check now looks for `7*anchor.x-4*anchor.y`, and a new check fails if the GLSL kernel contains `patch`.
+- `tests/render/stochastic_tile_test.cpp`: the shared-token check now looks for `7*anchor.x-4*anchor.y`, and a new check fails if the GLSL kernel contains `patch`. It is a CPU check, so it also runs where glslang is not built.
 
 ## Tests
 
-Web, local: Emscripten 6.0.13, Release, the root CMake web build as in CI (`AIVERSE_BUILD_TOOLS/TESTS/EDITOR/HEADLESS=OFF`) plus `-fexceptions`, `platform/web/smoke.mjs` in Playwright Chromium (SwiftShader):
+Web, local: Emscripten 6.0.13, Release, the root CMake web build as in CI (`AIVERSE_BUILD_TOOLS/TESTS/EDITOR/HEADLESS=OFF`), once with `-fexceptions` and once with the shipping flags, `platform/web/smoke.mjs` in Playwright Chromium (SwiftShader):
 
 | Web smoke | main 8e86c1034 | this branch (on 655865212) |
 |---|---|---|
-| Runs | fails 1 of 1, `TerrainRenderer: no usable staged pipeline` | passes 3 of 3, match frame rendered |
+| With `-fexceptions` | fails 1 of 1, `TerrainRenderer: no usable staged pipeline` | passes 3 of 3, match frame rendered |
+| Shipping flags | (see below) | passes 3 of 3 |
 
-The same failure is in the CI web build of main 57ca28e17 (the plain build, without exceptions): `pageerror: <number>` in 6 of 6 local runs and in a fork CI run.
+The CI web build of main 57ca28e17 (plain, without exceptions) fails in a fork CI run with `pageerror: <number>`, and the CI web build of #322 merged into 57ca28e17 fails in 6 of 6 local runs.
 
-Linux x64 gcc, fork CI ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47561822452)): `stochastic_tile` and `stochastic_tile_glsl` pass.
+Linux x64 gcc, fork CI ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47561822452)): `stochastic_tile` and `stochastic_tile_glsl` pass. On main `stochastic_tile_glsl` fails with `'patch' : Reserved word` ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47563270570)).
 
 The new check fails on main without the rename ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47561854549)): `FAILED: GLSL kernel does not use the reserved word patch`.
 
@@ -45,7 +46,7 @@ The fork CI web job of this branch stops before the smoke test: `-Werror` at `en
 
 - macOS / Metal: the MSL rename was not compiled.
 - Android (GLES3) and WebGL on a phone.
-- Windows MSVC.
+- Windows MSVC: main stops there at `GameTerrainShaders.h` (C2026, string too big), which the terrain shader tests include.
 
 ## Next step
 

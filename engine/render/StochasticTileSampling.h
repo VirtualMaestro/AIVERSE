@@ -93,7 +93,7 @@ inline StochasticTileChart stochasticTileChart(std::array<int32_t,2> originSite,
 
 // Shader text (string literals, so they concatenate with other literal
 // shader blocks). Same arithmetic as the C++ reference above. GLSL ES 3.00
-// reserves `patch`: WebGL (ANGLE) rejects it as a name, glslang does not.
+// reserves `patch`: WebGL rejects it as a name, desktop GLSL 3.30 does not.
 #define AIVERSE_STOCHASTIC_TILE_GLSL R"GLSL(
 struct AvStochasticChart { vec2 uv[3]; uvec3 turn; vec3 weight; float gain; };
 uint avStochasticHash(ivec2 site,uint seed) {
