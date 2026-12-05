@@ -70,7 +70,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Built and tested with Windows MSVC (GLSL through glslang). The MSL source was not compiled: macOS/Metal, Linux and a runtime render of a slab material were not run.",
+      "note": "Built and tested with Windows MSVC (GLSL through glslang). Both tests also pass in fork CI on Linux x64 gcc. The MSL source was not compiled: macOS/Metal and a runtime render of a slab material were not run.",
       "evidence": []
     },
     "dependencies": {
@@ -92,7 +92,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/render/macro_appearance_shaders.cpp compiles the injected slab GLSL with glslang. aiverse_macro_appearance_shaders_tests and aiverse_macro_analytic_tests passed (exit 0) with Windows MSVC Release; see the handoff. Linux and macOS were not run. No test report file is recorded.",
+      "note": "tests/render/macro_appearance_shaders.cpp compiles the injected slab GLSL with glslang. aiverse_macro_appearance_shaders_tests and aiverse_macro_analytic_tests passed (exit 0) with Windows MSVC Release and in fork CI on Linux x64 gcc; see the handoff. macOS was not run. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/macro-slab-shader-scope-initial.md"
       ]

@@ -1,6 +1,6 @@
 # The MACRO transparent slab shader compiles again
 
-Base: main at f71628def. Code commit 058e920af.
+PR #322. Base: main at f71628def. Code commit 058e920af.
 
 ## Problem
 
@@ -49,10 +49,11 @@ cmake --build build/windows-msvc --config Release --target aiverse_macro_appeara
 
 No new test. The existing test compiles the injected slab GLSL for ES 300, GL 330 and Vulkan.
 
+Linux x64 gcc, fork CI: both tests build and pass.
+
 ## Not run
 
 - macOS / Metal: the MSL source was not compiled. The MSL edit uses the same names as the MSL lit block (`V`, `L`, `H`, `ndl`, `D`, `vis`, `sun`, `sh`, `env`, `AB`, `giOcc`, `ds`).
-- Linux.
 - A runtime render of a slab material.
 
 ## Next step
