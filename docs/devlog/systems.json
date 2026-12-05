@@ -3927,13 +3927,12 @@
       "roadmap": [
         {
           "id": "pack-unreferenced-fx-sheets",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-05",
-          "target": null,
-          "title": "Листы эффектов полного разрешения переезжают из движка в пакет каталога",
-          "titleEn": "Full-resolution effect sheets move from the engine to a catalog package",
-          "text": "Три CC0-листа огня и дыма полного разрешения переносятся из engine/assets в необязательный пакет каталога fire-smoke-flipbooks. Пак пустого проекта уменьшится с 7,5 до 2,3 МБ.",
-          "textEn": "The three full-resolution CC0 fire and smoke flipbooks move from engine/assets to the optional catalog package fire-smoke-flipbooks. The pack of an empty project will shrink from 7.5 MB to 2.3 MB."
+          "title": "Листы эффектов полного разрешения ушли из движка в пакет каталога",
+          "titleEn": "Full-resolution effect sheets moved from the engine to a catalog package",
+          "text": "Три CC0-листа огня и дыма полного разрешения больше не лежат в engine/assets: это необязательный пакет каталога fire-smoke-flipbooks. Пак пустого проекта уменьшается с 7.5 до 2.3 МБ.",
+          "textEn": "The three full-resolution CC0 fire and smoke flipbooks leave engine/assets for the optional catalog package fire-smoke-flipbooks, so every game pack and the Studio download drop 5.2 MB. The pack of an empty project goes from 7.5 MB to 2.3 MB."
         },
         {
           "id": "disabled-sim-adapters-build",
