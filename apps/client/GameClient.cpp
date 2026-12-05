@@ -1,5 +1,6 @@
 #include "engine/ui/RaceHud.h"
 #include "engine/platform/WindowSettings.h"
+#include "engine/platform/Haptics.h"
 #include "engine/render/PrismaVolumeData.h"
 #include "engine/render/PrismaDlss.h"
 #include "engine/game/InitialVars.h"
@@ -271,6 +272,64 @@ void GameClient::initAudio() {
         }
     }
     menuMusic();
+    loadHaptics();
+}
+
+void GameClient::loadHaptics() {
+    namespace hp = platform::haptics;
+    hp::Config config = hp::defaultConfig();
+    std::string err;
+    const Json& block = manifest_["haptics"];
+    if (block.isObject() && !hp::parseConfig(block, config, &err)) {
+        std::fprintf(stderr, "game.json haptics: %s (built-in defaults used)\n", err.c_str());
+        config = hp::defaultConfig();
+    }
+    hp::system().configure(config);
+    hapticSimRules_.clear();
+    for (size_t i = 0; i < config.rules.size(); ++i) {
+        const int kind = game::script::simEventType(config.rules[i].event);
+        if (kind >= 0) hapticSimRules_[uint16_t(kind)].push_back(i);
+    }
+    if (std::ifstream f(platform::userDataDir() + "/haptics.cfg"); f) {
+        try {
+            hp::Settings s;
+            if (hp::parseSettings(Json::parse(std::string(std::istreambuf_iterator<char>(f), {})), s, &err)) hp::system().setSettings(s);
+            else std::fprintf(stderr, "haptics.cfg: %s\n", err.c_str());
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "haptics.cfg: %s\n", e.what());
+        }
+    }
+    // Device acceptance (AIVERSE_HAPTICS_PROBE=1; Android: setprop debug.aiverse.env0): list the devices the
+    // backend sees and play the built-in explosion on all of them once.
+    if (const char* probe = std::getenv("AIVERSE_HAPTICS_PROBE"); probe && *probe && std::string(probe) != "0") {
+        auto& h = hp::system();
+        const auto devices = h.devices();
+        std::fprintf(stderr, "haptics: probe backend=%s devices=%zu enabled=%d strength=%.2f\n", hp::detail::backend().name,
+                     devices.size(), int(h.settings().enabled), double(h.settings().strength));
+        for (const auto& d : devices)
+            std::fprintf(stderr, "haptics: device %d %s '%s' dual=%d amplitude=%d\n", d.index, d.kind == hp::DeviceKind::Phone ? "phone" : "gamepad",
+                         d.name.c_str(), int(d.dualMotor), int(d.amplitude));
+        h.play("explosion", 1, hp::Target::All);
+        std::fprintf(stderr, "haptics: probe played explosion: phone patterns=%llu motor calls=%llu\n",
+                     (unsigned long long)h.stats().patternCalls, (unsigned long long)h.stats().motorCalls);
+    }
+}
+
+void GameClient::hapticSimEvent(const SimEvent& ev) {
+    const auto it = hapticSimRules_.find(ev.type);
+    if (it == hapticSimRules_.end() || !sim_ || spectator_) return;
+    auto& haptics = platform::haptics::system();
+    const World& w = sim_->world();
+    const bool mine = ev.player == human_;
+    const Owner* owner = ev.a.valid() && w.alive(ev.a) ? w.tryGetConst<Owner>(ev.a) : nullptr;   // const: no change notification
+    const bool target = owner && owner->player == human_;
+    for (size_t index : it->second) {
+        if (index >= haptics.config().rules.size()) continue;
+        const auto& r = haptics.config().rules[index];
+        if (r.who == "self" ? !mine : r.who == "target" ? !target : !(mine || target || mod().isVisible(*sim_, human_, ev.pos))) continue;
+        const float magnitude = r.magnitude == "value" ? float(ev.value) : r.magnitude == "fixed" ? float(double(ev.value) / 65536.0) : 1.f;
+        haptics.triggerRule(index, magnitude);
+    }
 }
 
 void GameClient::saveAudioSettings() {
@@ -354,6 +413,7 @@ void GameClient::toMenu() {
     hostCheckpoint_.clear();
     mapLoading_ = false; loadingTypes_.clear(); loadingSplash_.shutdown();
     sound_.detach();
+    platform::haptics::system().stopAll();
     natureStop();
     fx_.stopMatch();
     audio_.stopAll(0.2f, combatBuses());
@@ -1701,6 +1761,7 @@ void GameClient::processEvents() {
     const uint32_t confirmed = netMatch_ && net_ && net_->session()
         ? std::min(sim_->tick(), net_->session()->confirmedNext()) : 0;
     for (const auto& ev : noticeEvents_->drain(confirmed)) {
+        hapticSimEvent(ev);
         const auto shakes = shakeBindings_.find(ev.type);
         if (shakes != shakeBindings_.end() && (spectator_ || ev.player == human_ || mod().isVisible(*sim_, human_, ev.pos))) {
             const Unit* source = sim_->world().alive(ev.a) ? sim_->world().tryGet<Unit>(ev.a) : nullptr;
@@ -3017,6 +3078,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     if (!presentationOnly) {
     time_ += dt;
     updateGamepad(float(dt));   // pad input as mouse / key events + camera pan (ClientGamepad.cpp)
+    platform::haptics::system().update(float(dt));   // haptic voices -> gamepad motors / phone (presentation only)
     inputShortcuts_.setTopDownEnabled(screen_==Screen::Playing && topDownActive());
     inputShortcuts_.setPlanetEnabled(screen_==Screen::Playing && planet());
     inputShortcuts_.setPossessionEnabled(screen_==Screen::Playing && possessedUnit().valid());
