@@ -153,7 +153,8 @@
     "aiverse-markup": {"requires": [], "roadmap": {"system": "studio", "id": "aiverse-markup"}, "api_paths": ["engine/markup/MarkupSession.h"]},
     "aiverse-livepatch": {"requires": [], "roadmap": {"system": "studio", "id": "aiverse-livepatch"}, "api_paths": ["engine/livepatch/LivePatchSession.h"]},
     "aiverse-agent-bridge": {"requires": [], "roadmap": {"system": "studio", "id": "aiverse-agent-bridge"}, "api_paths": ["tools/agent_bridge/store.py", "tools/agent_bridge/server.py"]},
-    "strata-debug-view-gcc-warning": {"requires": [], "roadmap": {"system": "render", "id": "strata-debug-view-gcc-warning"}, "api_paths": []}
+    "strata-debug-view-gcc-warning": {"requires": [], "roadmap": {"system": "render", "id": "strata-debug-view-gcc-warning"}, "api_paths": []},
+    "quality-governor-clamped-long-frames": {"requires": [], "roadmap": {"system": "render", "id": "quality-governor-clamped-long-frames"}, "api_paths": []}
   },
   "claims": []
 }

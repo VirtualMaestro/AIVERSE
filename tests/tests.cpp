@@ -5957,6 +5957,11 @@ TEST(lighting_quality_governor) {
     weak.reset(2, 2);
     feed(weak, 600, 40);
     CHECK(weak.shadows() == 1 && weak.lights() == 1);
+    // the same phone as the client sees it: platform::detail::FrameClock clamps every such frame to 250 ms
+    QualityGovernor clamped;
+    clamped.reset(2, 2);
+    feed(clamped, 250, 40);
+    CHECK(clamped.shadows() == 1 && clamped.lights() == 1);
     // one long frame (loading) changes nothing
     QualityGovernor hitch;
     hitch.reset(3, 3);

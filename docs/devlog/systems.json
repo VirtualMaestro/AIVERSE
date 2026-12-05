@@ -4146,6 +4146,16 @@
           "text": "Тест strata_debug_view снова собирается в gcc с -Werror.",
           "textEn": "The frame window test resets its FrameStats from a named object instead of `a={}`, which gcc 13 reported as maybe-uninitialized and CI turned into an error on Linux x64, Linux arm64 and MinGW."
         },
+        {
+          "id": "quality-governor-clamped-long-frames",
+          "status": "in-progress",
+          "date": "2026-12-04",
+          "target": null,
+          "title": "Регулятор качества снижает уровни на устройстве, у которого каждый кадр длиннее 250 мс",
+          "titleEn": "The quality governor steps down on a device whose every frame is longer than 250 ms",
+          "text": "Регулятор качества снижает уровни на устройстве, у которого каждый кадр длиннее 250 мс.",
+          "textEn": "The platform frame clock clamps dt to 0.25 s, so such a frame reached the governor as exactly 250 ms and its test `ms > 250` never held: the device kept its tiers. The test is now `>=`."
+        },
         {"id": "museum-shine", "status": "in-progress", "title": "Освещение и отражения в залах музея", "titleEn": "Lighting and reflections in the museum halls", "target": null},
         {
           "id": "android-gpu-exit",
