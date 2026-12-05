@@ -4593,6 +4593,7 @@
           "textEn": "The preview and build order use the same cells. The game checks that the site is still free before construction starts.",
           "date": "2026-12-03"
         },
+        
         {
           "status": "done",
           "date": "2026-11-23",
@@ -4772,7 +4773,7 @@
         },
         {
           "id": "secret-state-transport",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-05",
           "title": "Переподключение в карточной игре без утечки скрытых карт",
           "titleEn": "Card match reconnect without leaking hidden cards",
