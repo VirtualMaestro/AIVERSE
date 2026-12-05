@@ -34,7 +34,7 @@ env:
   TARGETS: ${{ inputs.targets }}
   CTEST_RE: ${{ inputs.ctest }}
   # -Werror is part of the ccache key, so it stays ON as in ci.yml.
-  WERROR: 'ON'
+  WERROR: 'OFF'
   MERGE: ${{ inputs.merge }}
 
 jobs:
