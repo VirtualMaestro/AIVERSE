@@ -253,7 +253,12 @@ namespace aiverse::render::shaders {
     "    if(mod(floor(gridFetch(0).w*0.125),2.0)>=1.0 && all(greaterThanEqual(location,vec3(0.0))) && all(lessThan(location,l_gridSize.xyz)))ambientVisibility=ambient;\n" \
     "    return radiance;\n" \
     "}\n" \
+    "// AIVERSE_NO_LIGHT_GRID: hosts that never set a static light grid keep its code out of the program.\n" \
+    "// Mali-T880 spent 24 s building the lit program with it and 1.6 s without (LightSystem refuses a grid then).\n" \
     "void gridLight(vec3 wpos, vec3 n, vec3 V, float rough, out vec3 dd, out vec3 ds, out float ambientVisibility, float indirectOcclusion) {\n" \
+    "#ifdef AIVERSE_NO_LIGHT_GRID\n" \
+    "    dd = vec3(0.0); ds = vec3(0.0); ambientVisibility = 1.0;\n" \
+    "#else\n" \
     "    dd = gridIndirect(wpos,n,ambientVisibility)*indirectOcclusion; ds = vec3(0.0);\n" \
     "    vec3 cell = floor((wpos - l_gridOrigin.xyz) * l_gridOrigin.w);\n" \
     "    if (cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x >= l_gridSize.x || cell.y >= l_gridSize.y || cell.z >= l_gridSize.z) return;\n" \
@@ -284,6 +289,7 @@ namespace aiverse::render::shaders {
     "        dd += radiance * ndl;\n" \
     "        ds += radiance * (ndl * pow(max(dot(n,H),0.0),shin) * (shin+8.0)*0.04) * (1.0-diffuseOnly);\n" \
     "    }\n" \
+    "#endif\n" \
     "}\n" \
     "void gridLight(vec3 wpos, vec3 n, vec3 V, float rough, out vec3 dd, out vec3 ds, out float ambientVisibility){gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,1.0);}\n" \
     "void gridLight(vec3 wpos,vec3 n,vec3 V,float rough,out vec3 dd,out vec3 ds){float visibility;gridLight(wpos,n,V,rough,dd,ds,visibility);}\n" \

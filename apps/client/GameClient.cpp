@@ -150,6 +150,15 @@ void GameClient::initStep(gfx::Device& dev, int step) {
 #endif
         overlay_.init(dev, "fonts/ui.ttf", 17.0f);
         r3d_.setGpuDeviceLease(gpuDeviceLease_);
+        { // GLSL defines of this host, set before any lit pipeline exists
+        std::string glslPrelude;
+        // GLES / WebGL: the client never sets a static light grid, so its GLSL stays out of every lit program
+        // (LightShaders.h AIVERSE_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
+        // without; Galaxy J5 2017 lost the WebGL context during those builds. AIVERSE_LIGHT_GRID=1 keeps it.
+        if (dev.info().backend == gfx::Backend::GLES3 && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
+            glslPrelude += "#define AIVERSE_NO_LIGHT_GRID 1\n";
+            r3d_.lights.setStaticLightGridShaders(false);
+        }
         // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h AIVERSE_HW_SHADOW), set before any
         // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
         if (platform::isTouchDevice() && dev.info().backend == gfx::Backend::GLES3) {
@@ -161,7 +170,9 @@ void GameClient::initStep(gfx::Device& dev, int step) {
 #else
             const bool hw = !(e && *e == '0');
 #endif
-            if (hw) { dev.setGlslPrelude("#define AIVERSE_HW_SHADOW 1\n"); r3d_.setHardwareShadowCompare(true); }
+            if (hw) { glslPrelude += "#define AIVERSE_HW_SHADOW 1\n"; r3d_.setHardwareShadowCompare(true); }
+        }
+        if (!glslPrelude.empty()) dev.setGlslPrelude(glslPrelude);
         }
         // GLES / WebGL: build each GL program when it is first drawn or warmed. Eager builds linked every
         // pipeline twice at a battle start (base + HDR variant) and waited on each link. AIVERSE_EAGER_SHADERS=1
