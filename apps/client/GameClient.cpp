@@ -163,13 +163,16 @@ void GameClient::initStep(gfx::Device& dev, int step) {
         // GLES / WebGL: the client never sets a static light grid, so its GLSL stays out of every lit program
         // (LightShaders.h AIVERSE_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
         // without; Galaxy J5 2017 lost the WebGL context during those builds. AIVERSE_LIGHT_GRID=1 keeps it.
-        if (dev.info().backend == gfx::Backend::GLES3 && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
+        // Vulkan on a mobile GPU takes the same mobile GLSL path (Renderer3D::mobileGlslBackend): the Vulkan
+        // backend applies this prelude too. Galaxy A05s Vulkan ran at a quarter of the GLES rate without it.
+        const bool mobileGlsl = render::Renderer3D::mobileGlslBackend(dev);
+        if (mobileGlsl && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
             glslPrelude += "#define AIVERSE_NO_LIGHT_GRID 1\n";
             r3d_.lights.setStaticLightGridShaders(false);
         }
         // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h AIVERSE_HW_SHADOW), set before any
         // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
-        if (platform::isTouchDevice() && dev.info().backend == gfx::Backend::GLES3) {
+        if (platform::isTouchDevice() && mobileGlsl) {
             const char* e = std::getenv("AIVERSE_HW_SHADOW");
 #if defined(__EMSCRIPTEN__)
             // WebGL: only with AIVERSE_HW_SHADOW=1. Chrome on ANGLE D3D11 draws no sun shadow with it, and
@@ -1093,6 +1096,9 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         natureStart(map);
         configureBakedLighting(maps_[idx].file);
         quality_.reset(int(r3d_.shadowQuality()), int(r3d_.lights.quality()), int(r3d_.materialQuality()));
+        // resolution steps after the tiers where the platform can change the render size at run time (Android);
+        // every match starts at the device's default resolution
+        quality_.setResolutionSteps(platform::setRenderScaleFactor(1.0f) ? render::QualityGovernor::kResolutionLevels - 1 : 0);
     } catch (const std::exception& e) {
         error_ = e.what(); return false;
     }
@@ -3156,9 +3162,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 r3d_.setMaterialQuality(render::MaterialQuality(quality_.materials()));
                 matQuality_ = boundMatQuality_ = quality_.materials();
             }
-            std::printf("[quality] %s: shadows %d lights %d materials %d (window %.1f ms, best %.1f ms, previous step %+.0f%%)\n",
+            if (quality_.resolutionSteps() > 0) platform::setRenderScaleFactor(quality_.resolutionScale());
+            std::printf("[quality] %s: shadows %d lights %d materials %d resolution %.3f (window %.1f ms, best %.1f ms, previous step %+.0f%%)\n",
                         quality_.lastChangeDown() ? "down" : "up", quality_.shadows(), quality_.lights(),
-                        quality_.materials(), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
+                        quality_.materials(), double(quality_.resolutionScale()), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
                         quality_.hasStepGain() ? double(quality_.lastStepGainPct()) : 0.0);
             std::fflush(stdout);
             // post effects follow: one tier down per applied governor step (back up with it), but keep the cheap look (low)
