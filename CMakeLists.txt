@@ -2187,6 +2187,8 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/LightBakeOps.cpp)   # lightbake_* ops (agent-lightbake)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/HumanCreatorOps.cpp)   # human_* ops (VIVID Human Creator)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingBridgeOps.cpp) # building_* and bridge_* ops
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/BuildingModuleOps.cpp) # building_module_* (runtime functional modules)
+    target_link_libraries(aiverse_editor_core PRIVATE aiverse_models)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_vivid_human)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_bake)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/NativeBuild.cpp apps/editor/core/NativeBuildOps.cpp)   # per-project editor build with the project's C++ modules
@@ -3721,6 +3723,22 @@ if((AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS) AND NOT EMSCRIPTEN AND
         add_test(NAME building_native_world_lockstep
             COMMAND aiverse_building_world_example ${PROJECT_SOURCE_DIR} --lockstep)
         set_tests_properties(building_native_world_lockstep PROPERTIES LABELS "ECS;NETWORK;PERSISTENCE")
+    endif()
+    # Runtime functional modules (doors, gates, operable windows, roof):
+    # open/close/toggle with speed on the real Simulation + collision + nav.
+    if(AIVERSE_BUILD_TESTS)
+        add_executable(aiverse_building_modules_test tests/building_modules_test.cpp)
+        target_link_libraries(aiverse_building_modules_test PRIVATE
+            AIVERSE::lib_building_style aiverse_engine aiverse_world aiverse_models aiverse_zstd_dec)
+        add_test(NAME building_functional_modules
+            COMMAND aiverse_building_modules_test ${PROJECT_SOURCE_DIR})
+        set_tests_properties(building_functional_modules PROPERTIES LABELS "ECS;PERSISTENCE")
+    endif()
+    # Real captures of the authoritative module states (headless Renderer3D).
+    if(TARGET aiverse_headless_model_frame)
+        add_executable(aiverse_building_modules_capture tools/buildings/building_modules_capture.cpp)
+        target_link_libraries(aiverse_building_modules_capture PRIVATE AIVERSE::lib_building_style
+            aiverse_engine aiverse_world aiverse_models aiverse_zstd_dec aiverse_headless_model_frame)
     endif()
     if(TARGET aiverse_physics)
         target_link_libraries(aiverse_building_world_example PRIVATE AIVERSE::physics)
