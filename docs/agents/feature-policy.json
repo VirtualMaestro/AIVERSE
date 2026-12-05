@@ -152,7 +152,8 @@
     "rt-accel": {"requires": [], "roadmap": {"system": "render", "id": "rt-accel"}, "api_paths": ["engine/gfx/Gfx.h", "engine/gfx/RayTracing.h", "engine/render/RtScene.h", "engine/render/Renderer3D.h"]},
     "aiverse-markup": {"requires": [], "roadmap": {"system": "studio", "id": "aiverse-markup"}, "api_paths": ["engine/markup/MarkupSession.h"]},
     "aiverse-livepatch": {"requires": [], "roadmap": {"system": "studio", "id": "aiverse-livepatch"}, "api_paths": ["engine/livepatch/LivePatchSession.h"]},
-    "aiverse-agent-bridge": {"requires": [], "roadmap": {"system": "studio", "id": "aiverse-agent-bridge"}, "api_paths": ["tools/agent_bridge/store.py", "tools/agent_bridge/server.py"]}
+    "aiverse-agent-bridge": {"requires": [], "roadmap": {"system": "studio", "id": "aiverse-agent-bridge"}, "api_paths": ["tools/agent_bridge/store.py", "tools/agent_bridge/server.py"]},
+    "strata-debug-view-gcc-warning": {"requires": [], "roadmap": {"system": "render", "id": "strata-debug-view-gcc-warning"}, "api_paths": []}
   },
   "claims": []
 }
