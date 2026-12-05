@@ -111,8 +111,8 @@ namespace aiverse::render::shaders {
     "        float wx[6], wy[6]; float sx = 0.0, sy = 0.0;\n" \
     "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
     "        for (int j=0; j<6; ++j) {\n" \
-    "            if (wy[j] <= 0.0) continue;\n" \
-    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0) {\n" \
+    "            // no continue in this outer loop: with it Chrome on Windows links every lit program for about 30 s\n" \
+    "            for (int i=0; i<6; ++i) if (!(wy[j] <= 0.0) && wx[i] > 0.0) {\n" \
     "                if (spread <= 1.0) { visible += wx[i]*wy[j]*gridShadowCompare(offset,resolution,face,base+ivec2(i-2,j-2),v,n,distance,bias); continue; }\n" \
     "                // widened taps fall between texels: bilinear PCF per tap (no blocky penumbra)\n" \
     "                vec2 q = t+(vec2(float(i-2),float(j-2))-f)*spread; vec2 qb = floor(q), qf = q-qb; ivec2 qi = ivec2(qb);\n" \
