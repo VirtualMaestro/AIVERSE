@@ -246,6 +246,11 @@ public:
         resolveBaseVertexDraws(flavor, has);
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         compute_.initialize(flavor);
+#if !defined(_WIN32)
+        if(const char* on=std::getenv("AIVERSE_GLES_GPU_TIMING");on&&std::strcmp(on,"1")==0&&
+           flavor==Backend::GLES3&&(" "+ext+" ").find(" GL_EXT_disjoint_timer_query ")!=std::string::npos)
+            initGlesTimer();
+#endif
 #endif
         anisotropy_ = has("texture_filter_anisotropic");
         parallelCompile_ = has("parallel_shader_compile");
@@ -362,6 +367,9 @@ public:
         if (queryActive_ || scopeActive_) glEndQuery(GL_TIME_ELAPSED);
         for (const auto& t:timedQueries_) glDeleteQueries(1,&t.query);
         for (const auto& t:scopedQueries_) glDeleteQueries(1,&t.query);
+#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+        if(glesTimerActive_) endGlesTimer();
+        for(const auto& t:glesTimed_)glesDelete_(1,&t.query);
 #endif
 #if defined(__EMSCRIPTEN__) || defined(__APPLE__)
         glDeleteBuffers(kMaxUniformSlots, slotUbos_);
@@ -1220,7 +1228,7 @@ public:
     bool textureInfo(TextureHandle h, TextureInfo& out) const override {
         const auto* t = textures_.get(h.id);
         if (!t) return false;
-        out = {t->w,t->h,t->fmt};
+        out = {t->w,t->h,t->fmt,t->samples,!t->renderbuffer};
         return true;
     }
     void destroyTexture(TextureHandle h) override {
@@ -1519,6 +1527,104 @@ public:
         }
         return out;
     }
+#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+    // Native ES opt-in. Extension entry points are resolved on the current
+    // EGL context; never assume desktop timer functions exist on mobile.
+    static constexpr GLenum kElapsedExt=0x88BF,kDisjointExt=0x8FBB,
+        kCounterBitsExt=0x8864,kResultExt=0x8866,kAvailableExt=0x8867;
+    using GenTimerFn=void(APIENTRY*)(GLsizei,GLuint*);
+    using DeleteTimerFn=void(APIENTRY*)(GLsizei,const GLuint*);
+    using BeginTimerFn=void(APIENTRY*)(GLenum,GLuint);
+    using EndTimerFn=void(APIENTRY*)(GLenum);
+    using GetTimerFn=void(APIENTRY*)(GLenum,GLenum,GLint*);
+    using TimerReadyFn=void(APIENTRY*)(GLuint,GLenum,GLuint*);
+    using TimerResultFn=void(APIENTRY*)(GLuint,GLenum,GLuint64*);
+    GenTimerFn glesGen_=nullptr;
+    DeleteTimerFn glesDelete_=nullptr;
+    BeginTimerFn glesBegin_=nullptr;
+    EndTimerFn glesEnd_=nullptr;
+    GetTimerFn glesGet_=nullptr;
+    TimerReadyFn glesReady_=nullptr;
+    TimerResultFn glesResult_=nullptr;
+    struct GlesTimed {uint64_t tag;GLuint query;bool valid=true;bool scope=false;};
+    std::vector<GlesTimed> glesTimed_;
+    bool glesTimerEnabled_=false,glesTimerActive_=false,glesTimerFault_=false,glesScopeActive_=false;
+    void initGlesTimer(){
+        glesGen_=reinterpret_cast<GenTimerFn>(eglGetProcAddress("glGenQueriesEXT"));
+        glesDelete_=reinterpret_cast<DeleteTimerFn>(eglGetProcAddress("glDeleteQueriesEXT"));
+        glesBegin_=reinterpret_cast<BeginTimerFn>(eglGetProcAddress("glBeginQueryEXT"));
+        glesEnd_=reinterpret_cast<EndTimerFn>(eglGetProcAddress("glEndQueryEXT"));
+        glesGet_=reinterpret_cast<GetTimerFn>(eglGetProcAddress("glGetQueryivEXT"));
+        glesReady_=reinterpret_cast<TimerReadyFn>(eglGetProcAddress("glGetQueryObjectuivEXT"));
+        glesResult_=reinterpret_cast<TimerResultFn>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+        if(!glesGen_||!glesDelete_||!glesBegin_||!glesEnd_||!glesGet_||!glesReady_||!glesResult_)return;
+        drainPendingGlErrors();
+        GLint bits=0;glesGet_(kElapsedExt,kCounterBitsExt,&bits);
+        glesTimerEnabled_=glesTimerCheck()&&bits>0;
+    }
+    void invalidateGlesTimers(){for(auto& t:glesTimed_)t.valid=false;}
+    bool glesTimerCheck(){
+        const auto e=glGetError();
+        if(e==GL_NO_ERROR)return true;
+        if(e==0x0507)gpuTimelineFailed_=true;
+        glesTimerFault_=true;invalidateGlesTimers();return false;
+    }
+    bool checkGlesDisjoint(){
+        GLint disjoint=0;glGetIntegerv(kDisjointExt,&disjoint);
+        const bool ok=glesTimerCheck();
+        if(!ok||disjoint)invalidateGlesTimers();
+        return ok&&!disjoint;
+    }
+    bool beginGlesTimer(uint64_t tag,bool scope){
+        if(!glesTimerEnabled_||glesTimerFault_||!frameActive_||inPass_||
+           !gpuHealthy()||glesTimerActive_||glesTimed_.size()>=64)return false;
+        drainPendingGlErrors();if(!gpuHealthy())return false;
+        // A disjoint before this interval invalidates earlier outstanding
+        // samples. Do not start a new interval until a clean request.
+        if(!checkGlesDisjoint())return false;
+        GLuint q=0;glesGen_(1,&q);
+        if(!glesTimerCheck()||!q){if(q)glesDelete_(1,&q);return false;}
+        glesBegin_(kElapsedExt,q);
+        if(!glesTimerCheck()){glesDelete_(1,&q);return false;}
+        glesTimed_.push_back({tag,q,true,scope});glesTimerActive_=true;glesScopeActive_=scope;return true;
+    }
+    bool timeGpuFrame(uint64_t tag) override{return beginGlesTimer(tag,false);}
+    bool beginGpuScope(uint64_t tag) override{return beginGlesTimer(tag,true);}
+    void endGpuScope() override{if(glesScopeActive_)endGlesTimer();}
+    void endGlesTimer(){
+        if(!glesTimerActive_)return;
+        glesEnd_(kElapsedExt);glesTimerActive_=false;glesScopeActive_=false;
+        (void)glesTimerCheck();
+    }
+    std::vector<GpuTiming> takeGlesTimings(bool scope){
+        std::vector<GpuTiming> out;
+        if(!glesTimerEnabled_||glesTimerActive_||glesTimed_.empty())return out;
+        // Never block waiting for a query. An invalid interval still returns
+        // its original tag so subscribers do not hang on missing evidence.
+        if(!glesTimerFault_)(void)checkGlesDisjoint();
+        for(size_t i=0;i<glesTimed_.size();){
+            auto& t=glesTimed_[i];if(t.scope!=scope){++i;continue;}
+            GLuint ready=0;GLuint64 ns=0;
+            if(t.valid&&!glesTimerFault_){
+                glesReady_(t.query,kAvailableExt,&ready);
+                if(glesTimerCheck()&&!ready){++i;continue;}
+                if(t.valid&&!glesTimerFault_){
+                    glesResult_(t.query,kResultExt,&ns);(void)glesTimerCheck();
+                }
+            }
+            const bool valid=t.valid&&!glesTimerFault_&&ns>0;
+            out.push_back({t.tag,valid?double(ns)/1000000.0:0.0,valid});
+            glesDelete_(1,&t.query);glesTimed_.erase(glesTimed_.begin()+i);
+            (void)glesTimerCheck();
+        }
+        // Disjoint can occur while results are being collected. Invalidate
+        // all values from this poll as well as still-pending intervals.
+        if(glesTimerFault_||!checkGlesDisjoint())
+            for(auto& t:out){t.valid=false;t.milliseconds=0;}
+        return out;
+    }
+    std::vector<GpuTiming> takeGpuTimings() override{return takeGlesTimings(false);}
+    std::vector<GpuTiming> takeGpuScopeTimings() override{return takeGlesTimings(true);}
 #endif
 #if defined(__APPLE__) || defined(_WIN32)
     // Desktop GL33 can measure one bounded region using the native elapsed
@@ -1640,6 +1746,8 @@ public:
 #if defined(__APPLE__) || defined(_WIN32)
         if (scopeActive_) endGpuScope();
         if (queryActive_) {glEndQuery(GL_TIME_ELAPSED);queryActive_=false;glFlush();}
+#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+        endGlesTimer();
 #endif
         if (uboPool_) poolEndFrame();
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
@@ -2343,6 +2451,69 @@ public:
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         invalidateGlState();
         if(!complete||e!=GL_NO_ERROR){error_="GL color copy failed";return false;}
+        return true;
+    }
+
+    bool copyColorDepth(TextureHandle srcColor,TextureHandle srcDepth,
+                        TextureHandle dstColor,TextureHandle dstDepth) override {
+        // GLES offscreen only. No default framebuffer/MSAA, conversion,
+        // mip/layer selection, compute visibility or attachment feedback.
+        if(info_.backend!=Backend::GLES3||info_.renderTargetFlipY||
+           !frameActive_||inPass_||!gpuHealthy()||srgbWrite_)return false;
+#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+        if(compute_.active())return false;
+#endif
+        const TextureHandle handles[]={srcColor,srcDepth,dstColor,dstDepth};
+        for(int i=0;i<4;++i){
+            if(!handles[i].valid())return false;
+            for(int j=0;j<i;++j)if(handles[i]==handles[j])return false;
+        }
+        const auto* sc=textures_.get(srcColor.id);
+        const auto* sd=textures_.get(srcDepth.id);
+        const auto* dc=textures_.get(dstColor.id);
+        const auto* dd=textures_.get(dstDepth.id);
+        if(!sc||!sd||!dc||!dd)return false;
+        const auto attachment=[&](const GLTexture* t) {
+            return t->renderTarget&&!t->renderbuffer&&!t->storage&&!t->compare&&
+                !t->compressed&&!t->mips&&t->levels==1&&t->samples==1&&
+                t->dimension==TextureDimension::Texture2D&&t->target==GL_TEXTURE_2D&&
+                t->w==sc->w&&t->h==sc->h&&t->w>0&&t->h>0;
+        };
+        if(!attachment(sc)||!attachment(sd)||!attachment(dc)||!attachment(dd)||
+           (sc->fmt!=PixelFormat::RGBA8&&sc->fmt!=PixelFormat::RGBA16F)||
+           sc->fmt!=dc->fmt||sd->fmt!=PixelFormat::Depth||dd->fmt!=PixelFormat::Depth)
+            return false;
+        drainPendingGlErrors();if(!gpuHealthy())return false;
+        const GLuint readFbo=framebufferFor(srcColor.id,srcDepth.id);
+        const GLuint drawFbo=framebufferFor(dstColor.id,dstDepth.id);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,readFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,drawFbo);
+        glDisable(GL_SCISSOR_TEST);
+        const bool complete=readFbo&&drawFbo&&
+            glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE&&
+            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        const auto setupError=glGetError();
+        if(complete&&setupError==GL_NO_ERROR)
+            glBlitFramebuffer(0,0,sc->w,sc->h,0,0,sc->w,sc->h,
+                              GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+        const auto copyError=glGetError();
+        if(setupError==0x0507||copyError==0x0507)gpuTimelineFailed_=true;
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        invalidateGlState();
+        if(!complete||setupError!=GL_NO_ERROR||copyError!=GL_NO_ERROR){
+            // A failed setup may have cached an incomplete or zero-name FBO.
+            // Discard both pair entries before the caller opens its fallback
+            // pass; attachments themselves remain owned by their textures.
+            for(auto it=fbos_.begin();it!=fbos_.end();){
+                const bool source=it->color==srcColor.id&&it->depth==srcDepth.id;
+                const bool destination=it->color==dstColor.id&&it->depth==dstDepth.id;
+                if(source||destination){
+                    if(it->fbo)glDeleteFramebuffers(1,&it->fbo);
+                    it=fbos_.erase(it);
+                }else ++it;
+            }
+            error_="GL exact color/depth copy failed";return false;
+        }
         return true;
     }
 

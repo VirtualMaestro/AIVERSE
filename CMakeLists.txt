@@ -3236,6 +3236,31 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_ecs_nereid_surface_mesh_test PRIVATE
         aiverse_engine AIVERSE::lib_nereid_water)
     add_test(NAME ecs_nereid_surface_mesh_test COMMAND aiverse_ecs_nereid_surface_mesh_test)
+    add_executable(aiverse_scene_capture_cache_policy_test tests/render/scene_capture_cache_policy.cpp)
+    target_include_directories(aiverse_scene_capture_cache_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_scene_capture_cache_policy_test PRIVATE cxx_std_20)
+    add_test(NAME scene_capture_cache_policy COMMAND aiverse_scene_capture_cache_policy_test)
+    set_tests_properties(scene_capture_cache_policy PROPERTIES LABELS "NEREID;Render;CPU")
+    add_executable(aiverse_nereid_ripple_index_test tests/render/nereid_ripple_index.cpp)
+    target_include_directories(aiverse_nereid_ripple_index_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_ripple_index_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_ripple_index COMMAND aiverse_nereid_ripple_index_test)
+    add_executable(aiverse_nereid_ripple_atlas_test tests/render/nereid_ripple_atlas.cpp)
+    target_include_directories(aiverse_nereid_ripple_atlas_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_ripple_atlas_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_ripple_atlas COMMAND aiverse_nereid_ripple_atlas_test)
+    add_executable(aiverse_nereid_ripple_scheduler_test tests/render/nereid_ripple_scheduler.cpp)
+    target_include_directories(aiverse_nereid_ripple_scheduler_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_ripple_scheduler_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_ripple_scheduler COMMAND aiverse_nereid_ripple_scheduler_test)
+    add_executable(aiverse_nereid_ripple_feedback_test tests/render/nereid_ripple_feedback.cpp)
+    target_include_directories(aiverse_nereid_ripple_feedback_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_ripple_feedback_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_ripple_feedback COMMAND aiverse_nereid_ripple_feedback_test)
+    add_executable(aiverse_nereid_water_governor_test tests/render/nereid_water_governor.cpp)
+    target_include_directories(aiverse_nereid_water_governor_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_nereid_water_governor_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_water_governor COMMAND aiverse_nereid_water_governor_test)
     # NEREID stage 7C: Renderer3D source/GLSL/MSL bridge contract.
     add_executable(aiverse_ecs_nereid_renderer_contract_test
         tests/ecs_nereid_renderer_contract_test.cpp)
@@ -6144,6 +6169,91 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(gles_compute_source PROPERTIES LABELS "GLES;Lighting;LumaWeave;HybridTracing")
 endif()
 
+# Native production GLES color/depth copy regression. Opt in on EGL hosts;
+# an explicitly requested run must fail, not skip, without a working ES3 context.
+option(AIVERSE_GLES_CAPTURE_GPU_TESTS "Enable exact GLES color/depth transfer acceptance" OFF)
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_GLES_CAPTURE_GPU_TESTS)
+    add_executable(aiverse_gles_capture_transfer_test
+        tests/render/gles_capture_transfer.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_gles_capture_transfer_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_gles_capture_transfer_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_gles_capture_transfer_test PRIVATE cxx_std_20)
+    add_test(NAME gles_capture_transfer COMMAND aiverse_gles_capture_transfer_test)
+    set_tests_properties(gles_capture_transfer PROPERTIES
+        LABELS "NEREID;GLES;RHI;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(aiverse_nereid_gles_refraction_reuse_test tests/render/nereid_gles_parity.cpp)
+    target_include_directories(aiverse_nereid_gles_refraction_reuse_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_refraction_reuse_test PRIVATE EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_refraction_reuse_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_refraction_reuse COMMAND aiverse_nereid_gles_refraction_reuse_test --refraction-reuse)
+    set_tests_properties(nereid_gles_refraction_reuse PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_test(NAME nereid_gles_wake_budget_image COMMAND aiverse_nereid_gles_refraction_reuse_test --wake-budget)
+    set_tests_properties(nereid_gles_wake_budget_image PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    add_executable(aiverse_nereid_gles_wake_budget_test tests/render/nereid_gles_wake_budget.cpp)
+    target_include_directories(aiverse_nereid_gles_wake_budget_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_wake_budget_test PRIVATE EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_wake_budget_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_wake_budget COMMAND aiverse_nereid_gles_wake_budget_test)
+    set_tests_properties(nereid_gles_wake_budget PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_test(NAME nereid_gles_foam_lod_image COMMAND aiverse_nereid_gles_refraction_reuse_test --foam-lod)
+    set_tests_properties(nereid_gles_foam_lod_image PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    add_executable(aiverse_nereid_gles_foam_lod_test tests/render/nereid_gles_foam_lod.cpp)
+    target_include_directories(aiverse_nereid_gles_foam_lod_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_foam_lod_test PRIVATE EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_foam_lod_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_foam_lod COMMAND aiverse_nereid_gles_foam_lod_test)
+    set_tests_properties(nereid_gles_foam_lod PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_test(NAME nereid_gles_ripple_lod_image COMMAND aiverse_nereid_gles_refraction_reuse_test --ripple-lod)
+    set_tests_properties(nereid_gles_ripple_lod_image PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    add_executable(aiverse_nereid_gles_ripple_lod_test tests/render/nereid_gles_ripple_lod.cpp)
+    target_include_directories(aiverse_nereid_gles_ripple_lod_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_ripple_lod_test PRIVATE EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_ripple_lod_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_ripple_lod COMMAND aiverse_nereid_gles_ripple_lod_test)
+    set_tests_properties(nereid_gles_ripple_lod PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(aiverse_nereid_gles_ripple_gpu_cull_test tests/render/nereid_gles_ripple_gpu_cull.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_nereid_gles_ripple_gpu_cull_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_ripple_gpu_cull_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_ripple_gpu_cull_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_ripple_gpu_cull COMMAND aiverse_nereid_gles_ripple_gpu_cull_test)
+    set_tests_properties(nereid_gles_ripple_gpu_cull PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(aiverse_nereid_gles_ripple_selection_test tests/render/nereid_gles_ripple_selection.cpp engine/gfx/gl/GfxGL.cpp)
+    target_include_directories(aiverse_nereid_gles_ripple_selection_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_nereid_gles_ripple_selection_test PRIVATE aiverse_engine EGL GLESv2)
+    target_compile_features(aiverse_nereid_gles_ripple_selection_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_gles_ripple_selection COMMAND aiverse_nereid_gles_ripple_selection_test)
+    set_tests_properties(nereid_gles_ripple_selection PROPERTIES
+        LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(aiverse_gles_capture_lens_prisma_test tests/render/gles_capture_lens_prisma.cpp)
+    target_include_directories(aiverse_gles_capture_lens_prisma_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_gles_capture_lens_prisma_test PRIVATE aiverse_client_runtime EGL GLESv2)
+    target_compile_features(aiverse_gles_capture_lens_prisma_test PRIVATE cxx_std_20)
+    add_test(NAME gles_capture_lens_prisma COMMAND aiverse_gles_capture_lens_prisma_test)
+    set_tests_properties(gles_capture_lens_prisma PROPERTIES
+        LABELS "NEREID;LENS;PRISMA;GLES;GPU" TIMEOUT 300 RUN_SERIAL TRUE
+        ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+endif()
+
 # Native EGL production GLDevice compute acceptance. ES3.0/WebGL2 are not
 # substitutes for ES3.1. Optional higher SSBO variants report capability skips.
 if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux")
@@ -6298,6 +6408,13 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_renderbench)
     set(_lighting_auto_backend any)
     if(AIVERSE_PLATFORM STREQUAL "macos")
         set(_lighting_auto_backend gpu)
+        # Native Metal only: a fallback-only run must not certify dual RTTs.
+        add_test(NAME nereid_governor_metal_dual COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/verify_nereid_governor_transition.py
+            $<TARGET_FILE:aiverse_renderbench> ${CMAKE_BINARY_DIR}/nereid-governor-metal
+            --mode dual --require-all-dual)
+        set_tests_properties(nereid_governor_metal_dual PROPERTIES
+            LABELS "NEREID;Metal;GPU" RUN_SERIAL TRUE TIMEOUT 650)
     endif()
     add_test(NAME lighting_native_host COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/render/lighting_native_host.py
