@@ -1,6 +1,6 @@
 # The terrain shader builds in WebGL again
 
-PR #325. Base: main at 655865212. Code commit 848c2482c.
+PR #325. Base: main at 655865212. Code commits 848c2482c (rename and check) and fcc7145aa (comments only).
 
 ## Problem
 
@@ -36,7 +36,11 @@ Web, local: Emscripten 6.0.13, Release, the root CMake web build as in CI (`AIVE
 
 The CI web build of main 57ca28e17 (plain, without exceptions) fails in a fork CI run with `pageerror: <number>`, and the CI web build of #322 merged into 57ca28e17 fails in 6 of 6 local runs.
 
-Linux x64 gcc, fork CI ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47561822452)): `stochastic_tile` and `stochastic_tile_glsl` pass. On main `stochastic_tile_glsl` fails with `'patch' : Reserved word` ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47563270570)).
+Linux x64 gcc, fork CI on the branch head ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47564709554)): `stochastic_tile` and `stochastic_tile_glsl` pass.
+
+Real GPU (RTX 4080 Laptop, ANGLE on Direct3D 11), shipping flags, probe level, one start each: installed Chrome 158 first map frame 3.9 s, installed Firefox 161 32.3 s; both build 'terrain staged pipeline' with no link error.
+
+On main `stochastic_tile_glsl` fails with `'patch' : Reserved word` ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47563270570)).
 
 The new check fails on main without the rename ([run](https://github.com/VirtualMaestro/AIVERSE/actions/runs/47561854549)): `FAILED: GLSL kernel does not use the reserved word patch`.
 
