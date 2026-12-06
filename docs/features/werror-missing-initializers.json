@@ -18,7 +18,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Main builds again with -Werror on gcc, clang and Emscripten: optional members of four aggregates (NativeModules::Entry, ObjectPatchHost, LogicPatchHost, SceneChoice) get a {} default initializer (-Wmissing-field-initializers), and updateAiGroupPlan passes the incumbent std::optional without a local (gcc -Wmaybe-uninitialized).",
+      "note": "Main builds again with -Werror on gcc, clang and Emscripten: optional members of four aggregates (NativeModules::Entry, ObjectPatchHost, LogicPatchHost, SceneChoice) get a {} default initializer (-Wmissing-field-initializers), and updateAiGroupPlan passes the incumbent std::optional without a local (gcc -Wmaybe-uninitialized). The shared test rules strings in tests/UnitTests.h and UnitTestsRaid.h are const pointers, so gcc does not report them unused after the test split.",
       "evidence": [
         "docs/agent-handoffs/werror-missing-initializers-initial.md"
       ]
