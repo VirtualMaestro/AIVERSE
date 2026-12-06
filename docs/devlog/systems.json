@@ -4154,6 +4154,15 @@
       ],
       "roadmap": [
         {
+          "id": "werror-missing-initializers",
+          "status": "done",
+          "date": "2026-12-05",
+          "title": "main снова собирается с -Werror в gcc, clang и Emscripten",
+          "titleEn": "main builds with -Werror again on gcc, clang and Emscripten",
+          "text": "Необязательные поля четырёх агрегатов (NativeModules::Entry, ObjectPatchHost, LogicPatchHost, SceneChoice) получили инициализатор {}, а updateAiGroupPlan передаёт std::optional без локальной переменной. CI задачи Linux gcc и clang, Linux arm64, MinGW и веб снова доходят до тестов. Поведение не изменилось.",
+          "textEn": "Optional members of four aggregates (NativeModules::Entry, ObjectPatchHost, LogicPatchHost, SceneChoice) get a {} initializer, and updateAiGroupPlan passes the std::optional without a local. The Linux gcc and clang, Linux arm64, MinGW and web CI jobs reach their tests again. Behavior is unchanged."
+        },
+        {
           "id": "pack-unreferenced-fx-sheets",
           "status": "done",
           "date": "2026-12-05",
