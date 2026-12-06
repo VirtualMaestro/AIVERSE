@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:       { description: 'Branch or SHA to test', required: true }
-      platforms: { description: 'linux-gcc,linux-clang,linux-arm64,mingw,web,android', default: 'linux-gcc' }
+      platforms: { description: 'linux-gcc,linux-clang,linux-arm64,mingw,web,android,macos', default: 'linux-gcc' }
       targets:   { description: 'CMake targets, space separated (empty = all)', default: '' }
       ctest:     { description: 'CTest -R regex (empty = all non-GPU tests)', default: '' }
       bots:      { description: 'Run headless bot matches (headless-checksums.sh)', type: boolean, default: false }
@@ -45,6 +45,7 @@ jobs:
       mingw: ${{ steps.p.outputs.mingw }}
       web: ${{ steps.p.outputs.web }}
       android: ${{ steps.p.outputs.android }}
+      macos: ${{ steps.p.outputs.macos }}
     steps:
       - id: p
         shell: python
@@ -54,11 +55,36 @@ jobs:
           rows = {"linux-gcc":   {"os": "ubuntu-24.04",     "arch": "x64",   "cc": "gcc",   "cxx": "g++"},
                   "linux-clang": {"os": "ubuntu-24.04",     "arch": "x64",   "cc": "clang", "cxx": "clang++"},
                   "linux-arm64": {"os": "ubuntu-24.04-arm", "arch": "arm64", "cc": "gcc",   "cxx": "g++"}}
-          unknown = want - set(rows) - {"mingw", "web", "android"}
+          unknown = want - set(rows) - {"mingw", "web", "android", "macos"}
           if unknown: raise SystemExit(f"unknown platforms: {sorted(unknown)}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as o:
               o.write("linux=" + json.dumps({"include": [rows[k] for k in rows if k in want]}) + "\n")
-              for k in ("mingw", "web", "android"): o.write(f"{k}={'true' if k in want else 'false'}\n")
+              for k in ("mingw", "web", "android", "macos"): o.write(f"{k}={'true' if k in want else 'false'}\n")
+
+  # macOS: the ci.yml preset (universal, Xcode, deployment target from the preset), no ccache.
+  # Meant for targeted runs (targets + ctest); a full universal build takes hours.
+  macos:
+    needs: plan
+    if: needs.plan.outputs.macos == 'true'
+    name: macOS (preset macos)
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ env.REF }}", fetch-depth: 0 }
+      - name: Merge dependencies
+        if: env.MERGE != ''
+        run: |
+          git config user.name verify
+          git config user.email verify@localhost
+          for b in $MERGE; do git merge --no-edit "origin/$b"; done
+      - name: Configure
+        run: cmake --preset macos
+      - name: Build
+        run: cmake --build build/macos --config Release ${TARGETS:+--target $TARGETS} -- -quiet
+      - name: Tests
+        if: env.CTEST_RE != ''
+        run: ctest --test-dir build/macos -C Release --output-on-failure --no-tests=error -R "$CTEST_RE"
 
   linux:
     needs: plan
