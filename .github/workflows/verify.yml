@@ -13,7 +13,7 @@ on:
       targets:   { description: 'CMake targets, space separated (empty = all)', default: '' }
       ctest:     { description: 'CTest -R regex (empty = all non-GPU tests)', default: '' }
       bots:      { description: 'Run headless bot matches (headless-checksums.sh)', type: boolean, default: false }
-      cmake:     { description: 'Extra CMake -D arguments for linux, mingw and web configure (e.g. -DAIVERSE_CLIENT_WITH_FX=OFF)', default: '' }
+      cmake:     { description: 'Extra CMake -D arguments for linux, mingw, web and android configure (e.g. -DAIVERSE_CLIENT_WITH_FX=OFF)', default: '' }
       merge:     { description: 'Fork branches merged into ref before building, space separated (unmerged fixes it depends on)', default: '' }
 
 concurrency:
@@ -240,7 +240,7 @@ jobs:
       - name: Native library (NDK, arm64)
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
-          cmake --preset android-arm64 -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=$WERROR
+          cmake --preset android-arm64 -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=$WERROR $CMAKE_EXTRA
           cmake --build build/android-arm64
       - name: APK (aiversebuild → Gradle)
         run: build/host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --target android --out dist
