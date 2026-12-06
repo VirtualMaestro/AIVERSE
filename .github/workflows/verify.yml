@@ -13,11 +13,12 @@ on:
       targets:   { description: 'CMake targets, space separated (empty = all)', default: '' }
       ctest:     { description: 'CTest -R regex (empty = all non-GPU tests)', default: '' }
       bots:      { description: 'Run headless bot matches (headless-checksums.sh)', type: boolean, default: false }
+      gdb:       { description: 'Linux: rerun each failed test under gdb and print backtraces', type: boolean, default: false }
       cmake:     { description: 'Extra CMake -D arguments for linux, mingw, web and android configure (e.g. -DAIVERSE_CLIENT_WITH_FX=OFF)', default: '' }
       merge:     { description: 'Fork branches merged into ref before building, space separated (unmerged fixes it depends on)', default: '' }
 
 concurrency:
-  group: verify-${{ inputs.ref || github.ref }}
+  group: verify-${{ inputs.ref || github.ref }}-${{ inputs.platforms }}-${{ inputs.ctest }}   # different runs on one ref do not cancel each other
   cancel-in-progress: true
 
 env:
@@ -117,7 +118,22 @@ jobs:
       - name: Build
         run: ccache -z && cmake --build build/linux-release ${TARGETS:+--target $TARGETS} -- -k 0   # keep going: every object that compiles lands in the cache
       - name: Tests
-        run: xvfb-run -a ctest --test-dir build/linux-release --output-on-failure -j4 -LE "$CTEST_GPU_LABELS" ${CTEST_RE:+-R "$CTEST_RE"}
+        run: |
+          xvfb-run -a ctest --test-dir build/linux-release --output-on-failure -j4 -LE "$CTEST_GPU_LABELS" ${CTEST_RE:+-R "$CTEST_RE"} && exit 0
+          status=$?
+          if [ "${{ inputs.gdb }}" = "true" ]; then
+            sudo apt-get install -y -q gdb > /dev/null
+            while IFS=: read -r n name; do
+              info=$(ctest --test-dir build/linux-release -N -V -R "^${name}\$")
+              cmd=$(printf '%s\n' "$info" | sed -n 's/^.*Test command: //p' | head -1)
+              dir=$(printf '%s\n' "$info" | sed -n 's/^.*Working Directory: //p' | head -1)
+              eval "set -- $cmd"
+              echo "::group::gdb $name"
+              (cd "${dir:-build/linux-release}" && xvfb-run -a gdb -batch -ex run -ex "thread apply all bt 25" --args "$@" 2>&1 | tail -150) || true
+              echo "::endgroup::"
+            done < build/linux-release/Testing/Temporary/LastTestsFailed.log
+          fi
+          exit $status
       - name: Bot matches
         if: inputs.bots
         run: .github/scripts/headless-checksums.sh build/linux-release/aiverse_headless checksums-linux-${{ matrix.arch }}-${{ matrix.cc }}.txt
