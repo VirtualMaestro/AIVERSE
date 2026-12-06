@@ -77,7 +77,7 @@ jobs:
         run: |
           git config user.name verify
           git config user.email verify@localhost
-          for b in $MERGE; do git merge --no-edit "origin/$b"; done
+          for b in $MERGE; do git merge --no-edit "origin/$b" || { git checkout --ours -- docs && git add docs && git commit --no-edit; }; done   # docs-only conflicts (roadmap, policy): keep ours; code conflicts still fail
       - name: Configure
         run: cmake --preset macos
       - name: Build
@@ -103,7 +103,7 @@ jobs:
         run: |
           git config user.name verify
           git config user.email verify@localhost
-          for b in $MERGE; do git merge --no-edit "origin/$b"; done
+          for b in $MERGE; do git merge --no-edit "origin/$b" || { git checkout --ours -- docs && git add docs && git commit --no-edit; }; done   # docs-only conflicts (roadmap, policy): keep ours; code conflicts still fail
       - name: Template packages
         run: python3 tools/pkg/fetch_templates.py
       - name: Dependencies
@@ -140,7 +140,7 @@ jobs:
         run: |
           git config user.name verify
           git config user.email verify@localhost
-          for b in $MERGE; do git merge --no-edit "origin/$b"; done
+          for b in $MERGE; do git merge --no-edit "origin/$b" || { git checkout --ours -- docs && git add docs && git commit --no-edit; }; done   # docs-only conflicts (roadmap, policy): keep ours; code conflicts still fail
       - name: Template packages
         run: python3 tools/pkg/fetch_templates.py
       - name: Dependencies
@@ -180,7 +180,7 @@ jobs:
         run: |
           git config user.name verify
           git config user.email verify@localhost
-          for b in $MERGE; do git merge --no-edit "origin/$b"; done
+          for b in $MERGE; do git merge --no-edit "origin/$b" || { git checkout --ours -- docs && git add docs && git commit --no-edit; }; done   # docs-only conflicts (roadmap, policy): keep ours; code conflicts still fail
       - name: Template packages
         run: python3 tools/pkg/fetch_templates.py
       - uses: mymindstorm/setup-emsdk@v15
@@ -223,7 +223,7 @@ jobs:
         run: |
           git config user.name verify
           git config user.email verify@localhost
-          for b in $MERGE; do git merge --no-edit "origin/$b"; done
+          for b in $MERGE; do git merge --no-edit "origin/$b" || { git checkout --ours -- docs && git add docs && git commit --no-edit; }; done   # docs-only conflicts (roadmap, policy): keep ours; code conflicts still fail
       - name: Template packages
         run: python3 tools/pkg/fetch_templates.py
       - uses: actions/setup-java@v5
