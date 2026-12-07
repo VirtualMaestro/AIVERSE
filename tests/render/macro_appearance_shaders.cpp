@@ -231,7 +231,10 @@ int main(){
                 auto untouchedVertex=vertex,untouchedFragment=fragment;
                 AIVERSE_TEST_CHECK(!injectTileModelShaders(untouchedVertex,untouchedFragment,invalid,pass,mode));
                 AIVERSE_TEST_CHECK(untouchedVertex==vertex&&untouchedFragment==fragment);
+                auto glVertex=vertex,glFragment=fragment;
                 AIVERSE_TEST_CHECK(injectTileModelShaders(vertex,fragment,mslBody,pass,mode));
+                AIVERSE_TEST_CHECK(injectTileModelGlsl(glVertex,glFragment,pass,mode));
+                AIVERSE_TEST_CHECK(glVertex==vertex&&glFragment==fragment);
                 AIVERSE_TEST_CHECK(vertex.find("gl_Position = u_viewProj * wp;")!=std::string::npos);
                 AIVERSE_TEST_CHECK(vertex.find("gl_Position.xy = gl_Position.xy * macroTileCrop.xy")!=std::string::npos);
                 AIVERSE_TEST_CHECK(mslBody.find("o.pos = f.viewProj * wp;")!=std::string::npos);
