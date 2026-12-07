@@ -186,7 +186,8 @@
     "inputflow-voice": {"requires": [], "roadmap": {"system": "inputflow", "id": "inputflow-voice"}, "api_paths": ["engine/platform/input/VoiceInput.h", "engine/platform/input/InputFlowCore.h"]},
     "terrain-staged-shader-error-log": {"requires":[],"roadmap":{"system":"prisma","id":"terrain-staged-shader-error-log"},"api_paths":[]},
     "aiversebuild-long-paths": {"requires":[],"roadmap":{"system":"build","id":"aiversebuild-long-paths"},"api_paths":[]},
-    "gamepad-off-client-link": {"requires": [], "roadmap": {"system": "build", "id": "gamepad-off-client-link"}, "api_paths": []}
+    "gamepad-off-client-link": {"requires": [], "roadmap": {"system": "build", "id": "gamepad-off-client-link"}, "api_paths": []},
+    "gl-program-delete-during-builds": {"requires": [], "roadmap": {"system": "render", "id": "gl-program-delete-during-builds"}, "api_paths": []}
   },
   "claims": []
 }
