@@ -55,6 +55,9 @@ void main() {
 }
 )";
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kSpriteMSL = "";
+#else
 inline const char* kSpriteMSL = "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_MSL_LIGHTS R"(
 struct U0 { float4x4 viewProj; float4 params; };
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; float4 team [[attribute(3)]]; };
@@ -73,6 +76,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]],
     return rtsDisplay(float4(c, t.a) * in.col);
 }
 )";
+#endif
 
 #define AIVERSE_GLSL_SPRITE_LIT_U0 "layout(std140) uniform U0 { mat4 u_spriteVP; vec4 u_sp; vec4 u_ref; };\n"
 
@@ -125,6 +129,9 @@ void main() {
 }
 )";
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kSpriteLitMSL = "";
+#else
 inline const char* kSpriteLitMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct SU0 { float4x4 viewProj; float4 sp; float4 ref; };\n"
@@ -159,6 +166,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]], con
     return rtsDisplay(float4(c, t.a) * in.col);
 }
 )";
+#endif
 
 // Standing water decals (SpriteBatch::drawMesh(..., kSpriteWater)): puddles on roads. The sheet's alpha is the
 // pool's shape, its colour the water's own dark tint; on top the water mirrors what the lit shader's water mirrors:
@@ -203,6 +211,9 @@ void main() {
 }
 )";
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kSpriteWaterMSL = "";
+#else
 inline const char* kSpriteWaterMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct SU0 { float4x4 viewProj; float4 sp; float4 ref; };\n"
@@ -243,6 +254,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]], con
     return float4(outc, a);
 }
 )";
+#endif
 
 // Shadow caster: depth only, alpha-tested against the sheet (same vertex layout as the sprites).
 inline const char* kSpriteCasterVS = R"(
@@ -260,6 +272,9 @@ in vec2 v_uv;
 void main() { if (texture(tex0, v_uv).a < u_params.x) discard; }
 )";
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kSpriteCasterMSL = "";
+#else
 inline const char* kSpriteCasterMSL = R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -273,5 +288,6 @@ fragment void fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], textur
     if (tex0.sample(s0, in.uv).a < u.params.x) discard_fragment();
 }
 )";
+#endif
 
 } // namespace aiverse::render::shaders
