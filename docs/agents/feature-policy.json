@@ -185,7 +185,8 @@
     "studio-panel-input": {"requires": [], "roadmap": {"system": "inputflow", "id": "studio-panel-input"}, "api_paths": ["apps/studio-native/StudioPanelInput.h", "apps/studio-native/StudioPanelInputHost.h", "apps/studio-web/src/ui/panelInput.ts"]},
     "inputflow-voice": {"requires": [], "roadmap": {"system": "inputflow", "id": "inputflow-voice"}, "api_paths": ["engine/platform/input/VoiceInput.h", "engine/platform/input/InputFlowCore.h"]},
     "terrain-staged-shader-error-log": {"requires":[],"roadmap":{"system":"prisma","id":"terrain-staged-shader-error-log"},"api_paths":[]},
-    "aiversebuild-long-paths": {"requires":[],"roadmap":{"system":"build","id":"aiversebuild-long-paths"},"api_paths":[]}
+    "aiversebuild-long-paths": {"requires":[],"roadmap":{"system":"build","id":"aiversebuild-long-paths"},"api_paths":[]},
+    "gamepad-off-client-link": {"requires": [], "roadmap": {"system": "build", "id": "gamepad-off-client-link"}, "api_paths": []}
   },
   "claims": []
 }
