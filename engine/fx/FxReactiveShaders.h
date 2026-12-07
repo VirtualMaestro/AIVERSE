@@ -31,6 +31,9 @@ void main() {
     o_color = vec4(coverage,0.0,0.0,1.0);
 }
 )";
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kMSL = "";
+#else
 inline constexpr const char* kMSL = R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -65,4 +68,5 @@ fragment float4 fs_main(VOut in [[stage_in]],
     return float4(coverage,0.0,0.0,1.0);
 }
 )";
+#endif
 } // namespace aiverse::fx::reactive_shaders
