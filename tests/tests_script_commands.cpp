@@ -28,6 +28,7 @@
 #include "engine/view/game/GameGroundFx.h"
 #include "engine/view/game/GameOverlays.h"
 #include "engine/view/game/GameTerrainRender.h"
+#include "engine/view/game/GameTerrainSamplerBudget.h"
 using namespace aiverse::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsFiles.h"
 #include "UnitTestsAudio.h"
@@ -3698,6 +3699,18 @@ TEST(lens_stage47b3b_primary_pipeline_is_staged_before_draw) {
 
 // GLES3 rejects the higher staged terrain tiers. A compile log means the source is wrong for this device:
 // the tier is not rebuilt every frame. An empty log (lost context, allocation) stays retryable.
+TEST(terrain_gles_sampler_budget) {
+    using game::terrainGlesSamplerTier;
+    CHECK(terrainGlesSamplerTier(2,16,false)==1);
+    CHECK(terrainGlesSamplerTier(2,16,true)==1);
+    CHECK(terrainGlesSamplerTier(2,25,false)==2);
+    CHECK(terrainGlesSamplerTier(2,25,true)==1);
+    CHECK(terrainGlesSamplerTier(2,32,true)==2);
+    CHECK(terrainGlesSamplerTier(1,16,true)==1);
+    CHECK(terrainGlesSamplerTier(0,16,false)==0);
+    CHECK(terrainGlesSamplerTier(2,0,false)==2);
+}
+
 TEST(terrain_staged_compile_rejection_with_log_is_not_rebuilt_each_frame) {
     struct Device : fogfaulttest::Device {
         std::string error;

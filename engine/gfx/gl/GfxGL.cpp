@@ -210,6 +210,7 @@ public:
     explicit GLDevice(Backend flavor) {
         info_.backend = flavor;
         info_.clipDepthZeroToOne = false;
+        glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &fragmentSamplerLimit_);
         const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
 #if defined(__EMSCRIPTEN__)
         // Browsers mask GL_RENDERER ("WebKit WebGL"). The name GpuTier.h matches needs this extension;
@@ -403,6 +404,7 @@ public:
     }
 
     const DeviceInfo& info() const override { return info_; }
+    int hardwareFragmentSamplerLimit() const override { return fragmentSamplerLimit_; }
     std::vector<TextureResourceInfo> textureResources() const override {
         std::vector<TextureResourceInfo> result;
         textures_.each([&](uint32_t id, const GLTexture& tex) {
@@ -2982,6 +2984,7 @@ private:
     bool hdr_ = false;
     bool hdrPass_ = false;
     DeviceInfo info_;
+    GLint fragmentSamplerLimit_ = 0;
     std::string error_;
     bool loggedStaleGlError_ = false;
     GLuint vao_ = 0, ubo_ = 0, currentProgram_ = 0;
