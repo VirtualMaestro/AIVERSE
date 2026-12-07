@@ -815,7 +815,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // WebGL does not consume MSL. Keep it only for the existing paired
         // source-injection contracts until those are split into backend stages.
 #if defined(__EMSCRIPTEN__)
-        const bool buildMsl = vtSampling || surfaceRay || macroAppearance != 0 ||
+        const bool buildMsl = surfaceRay || macroAppearance != 0 ||
                               sediment || macroSlab || tileReplay || particleSide;
 #else
         constexpr bool buildMsl = true;
@@ -958,10 +958,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
                 }
             }
         }
-        if (vtSampling && !injectModelVirtualTextureSampling(
-                fs,msl,virtualAtlasSlot,virtualTableSlot,
-                dev_->info().backend == gfx::Backend::Metal &&
-                dev_->maxFragmentTextureSlots() > 16,vtTrilinear)) {
+        const bool extendedVtSlots = dev_->info().backend == gfx::Backend::Metal &&
+                                     dev_->maxFragmentTextureSlots() > 16;
+        if (vtSampling && !(buildMsl ?
+            injectModelVirtualTextureSampling(fs,msl,virtualAtlasSlot,virtualTableSlot,
+                                              extendedVtSlots,vtTrilinear) :
+            injectModelVirtualTextureGlsl(fs,virtualAtlasSlot,virtualTableSlot,
+                                          extendedVtSlots,vtTrilinear))) {
             modelError_ = "model virtual-texture shader insertion failed";
             return {};
         }
