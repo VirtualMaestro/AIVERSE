@@ -43,6 +43,16 @@ AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kMacroContract,
     "float a=1;\n" "// description\n" "float b=2;\n");
 static_assert(std::string_view(kMacroContract).find("float b=2;")!=std::string_view::npos);
 
+// PRISMA's authored graph injection finds this exact code marker before
+// adding the runtime-only SG_CODE comment; compaction must not alter it.
+constexpr char kPrismaMarkerInput[]=
+    "// finish\n    RETURN(vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0));\n";
+constexpr auto kPrismaMarkerOutput =
+    aiverse::render::web_shader::compact<
+        aiverse::render::web_shader::compactSize(kPrismaMarkerInput)>(kPrismaMarkerInput);
+static_assert(std::string_view(kPrismaMarkerOutput.data()).find(
+    "    RETURN(vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0));")!=std::string_view::npos);
+
 int main(int argc,char** argv){
     using namespace aiverse::render::shaders;
     const std::string_view glsl(kLitFS),msl(kLitMSL);
