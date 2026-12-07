@@ -33,6 +33,16 @@ constexpr auto kMalformedOutput =
         aiverse::render::web_shader::compactSize(kMalformedInput)>(kMalformedInput);
 static_assert(std::string_view(kMalformedOutput.data())==kMalformedInput);
 
+// Check preservation of macro token boundaries and unterminated line endings.
+constexpr char kMacroInput[]="#define F/**/(x) x\nfloat a=1/* comment */+2; // eof";
+constexpr auto kMacroOutput =
+    aiverse::render::web_shader::compact<
+        aiverse::render::web_shader::compactSize(kMacroInput)>(kMacroInput);
+static_assert(std::string_view(kMacroOutput.data())=="#define F (x) x\nfloat a=1 +2; ");
+AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kMacroContract,
+    "float a=1;\n" "// description\n" "float b=2;\n");
+static_assert(std::string_view(kMacroContract).find("float b=2;")!=std::string_view::npos);
+
 int main(int argc,char** argv){
     using namespace aiverse::render::shaders;
     const std::string_view glsl(kLitFS),msl(kLitMSL);

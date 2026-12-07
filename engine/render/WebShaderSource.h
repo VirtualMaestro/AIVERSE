@@ -78,6 +78,8 @@ consteval auto compact(const char (&source)[N]) {
     inline constexpr auto name##WebStorage = ::aiverse::render::web_shader::compact< \
         ::aiverse::render::web_shader::compactSize(__VA_ARGS__)>(__VA_ARGS__); \
     inline constexpr const char* name = name##WebStorage.data()
+#define AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(name, ...) AIVERSE_WEB_SHADER_SOURCE(name, __VA_ARGS__)
 #else
 #define AIVERSE_WEB_SHADER_SOURCE(name, ...) inline const char* name = __VA_ARGS__
+#define AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(name, ...) inline constexpr const char* name = __VA_ARGS__
 #endif

@@ -20,11 +20,13 @@
 //   U1 / U2 / tex0 / tex1: as the lit shader (Renderer3D::bindLitFrame); tex2: sheet
 // Shadow caster (kSpriteCaster*): alpha-tested quads into the sun shadow map (depth only).
 #pragma once
+#include "WebShaderSource.h"
 #include "Shaders.h"
 
 namespace aiverse::render::shaders {
 
-inline const char* kSpriteVS = R"(
+AIVERSE_WEB_SHADER_SOURCE(kSpriteVS,
+    R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_params; };
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec2 a_uv;
@@ -35,9 +37,10 @@ out vec4 v_col;
 out vec4 v_team;
 out vec3 v_wpos;
 void main() { v_uv = a_uv; v_col = a_col; v_team = a_team; v_wpos = a_pos; gl_Position = u_viewProj * vec4(a_pos, 1.0); }
-)";
+)");
 
-inline const char* kSpriteFS = AIVERSE_GLSL_LIGHTS_AT("U2", "tex1") R"(
+AIVERSE_WEB_SHADER_SOURCE(kSpriteFS,
+    AIVERSE_GLSL_LIGHTS_AT("U2", "tex1") R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_params; };
 uniform sampler2D tex0;
 in vec2 v_uv;
@@ -53,7 +56,7 @@ void main() {
     c *= unlitTint() + mapLight(v_wpos) * 0.8;   // lights (LightShaders.h)
     o_color = rtsDisplay(vec4(c, t.a) * v_col);
 }
-)";
+)");
 
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kSpriteMSL = "";
@@ -80,7 +83,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]],
 
 #define AIVERSE_GLSL_SPRITE_LIT_U0 "layout(std140) uniform U0 { mat4 u_spriteVP; vec4 u_sp; vec4 u_ref; };\n"
 
-inline const char* kSpriteLitVS =
+AIVERSE_WEB_SHADER_SOURCE(kSpriteLitVS,
     AIVERSE_GLSL_SPRITE_LIT_U0
     R"(
 layout(location = 0) in vec3 a_pos;
@@ -93,9 +96,9 @@ out vec4 v_col;
 out vec4 v_team;
 out vec4 v_rpos;
 void main() { v_uv = a_uv; v_col = a_col; v_team = a_team; v_rpos = a_rpos; gl_Position = u_spriteVP * vec4(a_pos, 1.0); }
-)";
+)");
 
-inline const char* kSpriteLitFS =
+AIVERSE_WEB_SHADER_SOURCE(kSpriteLitFS,
     AIVERSE_GLSL_SPRITE_LIT_U0 AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS
     R"(
 uniform sampler2D tex2;
@@ -127,7 +130,7 @@ void main() {
     c *= min(sqrt(light / u_ref.rgb), vec3(1.6));   // linear ratio -> display (~sqrt)
     o_color = rtsDisplay(vec4(c, t.a) * v_col);
 }
-)";
+)");
 
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kSpriteLitMSL = "";
@@ -174,7 +177,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]], con
 // ripples) and, when the High light tier has drawn the planar reflection this frame, the cars, buildings and lamp
 // glows in it (LightShaders.h waterReflect; the reflection plane is the water level, puddles lie within 0.04 of it).
 //   same vertices / U0 / U1 / U2 / tex0..tex2 as the lit sprites; tex3: the planar reflection (black: none)
-inline const char* kSpriteWaterFS =
+AIVERSE_WEB_SHADER_SOURCE(kSpriteWaterFS,
     AIVERSE_GLSL_SPRITE_LIT_U0 AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_WATER_REFLECT("tex3")
     R"(
 uniform sampler2D tex2;
@@ -209,7 +212,7 @@ void main() {
     vec3 outc = waterReflect(rtsEncodeScene(col), vec3(p.x, 0.0, p.z), n, V, 0.95);
     o_color = vec4(outc, a);
 }
-)";
+)");
 
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kSpriteWaterMSL = "";
@@ -257,20 +260,22 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]], con
 #endif
 
 // Shadow caster: depth only, alpha-tested against the sheet (same vertex layout as the sprites).
-inline const char* kSpriteCasterVS = R"(
+AIVERSE_WEB_SHADER_SOURCE(kSpriteCasterVS,
+    R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_params; };
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec2 a_uv;
 out vec2 v_uv;
 void main() { v_uv = a_uv; gl_Position = u_viewProj * vec4(a_pos, 1.0); }
-)";
+)");
 
-inline const char* kSpriteCasterFS = R"(
+AIVERSE_WEB_SHADER_SOURCE(kSpriteCasterFS,
+    R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_params; };
 uniform sampler2D tex0;
 in vec2 v_uv;
 void main() { if (texture(tex0, v_uv).a < u_params.x) discard; }
-)";
+)");
 
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kSpriteCasterMSL = "";
