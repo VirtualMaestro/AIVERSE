@@ -2078,7 +2078,7 @@ function(aiverse_package_app target)
     endif()
 endfunction()
 
-# AIVERSE_SCENE_CLIENT=ON (aiversebuild: game.json "module": "scene" or no "module"): the packaged
+# AIVERSE_SCENE_CLIENT=ON (aiversebuild: explicit game.json "module": "scene" only): the packaged
 # client is apps/client/SceneMain.cpp on the platform runtime only - no simulation, renderer, UI,
 # scripting or audio. AIVERSE_GAME_CLIENT_TARGETS lists the targets that receive the GameClient
 # sources and libraries below; it is empty for the scene client.
