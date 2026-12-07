@@ -115,7 +115,7 @@ jobs:
       - name: Dependencies
         run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev xvfb mesa-vulkan-drivers ccache
       - uses: actions/cache/restore@v5
-        with: { path: .ccache, key: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}${{ (inputs.sanitize || 'none') != 'none' && format('-{0}', inputs.sanitize) || '' }}-${{ github.run_id }}", restore-keys: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}${{ (inputs.sanitize || 'none') != 'none' && format('-{0}', inputs.sanitize) || '' }}-" }
+        with: { path: .ccache, key: "ccache-linux-${{ (inputs.sanitize || 'none') != 'none' && format('{0}-', inputs.sanitize) || '' }}${{ matrix.arch }}-${{ matrix.cc }}-${{ github.run_id }}", restore-keys: "ccache-linux-${{ (inputs.sanitize || 'none') != 'none' && format('{0}-', inputs.sanitize) || '' }}${{ matrix.arch }}-${{ matrix.cc }}-" }
       - name: Configure
         run: |
           case "$SANITIZE" in
@@ -157,7 +157,7 @@ jobs:
         run: ccache -s
       - uses: actions/cache/save@v5
         if: always()
-        with: { path: .ccache, key: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}${{ (inputs.sanitize || 'none') != 'none' && format('-{0}', inputs.sanitize) || '' }}-${{ github.run_id }}" }
+        with: { path: .ccache, key: "ccache-linux-${{ (inputs.sanitize || 'none') != 'none' && format('{0}-', inputs.sanitize) || '' }}${{ matrix.arch }}-${{ matrix.cc }}-${{ github.run_id }}" }
 
   mingw:
     needs: plan
