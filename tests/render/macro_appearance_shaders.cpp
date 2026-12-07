@@ -139,6 +139,22 @@ int main(){
         AIVERSE_TEST_CHECK(body->find("direct*=macroOpticsDiffuse(macroOptics,ndl,ndv)")!=std::string::npos);
         AIVERSE_TEST_CHECK(body->find("macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy")!=std::string::npos);
     }
+    // The WebGL path must produce exactly the same GLSL as paired generation.
+    for(int mode=2;mode<=4;++mode){
+        std::string pairedG=source,pairedM=metal,onlyG=source,unusedM="untouched";
+        const bool paired=mode==2?injectAnalyticShaders(pairedG,pairedM):
+                          mode==3?injectHeightReliefShaders(pairedG,pairedM):
+                                  injectCompositeReliefShaders(pairedG,pairedM);
+        const bool single=mode==2?injectAnalyticShaders(onlyG,unusedM,false):
+                          mode==3?injectHeightReliefShaders(onlyG,unusedM,false):
+                                  injectCompositeReliefShaders(onlyG,unusedM,false);
+        AIVERSE_TEST_CHECK(paired&&single&&pairedG==onlyG&&unusedM=="untouched");
+        const auto once=onlyG;
+        AIVERSE_TEST_CHECK(!(mode==2?injectAnalyticGlsl(onlyG):
+                             mode==3?injectHeightReliefGlsl(onlyG):
+                                     injectCompositeReliefGlsl(onlyG)));
+        AIVERSE_TEST_CHECK(onlyG==once);
+    }
     auto again=fs,againMetal=msl;
     AIVERSE_TEST_CHECK(!injectAppearanceShaders(again,againMetal)&&again==fs&&againMetal==msl);
     std::string broken=source,brokenMetal="invalid";

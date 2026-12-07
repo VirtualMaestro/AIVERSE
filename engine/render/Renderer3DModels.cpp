@@ -815,7 +815,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // WebGL does not consume MSL. Keep it only for the existing paired
         // source-injection contracts until those are split into backend stages.
 #if defined(__EMSCRIPTEN__)
-        const bool buildMsl = surfaceRay || macroAppearance >= 2 ||
+        const bool buildMsl = surfaceRay ||
                               sediment || macroSlab || tileReplay || particleSide;
 #else
         constexpr bool buildMsl = true;
@@ -973,9 +973,9 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         const bool displacedReceiver=materialCapture&&macroAppearance>=2;
         if(surfaceRay?!macro::injectSurfaceRayModelShaders(fs,msl,*surfaceRay):
            ((displacedReceiver&&!macro::injectCheckedMacroModelReceiverShaders(fs,msl,macroAppearance))||
-           (!displacedReceiver&&((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl))||
-           (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl))||
-           (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl))||
+           (!displacedReceiver&&((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl,buildMsl))||
+           (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl,buildMsl))||
+           (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl,buildMsl))||
            (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl,buildMsl))))||
            (sediment&&!macro::injectSedimentSampling(fs,msl))||
            (macroSlab&&!macro::injectSlabTransmissionShaders(fs,msl)))){
