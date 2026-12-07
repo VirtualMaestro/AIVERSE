@@ -17,9 +17,10 @@ on:
       cmake:     { description: 'Extra CMake -D arguments for linux, mingw, web and android configure (e.g. -DAIVERSE_CLIENT_WITH_FX=OFF)', default: '' }
       emsdk:     { description: 'Emscripten version for the web job', default: '3.1.74' }
       merge:     { description: 'Fork branches merged into ref before building, space separated (unmerged fixes it depends on)', default: '' }
+      sanitize:  { description: 'Linux only: none, address (ASan+UBSan) or thread (TSan); own ccache scope', type: choice, options: [none, address, thread], default: none }
 
 concurrency:
-  group: verify-${{ inputs.ref || github.ref }}-${{ inputs.platforms }}-${{ inputs.ctest }}   # different runs on one ref do not cancel each other
+  group: verify-${{ inputs.ref || github.ref }}-${{ inputs.platforms }}-${{ inputs.ctest }}-${{ inputs.sanitize }}   # different runs on one ref do not cancel each other
   cancel-in-progress: true
 
 env:
@@ -40,6 +41,7 @@ env:
   WERROR: 'ON'
   MERGE: ${{ inputs.merge }}
   CMAKE_EXTRA: ${{ inputs.cmake }}
+  SANITIZE: ${{ inputs.sanitize || 'none' }}
 
 jobs:
   plan:
@@ -95,7 +97,7 @@ jobs:
     if: fromJSON(needs.plan.outputs.linux).include[0] != null
     name: Linux ${{ matrix.arch }} ${{ matrix.cc }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ (inputs.sanitize || 'none') != 'none' && 300 || 90 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.linux) }}
@@ -113,12 +115,24 @@ jobs:
       - name: Dependencies
         run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev xvfb mesa-vulkan-drivers ccache
       - uses: actions/cache/restore@v5
-        with: { path: .ccache, key: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}-${{ github.run_id }}", restore-keys: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}-" }
+        with: { path: .ccache, key: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}${{ (inputs.sanitize || 'none') != 'none' && format('-{0}', inputs.sanitize) || '' }}-${{ github.run_id }}", restore-keys: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}${{ (inputs.sanitize || 'none') != 'none' && format('-{0}', inputs.sanitize) || '' }}-" }
       - name: Configure
-        run: cmake --preset linux-release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=$WERROR $CMAKE_EXTRA
+        run: |
+          case "$SANITIZE" in
+            address) SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g1" ;;
+            thread)  SAN="-fsanitize=thread -fno-omit-frame-pointer -g1" ;;
+            *)       SAN="" ;;
+          esac
+          cmake --preset linux-release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=$WERROR \
+            ${SAN:+"-DCMAKE_C_FLAGS=$SAN" "-DCMAKE_CXX_FLAGS=$SAN" "-DCMAKE_EXE_LINKER_FLAGS=$SAN" "-DCMAKE_SHARED_LINKER_FLAGS=$SAN" "-DCMAKE_MODULE_LINKER_FLAGS=$SAN"} $CMAKE_EXTRA
       - name: Build
         run: ccache -z && cmake --build build/linux-release ${TARGETS:+--target $TARGETS} -- -k 0   # keep going: every object that compiles lands in the cache
       - name: Tests
+        env:
+          # leaks off: the night pass looks for memory errors, UB and races, not shutdown leaks
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:detect_stack_use_after_return=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          TSAN_OPTIONS: second_deadlock_stack=1:history_size=4
         run: |
           xvfb-run -a ctest --test-dir build/linux-release --output-on-failure -j4 -LE "$CTEST_GPU_LABELS" ${CTEST_RE:+-R "$CTEST_RE"} && exit 0
           status=$?
@@ -143,7 +157,7 @@ jobs:
         run: ccache -s
       - uses: actions/cache/save@v5
         if: always()
-        with: { path: .ccache, key: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}-${{ github.run_id }}" }
+        with: { path: .ccache, key: "ccache-linux-${{ matrix.arch }}-${{ matrix.cc }}${{ (inputs.sanitize || 'none') != 'none' && format('-{0}', inputs.sanitize) || '' }}-${{ github.run_id }}" }
 
   mingw:
     needs: plan
