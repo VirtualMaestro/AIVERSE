@@ -5,6 +5,9 @@
 // This kernel only produces candidate ranges/counters; NO draw submission.
 // No CPU readback is used during rendering. Async readback is diagnostics only.
 namespace aiverse::render::strata {
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kVulkanGpuCulling = "";
+#else
 inline constexpr const char* kVulkanGpuCulling=R"GLSL(#version 450
 layout(local_size_x=64, local_size_y=1, local_size_z=1) in;
 
@@ -236,8 +239,12 @@ void main(){
     }
 }
 )GLSL";
+#endif
 
 inline const char* vulkanCompleteCasterCullingShader(){
+#if defined(__EMSCRIPTEN__)
+    return "";
+#else
     // Keep #version first for the buffer-push compiler.
     static const std::string source=[](){
         std::string s=kVulkanGpuCulling;
@@ -245,10 +252,14 @@ inline const char* vulkanCompleteCasterCullingShader(){
         return s;
     }();
     return source.c_str();
+#endif
 }
 
 // Zero NEXT temporal state on GPU before traversal. Unvisited nodes must
 // be coarse (0), matching CPU SelectionOutput::refinedNodes behavior.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kVulkanTemporalReset = "";
+#else
 inline constexpr const char* kVulkanTemporalReset=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 layout(std430,set=0,binding=0) buffer NextRefinement {
@@ -260,11 +271,15 @@ void main(){
     if(id<params.count)nextState.refined[id]=0u;
 }
 )GLSL";
+#endif
 
 // Clear all indirect command slots on GPU before selection. This avoids a
 // large per-frame CPU zero upload and guarantees that entries beyond
 // producedCount are harmless (instanceCount=0). Invalid/overflow results
 // are additionally invalidated by the separate safety pass.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kVulkanIndirectClear = "";
+#else
 inline constexpr const char* kVulkanIndirectClear=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 struct IndexedCommand {
@@ -288,12 +303,16 @@ void main(){
     indirect.commands[id].firstInstance=0u;
 }
 )GLSL";
+#endif
 
 // A second GPU-only pass invalidates *all* GPU-authored commands on a
 // selection overflow or invalid metadata, without reading counters on CPU.
 // Each command slot is pre-zeroed; only produced records are potentially
 // nonzero. Submission remains opt-in until renderer material-state routing
 // and production image parity are proven.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kVulkanIndirectSafety = "";
+#else
 inline constexpr const char* kVulkanIndirectSafety=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 struct IndexedCommand {
@@ -347,5 +366,6 @@ void main(){
     }
 }
 )GLSL";
+#endif
 
 } // namespace aiverse::render::strata

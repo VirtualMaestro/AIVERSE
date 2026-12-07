@@ -14,6 +14,9 @@ namespace aiverse::render::strata {
 namespace {
 // GPU selection is diagnostic until it is proven equivalent to CPU planView.
 // Metal-only first path: other RHI implementations must return false safely.
+#if defined(__EMSCRIPTEN__)
+constexpr const char* kMetalCulling = "";
+#else
 constexpr const char* kMetalCulling = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -235,8 +238,12 @@ kernel void cs_main(device const uchar* metadata [[buffer(0)]],
     }
 }
 )MSL";
+#endif
 // The GPU resets ALL refined bits for the current frame; only traversed
 // parent nodes are set. This is exactly CPU SelectionOutput::refinedNodes.
+#if defined(__EMSCRIPTEN__)
+constexpr const char* kMetalTemporalReset = "";
+#else
 constexpr const char* kMetalTemporalReset=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -247,10 +254,14 @@ kernel void cs_main(device uint* state [[buffer(0)]],
     if(id<p.count)state[id]=0u;
 }
 )MSL";
+#endif
 
 // Restore the entire previous GPU history after invalid/capacity-overflow
 // selection. Unlike CPU readback this happens in the same GPU command queue
 // and never changes Renderer3D's chosen draw owner.
+#if defined(__EMSCRIPTEN__)
+constexpr const char* kMetalTemporalSafety = "";
+#else
 constexpr const char* kMetalTemporalSafety=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -267,6 +278,7 @@ kernel void cs_main(device const atomic_uint* counters [[buffer(0)]],
         next[id]=p.hasPrevious!=0u?previous[id]:0u;
 }
 )MSL";
+#endif
 } // namespace
 
 GpuSceneInstance makeGpuSceneInstance(const mat4& objectToWorld,
