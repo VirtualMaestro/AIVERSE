@@ -1960,7 +1960,7 @@ TEST(script_core_ratio_zero_denominator) {
       function on_start()
         assert(core.ratio(1, 2) == fx("0.5"))
         assert(not pcall(core.ratio, 1, 0))
-        assert(not pcall(core.ratio, 1, 2.5))
+        assert(not pcall(core.ratio, 1, tonumber("2.5")))
         state.done = true
       end
     )";
