@@ -118,6 +118,12 @@ int main(){
     const std::string source=shaders::kModelFS,metal=shaders::kModelMSL;
     std::string fs=source,msl=metal;
     AIVERSE_TEST_CHECK(injectAppearanceShaders(fs,msl));
+    std::string glOnly=source;
+    AIVERSE_TEST_CHECK(injectAppearanceGlsl(glOnly)&&glOnly==fs);
+    AIVERSE_TEST_CHECK(!injectAppearanceGlsl(glOnly)&&glOnly==fs);
+    std::string noMetal="sentinel",glWithUnused=source;
+    AIVERSE_TEST_CHECK(injectAppearanceShaders(glWithUnused,noMetal,false));
+    AIVERSE_TEST_CHECK(glWithUnused==fs&&noMetal=="sentinel");
     AIVERSE_TEST_CHECK(fs.find("uniform U6 {")!=std::string::npos);
     AIVERSE_TEST_CHECK(msl.find("constant MacroAppearanceU& macroAppearance [[buffer(7)]]")!=std::string::npos);
     AIVERSE_TEST_CHECK(fs.find("base.rgb = macroRefineAlbedo(")<fs.find("base.rgb *= v_tint.rgb;"));

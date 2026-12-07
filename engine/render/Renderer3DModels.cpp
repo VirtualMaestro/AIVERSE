@@ -815,7 +815,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // WebGL does not consume MSL. Keep it only for the existing paired
         // source-injection contracts until those are split into backend stages.
 #if defined(__EMSCRIPTEN__)
-        const bool buildMsl = surfaceRay || macroAppearance != 0 ||
+        const bool buildMsl = surfaceRay || macroAppearance >= 2 ||
                               sediment || macroSlab || tileReplay || particleSide;
 #else
         constexpr bool buildMsl = true;
@@ -976,7 +976,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
            (!displacedReceiver&&((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl))||
            (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl))||
            (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl))||
-           (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl))))||
+           (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl,buildMsl))))||
            (sediment&&!macro::injectSedimentSampling(fs,msl))||
            (macroSlab&&!macro::injectSlabTransmissionShaders(fs,msl)))){
             ShaderEntry failedEntry;failedEntry.failed=true;
