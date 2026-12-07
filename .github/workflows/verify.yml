@@ -15,6 +15,7 @@ on:
       bots:      { description: 'Run headless bot matches (headless-checksums.sh)', type: boolean, default: false }
       gdb:       { description: 'Linux: rerun each failed test under gdb and print backtraces', type: boolean, default: false }
       cmake:     { description: 'Extra CMake -D arguments for linux, mingw, web and android configure (e.g. -DAIVERSE_CLIENT_WITH_FX=OFF)', default: '' }
+      emsdk:     { description: 'Emscripten version for the web job', default: '3.1.74' }
       merge:     { description: 'Fork branches merged into ref before building, space separated (unmerged fixes it depends on)', default: '' }
 
 concurrency:
@@ -202,7 +203,7 @@ jobs:
       - name: Template packages
         run: python3 tools/pkg/fetch_templates.py
       - uses: mymindstorm/setup-emsdk@v15
-        with: { version: 3.1.74 }
+        with: { version: ${{ inputs.emsdk || '3.1.74' }} }
       - name: Build
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
