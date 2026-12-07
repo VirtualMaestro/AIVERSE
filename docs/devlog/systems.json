@@ -4181,6 +4181,16 @@
       ],
       "roadmap": [
         {
+          "id": "emscripten-6-ci-release",
+          "status": "in-progress",
+          "date": "2026-12-07",
+          "target": null,
+          "title": "CI и релиз: веб собирается Emscripten 6.0.13 вместо 3.1.74",
+          "titleEn": "CI and release: the web target builds with Emscripten 6.0.13 instead of 3.1.74",
+          "text": "CI и релиз: веб собирается Emscripten 6.0.13 вместо 3.1.74.",
+          "textEn": "The CI, PHYSIS and release workflows install Emscripten 6.0.13, the version aiversebuild installs for new users; 3.1.74 builds of the same source run slower on weak Android browsers and are larger."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",
