@@ -128,13 +128,14 @@ bool macroSlabTransmission(texture2d<float> sceneColor,sampler colorSampler,dept
 }
 )MSL";
 
-inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl){
-    if(fs.find("macroSlabTransmission")!=std::string::npos||msl.find("macroSlabTransmission")!=std::string::npos)return false;
-    std::string g=fs,m=msl;
+inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl,bool buildMsl){
+    if(fs.find("macroSlabTransmission")!=std::string::npos||(buildMsl&&msl.find("macroSlabTransmission")!=std::string::npos))return false;
+    std::string g=fs,m;
+    if(buildMsl)m=msl;
     if(!replaceAppearanceAnchor(g,"void main() {",std::string(kSlabGlsl)+"\nvoid main() {")||
-       !replaceAppearanceAnchor(m,"fragment float4 fs_main(",std::string(kSlabMsl)+"\nfragment float4 fs_main(")||
-       !replaceAppearanceAnchor(m,"constant LightU& lu [[buffer(6)]],",
-           "constant LightU& lu [[buffer(6)]],\n                        constant MacroSlabU& macroSlab [[buffer(7)]],"))return false;
+       (buildMsl && !replaceAppearanceAnchor(m,"fragment float4 fs_main(",std::string(kSlabMsl)+"\nfragment float4 fs_main("))||
+       (buildMsl && !replaceAppearanceAnchor(m,"constant LightU& lu [[buffer(6)]],",
+           "constant LightU& lu [[buffer(6)]],\n                        constant MacroSlabU& macroSlab [[buffer(7)]],")))return false;
     // The lit path is a scoped block. Copy its values out before the block
     // closes; unlit sub-materials never set macroSlabLit, so no slab there.
     const std::string glDecl=R"GLSL(
@@ -144,13 +145,13 @@ inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl){
 #endif
     vec3 col;
 )GLSL";
-    const std::string mlDecl=R"MSL(
+    const std::string mlDecl=buildMsl?R"MSL(
 #if AIVERSE_HDR && AIVERSE_Q > 0
     bool macroSlabLit=false;float3 macroSlabV,macroSlabL,macroSlabH,macroSlabSun,macroSlabEnv,macroSlabDs;
     float macroSlabNdl,macroSlabD,macroSlabVis,macroSlabSh,macroSlabGiOcc;float2 macroSlabAB;
 #endif
     float3 col;
-)MSL";
+)MSL":"";
     const std::string capture=R"(#if AIVERSE_HDR && AIVERSE_Q > 0
     macroSlabLit=true;macroSlabV=V;macroSlabL=L;macroSlabH=H;macroSlabSun=sun;macroSlabEnv=env;macroSlabDs=ds;
     macroSlabNdl=ndl;macroSlabD=D;macroSlabVis=vis;macroSlabSh=sh;macroSlabGiOcc=giOcc;macroSlabAB=AB;
@@ -158,9 +159,9 @@ inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl){
     } // lit material
 )";
     if(!replaceAppearanceAnchor(g,"\n    vec3 col;\n",glDecl)||
-       !replaceAppearanceAnchor(m,"\n    float3 col;\n",mlDecl)||
+       (buildMsl && !replaceAppearanceAnchor(m,"\n    float3 col;\n",mlDecl))||
        !replaceAppearanceAnchor(g,"    } // lit material\n",capture)||
-       !replaceAppearanceAnchor(m,"    } // lit material\n",capture))return false;
+       (buildMsl && !replaceAppearanceAnchor(m,"    } // lit material\n",capture)))return false;
     // Background was already rendered/fogged in linear HDR. Do not apply
     // the foreground's fog or tonemap to it a second time. Reuse the
     // existing direct GGX and environment approximation for reflection.
@@ -182,7 +183,7 @@ inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl){
     }
 #endif
 )GLSL";
-    const std::string ml=R"MSL(
+    const std::string ml=buildMsl?R"MSL(
 #if AIVERSE_HDR && AIVERSE_Q > 0
     if(macroSlabLit&&frontFacing&&macroSlab.layer.z>0.0f&&metallic<1.0f){
         float3 transmitted;
@@ -199,11 +200,18 @@ inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl){
         }
     }
 #endif
-)MSL";
+)MSL":"";
     if(!replaceAppearanceAnchor(g,"    col = rtsToneScene(col, u_skyColor.w > 0.5);",
            "    col = rtsToneScene(col, u_skyColor.w > 0.5);"+gl)||
-       !replaceAppearanceAnchor(m,"    col = rtsToneScene(col, f.skyColor.w > 0.5);",
-           "    col = rtsToneScene(col, f.skyColor.w > 0.5);"+ml))return false;
-    fs.swap(g);msl.swap(m);return true;
+       (buildMsl && !replaceAppearanceAnchor(m,"    col = rtsToneScene(col, f.skyColor.w > 0.5);",
+           "    col = rtsToneScene(col, f.skyColor.w > 0.5);"+ml)))return false;
+    fs.swap(g);if(buildMsl)msl.swap(m);return true;
+}
+inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl){
+    return injectSlabTransmissionShaders(fs,msl,true);
+}
+inline bool injectSlabTransmissionGlsl(std::string& fs){
+    std::string unused;
+    return injectSlabTransmissionShaders(fs,unused,false);
 }
 } // namespace aiverse::render::macro

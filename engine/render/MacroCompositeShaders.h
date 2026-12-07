@@ -122,7 +122,7 @@ inline std::string sedimentFacetSource(bool metal) {
     return source;
 }
 
-inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl,bool buildMsl=true) {
+inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl,bool buildMsl) {
     std::string g=fs,m;
     if(buildMsl)m=msl;
     if(!injectAnalyticShaders(g,m,buildMsl))return false;
@@ -154,6 +154,9 @@ inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl,bool b
     fs.swap(g);if(buildMsl)msl.swap(m);return true;
 }
 
+inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl) {
+    return injectCompositeReliefShaders(fs,msl,true);
+}
 inline bool injectCompositeReliefGlsl(std::string& fs) {
     std::string unused;
     return injectCompositeReliefShaders(fs,unused,false);

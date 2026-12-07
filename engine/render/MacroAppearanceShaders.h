@@ -538,7 +538,7 @@ inline bool replaceAppearanceAnchor(std::string& text,std::string_view anchor,
 // All-or-nothing injection. Called only on the ordinary, opaque model
 // fragment permutation without another U6 consumer. The base shader
 // source remains byte-for-byte unchanged on failure or opt-out.
-inline bool injectAppearanceShaders(std::string& fs,std::string& msl,bool buildMsl=true) {
+inline bool injectAppearanceShaders(std::string& fs,std::string& msl,bool buildMsl) {
     if(fs.find("macroRefineAlbedo")!=std::string::npos||
        (buildMsl && msl.find("macroRefineAlbedo")!=std::string::npos))return false;
     std::string g=fs,m;
@@ -591,6 +591,9 @@ inline bool injectAppearanceShaders(std::string& fs,std::string& msl,bool buildM
 }
 
 // GLSL-only path does not require or generate a Metal source.
+inline bool injectAppearanceShaders(std::string& fs,std::string& msl) {
+    return injectAppearanceShaders(fs,msl,true);
+}
 inline bool injectAppearanceGlsl(std::string& fs) {
     std::string unused;
     return injectAppearanceShaders(fs,unused,false);

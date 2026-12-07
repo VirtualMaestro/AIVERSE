@@ -384,7 +384,7 @@ MacroRayHit macroTraceHeight(float3 position,float3 normal,float2 uv,
 }
 )MSL";
 
-inline bool injectHeightReliefShaders(std::string& fs,std::string& msl,bool buildMsl=true) {
+inline bool injectHeightReliefShaders(std::string& fs,std::string& msl,bool buildMsl) {
     std::string g=fs,m;
     if(buildMsl)m=msl;
     if(!injectAnalyticShaders(g,m,buildMsl))return false;
@@ -414,6 +414,9 @@ inline bool injectHeightReliefShaders(std::string& fs,std::string& msl,bool buil
     fs.swap(g);if(buildMsl)msl.swap(m);return true;
 }
 
+inline bool injectHeightReliefShaders(std::string& fs,std::string& msl) {
+    return injectHeightReliefShaders(fs,msl,true);
+}
 inline bool injectHeightReliefGlsl(std::string& fs) {
     std::string unused;
     return injectHeightReliefShaders(fs,unused,false);

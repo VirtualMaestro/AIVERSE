@@ -1191,7 +1191,7 @@ inline bool analyticMslDepthOutput(std::string& m) {
     return true;
 }
 
-inline bool injectAnalyticShaders(std::string& fs,std::string& msl,bool buildMsl=true) {
+inline bool injectAnalyticShaders(std::string& fs,std::string& msl,bool buildMsl) {
     if(fs.find("macroTraceGrains")!=std::string::npos||(buildMsl && msl.find("macroTraceGrains")!=std::string::npos))return false;
     std::string g=fs,m;
     if(buildMsl)m=msl;
@@ -1311,6 +1311,9 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl,bool buildMsl
     fs.swap(g);if(buildMsl)msl.swap(m);return true;
 }
 
+inline bool injectAnalyticShaders(std::string& fs,std::string& msl) {
+    return injectAnalyticShaders(fs,msl,true);
+}
 inline bool injectAnalyticGlsl(std::string& fs) {
     std::string unused;
     return injectAnalyticShaders(fs,unused,false);

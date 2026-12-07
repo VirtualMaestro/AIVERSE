@@ -184,6 +184,12 @@ int main(){
         AIVERSE_TEST_CHECK(ok);
 #endif
     }
+    // Independent slab and sediment paths produce identical GLSL.
+    {
+        std::string g=source,m=metal,only=source;
+        AIVERSE_TEST_CHECK(injectSlabTransmissionShaders(g,m));
+        AIVERSE_TEST_CHECK(injectSlabTransmissionGlsl(only)&&only==g);
+    }
     // Slab uses a separate U6 contract, never a depth-writing MACRO mode.
     for(int qLevel:{1,2}){
         const std::string defs="#define AIVERSE_INST 1\n#define AIVERSE_Q "+std::to_string(qLevel)+"\n#define NORMALMAP 1\n";

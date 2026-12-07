@@ -815,8 +815,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // WebGL does not consume MSL. Keep it only for the existing paired
         // source-injection contracts until those are split into backend stages.
 #if defined(__EMSCRIPTEN__)
-        const bool buildMsl = surfaceRay ||
-                              sediment || macroSlab || tileReplay || particleSide;
+        const bool buildMsl = surfaceRay || tileReplay || particleSide;
 #else
         constexpr bool buildMsl = true;
 #endif
@@ -972,13 +971,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // receives the ordinary PBR normal/roughness and the refined colour.
         const bool displacedReceiver=materialCapture&&macroAppearance>=2;
         if(surfaceRay?!macro::injectSurfaceRayModelShaders(fs,msl,*surfaceRay):
-           ((displacedReceiver&&!macro::injectCheckedMacroModelReceiverShaders(fs,msl,macroAppearance))||
+           ((displacedReceiver&&!macro::injectCheckedMacroModelReceiverShaders(fs,msl,macroAppearance,buildMsl))||
            (!displacedReceiver&&((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl,buildMsl))||
            (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl,buildMsl))||
            (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl,buildMsl))||
            (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl,buildMsl))))||
-           (sediment&&!macro::injectSedimentSampling(fs,msl))||
-           (macroSlab&&!macro::injectSlabTransmissionShaders(fs,msl)))){
+           (sediment&&!macro::injectSedimentSampling(fs,msl,buildMsl))||
+           (macroSlab&&!macro::injectSlabTransmissionShaders(fs,msl,buildMsl)))){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});
             modelPipes_.push_back({pkey,{}});
