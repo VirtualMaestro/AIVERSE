@@ -86,7 +86,9 @@
   #define GL_COLOR_ATTACHMENT0 0x8CE0
   #define GL_MAX_COLOR_ATTACHMENTS 0x8CDF
   #define GL_MAX_DRAW_BUFFERS 0x8824
+  #ifndef GL_MAX_TEXTURE_IMAGE_UNITS
   #define GL_MAX_TEXTURE_IMAGE_UNITS 0x8872 // GL 2.0; Windows <GL/gl.h> stops at 1.1
+  #endif
   #define GL_COLOR 0x1800
   #define GL_DEPTH 0x1801
   #define GL_DEPTH_ATTACHMENT 0x8D00

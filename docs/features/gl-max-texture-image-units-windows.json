@@ -3,7 +3,9 @@
   "id": "gl-max-texture-image-units-windows",
   "owner": "render",
   "changed_paths": [
-    "engine/gfx/gl/GLApi.h"
+    "engine/gfx/gl/GLApi.h",
+    "tests/render/windows_gl_enum_contract.cpp",
+    ".github/workflows/windows-gl-enum-contract.yml"
   ],
   "traits": {
     "editable": false,
@@ -94,8 +96,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Build fix; the handoff lists the builds that were run.",
-      "evidence": []
+      "note": "Compile-time contract: MSVC compiles and runs tests/render/windows_gl_enum_contract.cpp; the windows-gl-enum-contract workflow repeats it on MSVC and MinGW.",
+      "evidence": [
+        "tests/render/windows_gl_enum_contract.cpp",
+        ".github/workflows/windows-gl-enum-contract.yml"
+      ]
     },
     "handoff": {
       "status": "pass",
