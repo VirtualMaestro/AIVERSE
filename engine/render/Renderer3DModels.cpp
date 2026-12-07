@@ -815,7 +815,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // WebGL does not consume MSL. Keep it only for the existing paired
         // source-injection contracts until those are split into backend stages.
 #if defined(__EMSCRIPTEN__)
-        const bool buildMsl = surfaceRay || tileReplay || particleSide;
+        const bool buildMsl = tileReplay;
 #else
         constexpr bool buildMsl = true;
 #endif
@@ -970,7 +970,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // Inject before MRT rewriting; the existing surface G-buffer still
         // receives the ordinary PBR normal/roughness and the refined colour.
         const bool displacedReceiver=materialCapture&&macroAppearance>=2;
-        if(surfaceRay?!macro::injectSurfaceRayModelShaders(fs,msl,*surfaceRay):
+        if(surfaceRay?!macro::injectSurfaceRayModelShaders(fs,msl,*surfaceRay,buildMsl):
            ((displacedReceiver&&!macro::injectCheckedMacroModelReceiverShaders(fs,msl,macroAppearance,buildMsl))||
            (!displacedReceiver&&((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl,buildMsl))||
            (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl,buildMsl))||
@@ -1006,7 +1006,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             modelPipes_.push_back({pkey,{}});
             return {};
         }
-        if(particleSide&&!macro::injectParticleMix(vs,fs,msl,particleSide,macroAppearance,particleOwnerMode,nativeLayout,ownerLayout)){
+        if(particleSide&&!macro::injectParticleMix(vs,fs,msl,particleSide,macroAppearance,particleOwnerMode,nativeLayout,ownerLayout,buildMsl)){
             modelError_="particle material shader interface mismatch";
             return {};
         }
