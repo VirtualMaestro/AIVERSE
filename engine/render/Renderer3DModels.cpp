@@ -812,7 +812,16 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         std::string vs = defs + (shadow ? shaders::kModelShadowVS : shaders::kModelVS);
         std::string fs = defs + (probeSlot >= 0 ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +
             (shadow ? shaders::kModelShadowFS : shaders::kModelFS);
-        std::string msl = defs + (shadow ? shaders::kModelShadowMSL : shaders::kModelMSL);
+        // WebGL does not consume MSL. Keep it only for the existing paired
+        // source-injection contracts until those are split into backend stages.
+#if defined(__EMSCRIPTEN__)
+        const bool buildMsl = vtSampling || surfaceRay || macroAppearance != 0 ||
+                              sediment || macroSlab || tileReplay || particleSide;
+#else
+        constexpr bool buildMsl = true;
+#endif
+        std::string msl;
+        if (buildMsl) msl = defs + (shadow ? shaders::kModelShadowMSL : shaders::kModelMSL);
         if(dynamicGi && (vtSampling||macroGi)) {
             // Resolve names before the Vulkan source binding translator sees them.
             auto rename=[](std::string& text,const std::string& from,const std::string& to) {
@@ -824,7 +833,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             rename(fs,"tex13","tex"+std::to_string(dynamicGiTextureSlot));
         }
         // Before the graph: its subsurface outputs assign the variables this injection declares.
-        if (subsurface && (!subsurface::injectGlslVertex(vs) || !subsurface::injectGlsl(fs) || !subsurface::injectMsl(msl))) {
+        if (subsurface && (!subsurface::injectGlslVertex(vs) || !subsurface::injectGlsl(fs) || (buildMsl && !subsurface::injectMsl(msl)))) {
             modelError_ = "subsurface model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
@@ -940,10 +949,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
                     code+="}\n";replace(source,"// SG_VERTEX",code);
                 }
             };
-            inject(vs,false,true);inject(fs,false,false);inject(msl,true,false);
-            for(int slot=16;slot<graphTextureSlot+int(graph->textures.size());++slot) {
-                const auto at=msl.find("using namespace metal;");
-                if(at!=std::string::npos)msl.insert(at+22,"\nconstexpr sampler s"+std::to_string(slot)+"(coord::normalized, address::repeat, filter::linear, mip_filter::linear);");
+            inject(vs,false,true);inject(fs,false,false);
+            if (buildMsl) {
+                inject(msl,true,false);
+                for(int slot=16;slot<graphTextureSlot+int(graph->textures.size());++slot) {
+                    const auto at=msl.find("using namespace metal;");
+                    if(at!=std::string::npos)msl.insert(at+22,"\nconstexpr sampler s"+std::to_string(slot)+"(coord::normalized, address::repeat, filter::linear, mip_filter::linear);");
+                }
             }
         }
         if (vtSampling && !injectModelVirtualTextureSampling(
@@ -972,12 +984,12 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
         // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
         const bool certifyDiffuse=!subsurface&&!graph&&!vtSampling&&!lightmap&&!probes;
-        if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || !gbuffer::injectModelMsl(msl) ||
-                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || !gbuffer::injectSpecularMsl(msl))) ||
+        if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || (buildMsl && !gbuffer::injectModelMsl(msl)) ||
+                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || (buildMsl && !gbuffer::injectSpecularMsl(msl)))) ||
                             (gbufferMrt >= 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,certifyDiffuse) ||
-                                                !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse))) ||
-                            (gbufferMrt >= 4 && (!gbuffer::injectAoMotionIdentityGlsl(fs)||!gbuffer::injectAoMotionIdentityMsl(msl))) ||
-                            (gbufferMrt == 5 && (!gbuffer::injectAoMotionFloat32Glsl(vs,fs,aoPreviousDeformation)||!gbuffer::injectAoMotionFloat32Msl(msl,aoPreviousDeformation))))) {
+                                                (buildMsl && !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse)))) ||
+                            (gbufferMrt >= 4 && (!gbuffer::injectAoMotionIdentityGlsl(fs)||(buildMsl && !gbuffer::injectAoMotionIdentityMsl(msl)))) ||
+                            (gbufferMrt == 5 && (!gbuffer::injectAoMotionFloat32Glsl(vs,fs,aoPreviousDeformation)||(buildMsl && !gbuffer::injectAoMotionFloat32Msl(msl,aoPreviousDeformation)))))) {
             modelError_ = "surface G-buffer model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
