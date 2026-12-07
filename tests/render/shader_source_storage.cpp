@@ -4,10 +4,34 @@
 #include <fstream>
 #include <iostream>
 #include <string_view>
+#include "engine/render/WebShaderSource.h"
 #ifndef AIVERSE_SHADER_SOURCE_HEADER
 #define AIVERSE_SHADER_SOURCE_HEADER "engine/render/Shaders.h"
 #endif
 #include AIVERSE_SHADER_SOURCE_HEADER
+
+// Exercise the exact-size compiler transform even on a native test runner.
+constexpr char kCompactionInput[] =
+    "#define VALUE 1 // explanation\r\n"
+    "float/* separator */value=VALUE;\n"
+    "\"// quoted\"; /*multi\nline*/\n";
+constexpr auto kCompactionOutput =
+    aiverse::render::web_shader::compact<
+        aiverse::render::web_shader::compactSize(kCompactionInput)>(kCompactionInput);
+static_assert(std::string_view(kCompactionOutput.data())==
+    "#define VALUE 1 \r\nfloat value=VALUE;\n\"// quoted\"; /*multi\nline*/\n");
+static_assert(kCompactionOutput.size()<sizeof(kCompactionInput));
+constexpr char kSplicedInput[]="x // comment\\\ncontinued\n";
+constexpr auto kSplicedOutput =
+    aiverse::render::web_shader::compact<
+        aiverse::render::web_shader::compactSize(kSplicedInput)>(kSplicedInput);
+static_assert(std::string_view(kSplicedOutput.data())==kSplicedInput);
+static_assert(kSplicedOutput.size()==sizeof(kSplicedInput));
+constexpr char kMalformedInput[]="a /* unterminated";
+constexpr auto kMalformedOutput =
+    aiverse::render::web_shader::compact<
+        aiverse::render::web_shader::compactSize(kMalformedInput)>(kMalformedInput);
+static_assert(std::string_view(kMalformedOutput.data())==kMalformedInput);
 
 int main(int argc,char** argv){
     using namespace aiverse::render::shaders;

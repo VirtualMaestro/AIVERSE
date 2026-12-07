@@ -16,6 +16,7 @@
 //   centre in the detail atlas), tex3 detail atlas (RGBA8, 3 x 2 faces of (G+1)^2 texels: rgb body-local
 //   normal, a cavity), vec4 detail (x cavity strength, y rock on slopes, zw slope range), vec4 rock (rgb)
 #pragma once
+#include "../../render/WebShaderSource.h"
 #include "../../render/Shaders.h"
 
 namespace aiverse::game::shaders {
@@ -27,7 +28,7 @@ namespace aiverse::game::shaders {
     "struct PU0 { float4x4 model; float4 morph; float4 body; float4 opts; float4 scale; float4 tint[4];\n" \
     "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 bakeST; float4 bakeInfo; float4 detail; float4 rock; float4 wave; float4 swell; };\n"
 
-inline const char* kPlanetVS =
+AIVERSE_WEB_SHADER_SOURCE(kPlanetVS,
     AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
@@ -72,9 +73,9 @@ void main() {
 #endif
     gl_Position = u_viewProj * vec4(wp, 1.0);
 }
-)";
+)");
 
-inline const char* kPlanetFS =
+AIVERSE_WEB_SHADER_SOURCE(kPlanetFS,
     "#ifndef PLANET_AO_REPLAY\n#define PLANET_AO_REPLAY 0\n#endif\n"
     AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_NEREID_WAVES
     R"(
@@ -208,7 +209,7 @@ void main() {
     }
 #endif
 }
-)";
+)");
 
 #if defined(__EMSCRIPTEN__)
 // WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
@@ -387,7 +388,7 @@ fragment float4 fs_main(
 #define AIVERSE_SKY_GLSL_U0 "layout(std140) uniform U0 { mat4 s_inv; vec4 s_eye; vec4 s_star; vec4 s_starColor; };\n"
 #define AIVERSE_ATMO_GLSL_U0 "layout(std140) uniform U0 { mat4 a_model; vec4 a_body; vec4 a_shell; vec4 a_color; vec4 a_sun; };\n"
 
-inline const char* kSkyVS =
+AIVERSE_WEB_SHADER_SOURCE(kSkyVS,
     AIVERSE_SKY_GLSL_U0
     R"(
 out vec2 v_ndc;
@@ -396,9 +397,9 @@ void main() {
     v_ndc = p;
     gl_Position = vec4(p, 0.9999, 1.0);
 }
-)";
+)");
 
-inline const char* kSkyFS =
+AIVERSE_WEB_SHADER_SOURCE(kSkyFS,
     AIVERSE_SKY_GLSL_U0
     R"(
 in vec2 v_ndc;
@@ -425,7 +426,7 @@ void main() {
     col += s_starColor.rgb * s_starColor.w * (pow(g, s_star.w) * 0.6 + pow(g, s_star.w * 12.0) * 2.0);
     o_color = vec4(rtsEncodeScene(AIVERSE_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
 }
-)";
+)");
 
 #if defined(__EMSCRIPTEN__)
 // WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
@@ -468,7 +469,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]]) {
 )";
 #endif
 
-inline const char* kAtmoVS =
+AIVERSE_WEB_SHADER_SOURCE(kAtmoVS,
     AIVERSE_ATMO_GLSL_U0 AIVERSE_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
@@ -478,11 +479,11 @@ void main() {
     v_wpos = wp.xyz;
     gl_Position = u_viewProj * wp;
 }
-)";
+)");
 
 // Optical depth of the view ray through the shell, minus the part hidden by the planet; lit by the
 // star (forward scattering towards the star, a thin bright terminator ring).
-inline const char* kAtmoFS =
+AIVERSE_WEB_SHADER_SOURCE(kAtmoFS,
     AIVERSE_ATMO_GLSL_U0 AIVERSE_GLSL_FRAME
     R"(
 in vec3 v_wpos;
@@ -508,7 +509,7 @@ void main() {
     vec3 col = a_color.rgb * (k * k * 1.4 + k * 0.25) * lit * a_shell.y + vec3(1.0, 0.75, 0.5) * fwd * k * lit * 0.5 * a_shell.y;
     o_color = vec4(col, 1.0);
 }
-)";
+)");
 
 #if defined(__EMSCRIPTEN__)
 // WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
