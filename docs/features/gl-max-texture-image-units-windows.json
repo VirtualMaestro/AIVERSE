@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "id": "gl-max-texture-image-units-windows",
+  "owner": "render",
+  "changed_paths": [
+    "engine/gfx/gl/GLApi.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "One define in the Windows block of GLApi.h, next to the other GL 2.0+ constants that block already defines.",
+      "evidence": [
+        "docs/agent-handoffs/gl-max-texture-image-units-windows-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The constant goes into the existing Windows GL loader header; no new owner.",
+      "evidence": [
+        "docs/agent-handoffs/gl-max-texture-image-units-windows-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No signature changes: one compile-time constant in the Windows GL loader header.",
+      "evidence": [
+        "docs/agent-handoffs/gl-max-texture-image-units-windows-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Compile-time constant only; no runtime path changes.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "MSVC aiverse_runtime builds on Windows; MinGW in the fork CI. Other platforms do not include this block.",
+      "evidence": [
+        "docs/agent-handoffs/gl-max-texture-image-units-windows-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/gl-max-texture-image-units-windows-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Build fix; the handoff lists the builds that were run.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/gl-max-texture-image-units-windows-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/gl-max-texture-image-units-windows-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -4555,6 +4555,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "gl-max-texture-image-units-windows",
+          "status": "in-progress",
+          "date": "2026-12-07",
+          "target": null,
+          "title": "Windows: GL-бэкенд снова собирается (GL_MAX_TEXTURE_IMAGE_UNITS)",
+          "titleEn": "Windows: the GL backend builds again (GL_MAX_TEXTURE_IMAGE_UNITS)",
+          "text": "Windows: GL-бэкенд снова собирается (GL_MAX_TEXTURE_IMAGE_UNITS).",
+          "textEn": "The Windows GL loader header defines GL_MAX_TEXTURE_IMAGE_UNITS, which the sampler-limit preflight reads and the Windows GL 1.1 header does not declare."
+        },
+        {
           "id": "a05s-30fps",
           "status": "in-progress",
           "target": null,
