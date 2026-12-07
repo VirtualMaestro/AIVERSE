@@ -8,8 +8,11 @@ PR pending.
 
 ## Change
 
-`engine/gfx/gl/GLApi.h`: `#define GL_MAX_TEXTURE_IMAGE_UNITS 0x8872` in the Windows block.
+- `engine/gfx/gl/GLApi.h`: `#define GL_MAX_TEXTURE_IMAGE_UNITS 0x8872` in the Windows block, inside `#ifndef` (owner's guard from 7baf945bbc, #353).
+- `tests/render/windows_gl_enum_contract.cpp` and `.github/workflows/windows-gl-enum-contract.yml` (from 7baf945bbc): compile-time contract on MSVC and MinGW.
 
 ## Verification
 
-See the PR body.
+- 159c81bc52: MSVC compiles and runs the contract, recorded in `docs/evidence/gl-enum-contract-msvc-20261207.json`.
+- MinGW: by the `windows-gl-enum-contract` workflow on the PR.
+- Earlier builds: see the PR body.

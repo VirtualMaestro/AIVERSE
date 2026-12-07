@@ -1,0 +1,12 @@
+{
+  "sha": "159c81bc52ba6b834a820582c16c6f50c13c6fb9",
+  "argv": [
+    "cmd",
+    "/d",
+    "/c",
+    "cl /nologo /std:c++20 /EHsc /permissive- /I. tests\\render\\windows_gl_enum_contract.cpp /Fe:%TEMP%\\gl-enum-contract.exe /Fo:%TEMP%\\ && %TEMP%\\gl-enum-contract.exe && echo contract ok"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/gl-enum-contract-msvc-20261207.log.txt",
+  "sha256": "d344dc012d1d28151b7bbe1b2957f8ee50473ccccee7470f60b76965656a5e98"
+}

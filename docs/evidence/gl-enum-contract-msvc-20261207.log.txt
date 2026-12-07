@@ -1,0 +1,2 @@
+windows_gl_enum_contract.cpp
+contract ok

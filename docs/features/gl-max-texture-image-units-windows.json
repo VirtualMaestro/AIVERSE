@@ -95,9 +95,10 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Compile-time contract: MSVC compiles and runs tests/render/windows_gl_enum_contract.cpp; the windows-gl-enum-contract workflow repeats it on MSVC and MinGW.",
+      "status": "pass",
+      "note": "MSVC compiles and runs the compile-time contract tests/render/windows_gl_enum_contract.cpp at 159c81bc52; the windows-gl-enum-contract workflow repeats it on MSVC and MinGW.",
       "evidence": [
+        "docs/evidence/gl-enum-contract-msvc-20261207.json",
         "tests/render/windows_gl_enum_contract.cpp",
         ".github/workflows/windows-gl-enum-contract.yml"
       ]
@@ -128,5 +129,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/gl-enum-contract-msvc-20261207.json"
+  ]
 }
