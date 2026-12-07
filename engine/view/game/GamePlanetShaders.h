@@ -210,6 +210,10 @@ void main() {
 }
 )";
 
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kPlanetMSL = "";
+#else
 inline const char* kPlanetMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_PLANET_MSL_U0 AIVERSE_NEREID_SWELL("float3","float4") AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_NEREID_WAVES
     R"(
@@ -372,6 +376,7 @@ fragment float4 fs_main(
     #endif
 }
 )";
+#endif
 
 // ---- sky: one fullscreen triangle behind everything (starfield + glow of the star), and the
 // atmosphere shell (a sphere mesh drawn with additive blending, analytic rim scattering).
@@ -422,6 +427,10 @@ void main() {
 }
 )";
 
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kSkyMSL = "";
+#else
 inline const char* kSkyMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct SU0 { float4x4 inv; float4 eye; float4 star; float4 starColor; };\n"
@@ -457,6 +466,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]]) {
     return float4(rtsEncodeScene(AIVERSE_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
 }
 )";
+#endif
 
 inline const char* kAtmoVS =
     AIVERSE_ATMO_GLSL_U0 AIVERSE_GLSL_FRAME
@@ -500,6 +510,10 @@ void main() {
 }
 )";
 
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kAtmoMSL = "";
+#else
 inline const char* kAtmoMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct AU0 { float4x4 model; float4 body; float4 shell; float4 color; float4 sun; };\n" AIVERSE_MSL_FRAME
@@ -535,5 +549,6 @@ fragment float4 fs_main(VOut in [[stage_in]], constant AU0& u [[buffer(1)]], con
     return float4(col, 1.0);
 }
 )";
+#endif
 
 } // namespace aiverse::game::shaders

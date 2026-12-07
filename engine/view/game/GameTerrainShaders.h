@@ -421,6 +421,10 @@ void main() {
 }
 )";
 
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kTerrainMSL = "";
+#else
 inline const char* kTerrainMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct TU0 { float4 lod; float4 mode; float4 scale; float4 cliff; float4 fog; float4 tint[4]; float4 cliffTint; float4 fogColor; float4 fogGrid; float4 detail; float4 rock; float4 blend; float4 pbr; };\n"
@@ -740,5 +744,6 @@ fragment float4 fs_main(VOut in [[stage_in]], constant TU0& u [[buffer(1)]], con
     return float4(outc, 1.0);
 }
 )";
+#endif
 
 } // namespace aiverse::game::shaders
