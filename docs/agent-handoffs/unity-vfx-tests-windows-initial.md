@@ -15,7 +15,7 @@ Found by clang-tidy `bugprone-command-processor`.
 ## Tests
 
 - Windows 11, MSVC (Visual Studio 2022), Release, `aiverse_tests fx_unity_importer`: main 466bbd7bf0 gives 0 checks (both tests skipped); this branch gives 33 checks, 0 failed.
-- Linux CI (behavior should be unchanged there): https://github.com/VirtualMaestro/AIVERSE/actions/runs/47947448122 (pending; not yet seen).
+- Linux CI (behavior should be unchanged there): https://github.com/VirtualMaestro/AIVERSE/actions/runs/47947448122 — success on Linux x64 gcc.
 
 ## Not run
 
@@ -23,4 +23,4 @@ macOS, MinGW.
 
 ## Next step
 
-Read the Linux run, then review, then PR to upstream.
+Review, then PR to upstream.

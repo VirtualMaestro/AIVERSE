@@ -72,7 +72,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Local Windows MSVC Release: both tests now run and pass. Linux CI run pending. macOS not run. See the handoff.",
+      "note": "Local Windows MSVC Release: both tests now run and pass. Fork CI on Linux x64 gcc passes. macOS and MinGW not run. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/unity-vfx-tests-windows-initial.md"
       ]
@@ -96,7 +96,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Local MSVC Release aiverse_tests fx_unity_importer: 0 checks before (both skipped), 33 checks and 0 failed after. Linux CI pending; see the handoff. No test report file is recorded.",
+      "note": "Local MSVC Release aiverse_tests fx_unity_importer: 0 checks before (both skipped), 33 checks and 0 failed after. Passes in fork CI on Linux x64 gcc; see the handoff. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/unity-vfx-tests-windows-initial.md"
       ]
