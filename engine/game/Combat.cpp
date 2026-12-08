@@ -823,16 +823,16 @@ void GameCore::sysDeath(Simulation& sim) {
     std::vector<Leftover> leftovers;
     const int wreckType = rules_.findType("wreck");
     for (Entity e : dead) {
-        // Death handlers below can add units and move the Unit pool: never keep a Unit& across them.
+        // Death handlers below can spawn units and move the Unit pool: never keep a Unit& across them.
         const Unit& u = w.get<Unit>(e);
-        const uint16_t type = u.type;
-        const UnitType& t = rules_.types[type];
+        const UnitType& t = rules_.types[u.type];
         const uint8_t owner = w.get<Owner>(e).player;
         const Vec3 pos = w.get<Transform>(e).pos;
         const bool silent = u.flags & kUnitSilent;
         if (auto* f = w.tryGet<Footprint>(e)) gs.grid.block(f->x, f->y, f->w, f->h, -1);
         if (mechOn(sim)) mechOnDeath(sim, e);   // agent-mech: passengers, veterancy
         if (native_.has(kHookDeath)) native_.unitDied(*this, sim, e, owner, pos, silent);
+        const uint16_t type = w.get<Unit>(e).type;
         if (owner < gs.players.size() && !gs.players[owner].typeCountAll.empty() && gs.players[owner].typeCountAll[type] > 0)
             gs.players[owner].typeCountAll[type]--;
         if (auto* ex = w.tryGet<Extractor>(e)) {
@@ -850,11 +850,11 @@ void GameCore::sysDeath(Simulation& sim) {
             }
             if (rules_.advancedEffects) noteDeathInAreas(sim, e, pos);   // onDeath areas (SkillObjects.cpp)
             if (rules_.anyDeathGain) payDeathGain(sim, e, owner);
-            const Unit& last = w.get<Unit>(e);
-            grantKill(sim, e, last.lastAttacker);
+            grantKill(sim, e, w.get<Unit>(e).lastAttacker);
             if (!t.wreck.empty() && wreckType >= 0) leftovers.push_back({uint16_t(wreckType), pos, int16_t(t.wreck[0].res), t.wreck[0].value});
-            SimEvent death{kEvDied, owner, e, w.get<Unit>(e).lastHitBy, type, pos};
-            death.subjectType = type; death.subjectOwner = owner; death.subjectKey = e.packed();
+            const Unit& now = w.get<Unit>(e);
+            SimEvent death{kEvDied, owner, e, now.lastHitBy, now.type, pos};
+            death.subjectType = now.type; death.subjectOwner = owner; death.subjectKey = e.packed();
             sim.emit(death);
         }
         if (rules_.originals) onDeathOriginals(sim, e, owner, pos, silent);   // explosions, infection, dead heroes
