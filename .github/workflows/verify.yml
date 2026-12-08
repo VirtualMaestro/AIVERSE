@@ -119,7 +119,7 @@ jobs:
       - name: Configure
         run: |
           case "$SANITIZE" in
-            address) SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g1" ;;
+            address) SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g1"; CMAKE_EXTRA="-DENABLE_RTTI=ON $CMAKE_EXTRA" ;;   # UBSan vptr needs typeinfo: SPIRV-Tools builds -fno-rtti by default
             thread)  SAN="-fsanitize=thread -fno-omit-frame-pointer -g1" ;;
             *)       SAN="" ;;
           esac
