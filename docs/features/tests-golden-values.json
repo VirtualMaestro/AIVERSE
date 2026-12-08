@@ -72,7 +72,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Fork CI gcc, clang and MinGW run pending; arm64 not run. See the handoff.",
+      "note": "Fork CI passes on Linux x64 gcc, Linux x64 clang and Windows MinGW (Wine). Linux arm64, Windows MSVC and macOS not run. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/tests-golden-values-initial.md"
       ]
@@ -96,7 +96,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "No red run is possible (the old check could not fail). Fork CI run pending; see the handoff. No test report file is recorded.",
+      "note": "No red run is possible (the old check could not fail). Passes in fork CI on Linux x64 gcc, Linux x64 clang and Windows MinGW; see the handoff. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/tests-golden-values-initial.md"
       ]

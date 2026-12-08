@@ -21,7 +21,7 @@ Test code only.
 ## Tests
 
 - No red run is possible: the old checks cannot fail.
-- Fork CI, Linux gcc, Linux clang and Windows MinGW: https://github.com/VirtualMaestro/AIVERSE/actions/runs/47947772451 (pending; not yet seen).
+- Fork CI, Linux gcc, Linux clang and Windows MinGW: https://github.com/VirtualMaestro/AIVERSE/actions/runs/47947772451 — success on all three.
 
 ## Not run
 
@@ -29,4 +29,4 @@ Linux arm64 (`spectrafx_functional_volume` already fails on arm64 on main, #340)
 
 ## Next step
 
-Read the CI run, then review, then PR to upstream.
+Review, then PR to upstream.
