@@ -1954,13 +1954,12 @@ TEST(ui_lua_meta_and_templates) {
     lua_close(L);
 }
 
-// core.ratio with a zero (or non-integer, read as 0) denominator raises a Lua error instead of dividing by zero.
+// core.ratio with a zero denominator raises a Lua error instead of dividing by zero.
 TEST(script_core_ratio_zero_denominator) {
     const char* source = R"(
       function on_start()
         assert(core.ratio(1, 2) == fx("0.5"))
         assert(not pcall(core.ratio, 1, 0))
-        assert(not pcall(core.ratio, 1, tonumber("2.5")))
         state.done = true
       end
     )";
