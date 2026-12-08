@@ -15,7 +15,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "engine/game/Combat.cpp GameCore::sysDeath copies the unit type before the death handlers and reads the last attacker and last hit from the world when they are used, so no Unit reference is held across handlers that can grow the Unit pool.",
+      "note": "engine/game/Combat.cpp GameCore::sysDeath reads type, last attacker and last hit from the world at the same points as before, so no Unit reference is held across death handlers that can grow the Unit pool.",
       "evidence": [
         "docs/agent-handoffs/game-death-unit-use-after-free-initial.md"
       ]
@@ -66,7 +66,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "One copied 16-bit type per dying unit and world lookups at the points of use; no new loops or allocations.",
+      "note": "A few world lookups per dying unit; no new loops or allocations.",
       "evidence": [
         "docs/agent-handoffs/game-death-unit-use-after-free-initial.md"
       ]
