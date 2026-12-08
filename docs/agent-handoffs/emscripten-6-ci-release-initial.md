@@ -1,6 +1,6 @@
 # CI and release: the web target builds with Emscripten 6.0.13 instead of 3.1.74
 
-PR pending.
+Base: main at 466bbd7bf0. Branch `ci/emscripten-6`, PR #355.
 
 ## Problem
 
