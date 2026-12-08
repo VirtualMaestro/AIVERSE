@@ -1,6 +1,6 @@
 # Windows: the GL backend builds again (GL_MAX_TEXTURE_IMAGE_UNITS)
 
-PR pending.
+Base: main at 466bbd7bf0. Branch `fix/gl-max-texture-image-units-windows`, PR #352.
 
 ## Problem
 
