@@ -71,7 +71,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Test code only. The TSan run on Linux clang shows the error before the fix; the ASan run after the fix is pending. See the handoff.",
+      "note": "Test code only. The TSan run on Linux clang shows the error before the fix; the ASan run on Linux x64 clang after the fix passes and is clean. TSan on this branch, Windows and macOS were not run. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/livepatch-test-dangling-schema-initial.md"
       ]
@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "TSan before the fix: livepatch_object fails with heap-use-after-free at object_patch.cpp:295. ASan run on this branch pending; see the handoff. No test report file is recorded.",
+      "note": "TSan before the fix: livepatch_object fails with heap-use-after-free at object_patch.cpp:295. ASan on this branch in fork CI on Linux x64 clang: passes, no ASan report; see the handoff. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/livepatch-test-dangling-schema-initial.md"
       ]

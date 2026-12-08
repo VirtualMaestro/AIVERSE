@@ -15,7 +15,7 @@ The schema is kept in a local `Json` before the loop. Test code only.
 ## Tests
 
 - Red, ThreadSanitizer on Linux clang, full suite on main: https://github.com/VirtualMaestro/AIVERSE/actions/runs/47930278009 (failure: `livepatch_object` fails with heap-use-after-free at `object_patch.cpp:295`; all 8 heap-use-after-free reports of that run are this line).
-- Green, AddressSanitizer with this branch: https://github.com/VirtualMaestro/AIVERSE/actions/runs/47947149967 (pending; not yet seen). Note that red was TSan and this run is ASan.
+- Green, AddressSanitizer with this branch: https://github.com/VirtualMaestro/AIVERSE/actions/runs/47947149967 — success on Linux x64 clang, ASan clean. Note that red was TSan and this run is ASan.
 
 ## Not run
 
@@ -23,4 +23,4 @@ TSan on this branch, Windows, macOS.
 
 ## Next step
 
-Read the ASan run, then review, then PR to upstream.
+Review, then PR to upstream.
