@@ -80,7 +80,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new dependency; uses CMake target_precompile_headers (CMake 3.16+).",
+      "note": "No new dependency; uses CMake target_precompile_headers and cmake_path, both within the existing cmake_minimum_required 3.22.",
       "evidence": [
         "docs/agent-handoffs/build-msvc-shared-pch-initial.md"
       ]
