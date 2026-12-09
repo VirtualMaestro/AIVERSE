@@ -29,8 +29,8 @@ static int run(const uint8_t* data, size_t size) {
         if (needsExtends(doc)) (void)resolveExtends(doc);
         for (auto& [path, part] : splitComposed(doc, origin)) (void)part.dump(2);
     } catch (const JsonError&) {
-    } catch (const std::logic_error&) {   // known F2: bad \u escape in Json::parse
-        if (!gateKnown()) throw;
+    } catch (const std::logic_error& e) {
+        if (!knownStoul(e)) throw;
     }
     return 0;
 }

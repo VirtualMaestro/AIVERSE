@@ -4,10 +4,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <stdexcept>
+#include <string_view>
 #include <typeinfo>
 
 // Known findings are skipped so long runs look for new ones; AIVERSE_FUZZ_UNGATED=1 replays them.
 inline bool gateKnown() { static const bool g = std::getenv("AIVERSE_FUZZ_UNGATED") == nullptr; return g; }
+// Known F2: Json::parse lets std::stoul's exception out on a bad \u escape. Only that one is skipped.
+inline bool knownStoul(const std::exception& e) {
+    return gateKnown() && std::string_view(e.what()) == "stoul" &&
+           (dynamic_cast<const std::invalid_argument*>(&e) || dynamic_cast<const std::out_of_range*>(&e));
+}
 
 template <class F> int fuzzGuard(F&& body) {
     try { body(); }
