@@ -5,6 +5,7 @@
 #include "FuzzCommon.h"
 
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 
 using aiverse::Json;
@@ -28,6 +29,7 @@ static int run(const uint8_t* data, size_t size) {
     const std::string text(reinterpret_cast<const char*>(data), size);
     Json j;
     try { j = Json::parse(text); } catch (const JsonError&) { return 0; }
+    catch (const std::logic_error&) { if (gateKnown()) return 0; throw; }   // known F2: bad \u escape throws std::stoul's exception
     walk(j);
     // What the editor writes back must read back as the same document.
     for (int indent : {-1, 2}) {

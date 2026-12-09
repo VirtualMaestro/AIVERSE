@@ -35,6 +35,9 @@ static int run(const uint8_t* data, size_t size) {
     std::string bytes(reinterpret_cast<const char*>(data), size), chunk;
     if (size_t k = bytes.find("RPKC", kHeaderSize); k != std::string::npos) { chunk = bytes.substr(k); bytes.resize(k); }
     fixTocHash(bytes);
+    // Known findings, gated so the run looks for new ones:
+    // F1 TOC buffer sized from the header before decompression, F4 chunk table offset wraps.
+    if (gateKnown() && bytes.size() >= kHeaderSize && (rd64(bytes, 32) > (64u << 20) || rd64(bytes, 56) > (64u << 20))) return 0;
     std::string err;
     auto p = Pack::open(memorySource(std::move(bytes)), &err);
     if (!p) return 0;
@@ -46,6 +49,7 @@ static int run(const uint8_t* data, size_t size) {
         const Entry& e = p->entry(i);
         if (p->find(e.path) != &e) __builtin_trap();   // entries are sorted and unique
         if (!p->ready(e)) continue;
+        if (gateKnown() && e.rawSize > (64u << 20)) continue;   // known F5: Pack::read allocates rawSize before decoding
         (void)p->read(e, out, true);
         (void)p->read(std::string(e.path), out, false);
     }

@@ -2,8 +2,12 @@
 // so libFuzzer saves the input (on Windows a plain std::terminate exits without an artifact).
 #pragma once
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <typeinfo>
+
+// Known findings are skipped so long runs look for new ones; AIVERSE_FUZZ_UNGATED=1 replays them.
+inline bool gateKnown() { static const bool g = std::getenv("AIVERSE_FUZZ_UNGATED") == nullptr; return g; }
 
 template <class F> int fuzzGuard(F&& body) {
     try { body(); }

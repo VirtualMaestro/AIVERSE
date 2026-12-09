@@ -1,0 +1,4 @@
+# Known findings, already reported in the fuzz report: keep them from drowning new ones.
+# F3: Fixed::parse multiplies unchecked on long numbers (signed overflow).
+[signed-integer-overflow]
+fun:_ZN7aiverse5Fixed5parse*

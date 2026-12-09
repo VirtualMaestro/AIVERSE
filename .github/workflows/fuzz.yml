@@ -15,13 +15,13 @@ concurrency:
 jobs:
   fuzz:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         target: [json, json_compose, pack, volume, http_response]
     env:
-      SECONDS_PER_TARGET: ${{ inputs.seconds || '180' }}   # push runs: change here
+      SECONDS_PER_TARGET: ${{ inputs.seconds || '1500' }}   # push runs: change here
       ASAN_OPTIONS: detect_leaks=1:allocator_may_return_null=0
       ASAN_SYMBOLIZER_PATH: /usr/bin/llvm-symbolizer-18
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
@@ -46,40 +46,48 @@ jobs:
           find examples libraries docs -name '*.json' -size -8k | head -400 | while read -r f; do
             cp "$f" "corpus/json/$(echo "$f" | md5sum | cut -c1-16).json"; done
           ls corpus | while read -r d; do echo "$d: $(ls corpus/$d | wc -l) seeds"; done
+      - name: Replay known reproducers (ungated)
+        timeout-minutes: 5
+        run: |
+          for f in tests/fuzz/repro/${{ matrix.target }}/*; do
+            [ -f "$f" ] || continue
+            echo "=== $f"
+            AIVERSE_FUZZ_UNGATED=1 timeout 60 build-fuzz/${{ matrix.target }}_fuzz -rss_limit_mb=2560 -malloc_limit_mb=1024 \
+              -timeout=10 "$f" 2>&1 | grep -E 'runtime error|UNCAUGHT|ERROR: |SUMMARY|#[0-9]+ .* in (aiverse|run)|Executed' | head -12
+          done > known.log 2>&1 || true
+          cat known.log
       - name: Fuzz
+        timeout-minutes: 40
         run: |
           t=${{ matrix.target }}
           dict=""
           case $t in json|json_compose) dict=-dict=tests/fuzz/json.dict;; http_response) dict=-dict=tests/fuzz/http.dict;; esac
           mkdir -p out work
           # fork mode keeps going after a crash, so one run can report several distinct bugs.
+          # The outer timeout is a backstop: the job must always reach the upload step.
           set +e
-          build-fuzz/${t}_fuzz work corpus/$t $dict -fork=3 -ignore_crashes=1 -ignore_ooms=1 -ignore_timeouts=1 \
+          timeout -k 30 $((SECONDS_PER_TARGET + 180)) build-fuzz/${t}_fuzz work corpus/$t $dict -fork=3 \
+            -ignore_crashes=1 -ignore_ooms=1 -ignore_timeouts=1 \
             -max_total_time=$SECONDS_PER_TARGET -rss_limit_mb=2560 -malloc_limit_mb=1024 -timeout=25 -max_len=65536 \
-            -artifact_prefix=out/ 2>&1 | tee fuzz.log | grep -E '^#[0-9]+.*(cov|ft):|DONE|ERROR|SUMMARY|UNCAUGHT|runtime error' | head -400
-          echo "exit ${PIPESTATUS[0]}"
-          ls -la out
-          echo "artifacts: $(ls out | wc -l)" >> "$GITHUB_STEP_SUMMARY"
-          grep -E 'DONE|^#[0-9]+' fuzz.log | tail -1 >> "$GITHUB_STEP_SUMMARY"
-      - name: Reproduce artifacts (stack per file)
+            -artifact_prefix=out/ > fuzz.log 2>&1
+          echo "fuzzer exit $?"
+          grep -E '^#[0-9]+.*(cov|ft):' fuzz.log | tail -3
+          grep -E 'DONE|INFO: fuzzed for' fuzz.log | tail -2
+          echo "artifacts: $(ls out | wc -l)"
+          { echo "artifacts: $(ls out | wc -l)"; grep -E '^#[0-9]+' fuzz.log | tail -1; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Reproduce and minimize (first 40 artifacts, smallest first)
         if: always()
-        run: |
-          for f in out/*; do
-            [ -f "$f" ] || continue
-            echo "=== $f"
-            timeout 60 build-fuzz/${{ matrix.target }}_fuzz -rss_limit_mb=2560 -malloc_limit_mb=1024 -timeout=25 "$f" 2>&1 | tail -60
-          done > repro.log || true
-          head -c 200000 repro.log
-      - name: Minimize artifacts
-        if: always()
+        timeout-minutes: 12
         run: |
           mkdir -p min
-          for f in out/*; do
-            [ -f "$f" ] || continue
-            timeout 120 build-fuzz/${{ matrix.target }}_fuzz -minimize_crash=1 -runs=3000 -rss_limit_mb=2560 -malloc_limit_mb=1024 \
-              -timeout=25 -exact_artifact_path="min/$(basename "$f")" "$f" > /dev/null 2>&1 || true
-          done
-          ls -la min
+          ls -S -r out 2>/dev/null | head -40 > pick.txt || true
+          while read -r n; do
+            echo "=== out/$n"
+            timeout 20 build-fuzz/${{ matrix.target }}_fuzz -rss_limit_mb=2560 -malloc_limit_mb=1024 -timeout=10 "out/$n" 2>&1 | tail -40
+            case $n in crash-*) timeout 20 build-fuzz/${{ matrix.target }}_fuzz -minimize_crash=1 -max_total_time=15 \
+              -rss_limit_mb=2560 -malloc_limit_mb=1024 -timeout=10 -exact_artifact_path="min/$n" "out/$n" > /dev/null 2>&1;; esac
+          done < pick.txt > repro.log 2>&1 || true
+          grep -E 'runtime error|UNCAUGHT|ERROR: |SUMMARY' repro.log | sed 's/0x[0-9a-f]*//g' | sort | uniq -c | sort -rn | head -40
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -89,5 +97,6 @@ jobs:
             min/
             fuzz.log
             repro.log
+            known.log
             work/
           retention-days: 14
