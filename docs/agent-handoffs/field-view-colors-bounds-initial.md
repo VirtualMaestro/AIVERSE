@@ -19,6 +19,7 @@ The padding runs only when at least one stop was filled; otherwise the preset st
 New test `field_view_unusable_colors_keep_preset` (`tests/tests_view.cpp`): the same preset with and without unusable colors must give the same look.
 - Red, test commit only: https://github.com/VirtualMaestro/AIVERSE/actions/runs/47943528864 (failure: exactly the two new CHECKs, `tests_view.cpp:3388` stops and `:3389` color; no other FAIL).
 - Green, with the fix: https://github.com/VirtualMaestro/AIVERSE/actions/runs/47943572128 (success).
+- Full Linux x64 gcc run on 3be48e51ab, all CTest: https://github.com/VirtualMaestro/AIVERSE/actions/runs/48185410793 — success, 697 of 697 tests pass.
 
 ## Not run
 
