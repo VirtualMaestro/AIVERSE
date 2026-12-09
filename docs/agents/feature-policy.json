@@ -189,7 +189,8 @@
     "gamepad-off-client-link": {"requires": [], "roadmap": {"system": "build", "id": "gamepad-off-client-link"}, "api_paths": []},
     "gl-program-delete-during-builds": {"requires": [], "roadmap": {"system": "render", "id": "gl-program-delete-during-builds"}, "api_paths": []},
     "lazy-road-shore-kits": {"requires": [], "roadmap": {"system": "world", "id": "lazy-road-shore-kits"}, "api_paths": []},
-    "livepatch-hot-test-windows": {"requires": [], "roadmap": {"system": "build", "id": "livepatch-hot-test-windows"}, "api_paths": []}
+    "livepatch-hot-test-windows": {"requires": [], "roadmap": {"system": "build", "id": "livepatch-hot-test-windows"}, "api_paths": []},
+    "rmlui-document-destruction": {"requires": [], "roadmap": {"system": "ui", "id": "rmlui-document-destruction"}, "api_paths": []}
   },
   "claims": []
 }
