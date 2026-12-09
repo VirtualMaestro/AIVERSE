@@ -3579,6 +3579,16 @@
       ],
       "roadmap": [
         {
+          "id": "studio-close-cancels-build",
+          "status": "in-progress",
+          "date": "2026-12-09",
+          "target": null,
+          "title": "Закрытие Studio во время сборки",
+          "titleEn": "Close Studio during a build",
+          "text": "Закрытие Studio останавливает идущую сборку и не ждёт её конца.",
+          "textEn": "Closing Studio cancels a running build instead of waiting for it to finish."
+        },
+        {
           "id": "aiverse-agent-bridge",
           "title": "Agent Bridge — связь Debug-билдов с AI-агентами",
           "titleEn": "Agent Bridge — connect Debug builds to AI agents",

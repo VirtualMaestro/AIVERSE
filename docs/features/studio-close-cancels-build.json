@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "id": "studio-close-cancels-build",
+  "owner": "studio",
+  "changed_paths": [
+    "apps/editor/core/Workspace.cpp",
+    "tests/editor/shell_command_tests.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Workspace::~Workspace cancels a running build before it joins the build thread (commit 0b25c21dd4).",
+      "evidence": [
+        "docs/agent-handoffs/studio-close-cancels-build-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing platform, tool or engine owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/studio-close-cancels-build-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "This tool or desktop shell change does not add a simulation or rendering API.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "The correction does not change saved project data.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "This tool or desktop shell change does not add a simulation or rendering API.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Windows 11 MSVC Release: editor_shell_command passed with the fix; with the fix reverted the new case failed after 301 s. macOS and Linux were not run.",
+      "evidence": [
+        "docs/agent-handoffs/studio-close-cancels-build-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "The source diff introduces no new external runtime dependency.",
+      "evidence": [
+        "docs/agent-handoffs/studio-close-cancels-build-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded test report yet. Local Windows runs of editor_shell_command, editor_scene_adapter, editor_agent_link and editor_build_tool passed; see the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Changed paths, test evidence and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/studio-close-cancels-build-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The delivery record describes the corrected close behavior.",
+      "evidence": [
+        "docs/agent-handoffs/studio-close-cancels-build-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
