@@ -1,0 +1,93 @@
+# Fork-only fuzzing of engine input parsers (tests/fuzz). Never part of an upstream PR.
+name: Fuzz (fork)
+
+on:
+  push:
+    branches: [exp/fuzz]
+  workflow_dispatch:
+    inputs:
+      seconds: { description: 'Fuzzing time per target', default: '1500' }
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: false   # a push must not kill a long run
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [json, json_compose, pack, volume, http_response]
+    env:
+      SECONDS_PER_TARGET: ${{ inputs.seconds || '180' }}   # push runs: change here
+      ASAN_OPTIONS: detect_leaks=1:allocator_may_return_null=0
+      ASAN_SYMBOLIZER_PATH: /usr/bin/llvm-symbolizer-18
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build clang libclang-rt-18-dev llvm-18
+          clang++ --version
+          ls -l /usr/bin/llvm-symbolizer-18
+      - name: Build
+        run: |
+          cmake -S tests/fuzz -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          cmake --build build-fuzz --target ${{ matrix.target }}_fuzz fuzz_seeds
+      - name: Seed corpus
+        run: |
+          build-fuzz/fuzz_seeds corpus
+          mkdir -p corpus/json
+          # Real game data as JSON seeds; libFuzzer keeps only inputs that add coverage.
+          find examples libraries docs -name '*.json' -size -8k | head -400 | while read -r f; do
+            cp "$f" "corpus/json/$(echo "$f" | md5sum | cut -c1-16).json"; done
+          ls corpus | while read -r d; do echo "$d: $(ls corpus/$d | wc -l) seeds"; done
+      - name: Fuzz
+        run: |
+          t=${{ matrix.target }}
+          dict=""
+          case $t in json|json_compose) dict=-dict=tests/fuzz/json.dict;; http_response) dict=-dict=tests/fuzz/http.dict;; esac
+          mkdir -p out work
+          # fork mode keeps going after a crash, so one run can report several distinct bugs.
+          set +e
+          build-fuzz/${t}_fuzz work corpus/$t $dict -fork=3 -ignore_crashes=1 -ignore_ooms=1 -ignore_timeouts=1 \
+            -max_total_time=$SECONDS_PER_TARGET -rss_limit_mb=2560 -malloc_limit_mb=1024 -timeout=25 -max_len=65536 \
+            -artifact_prefix=out/ 2>&1 | tee fuzz.log | grep -E '^#[0-9]+.*(cov|ft):|DONE|ERROR|SUMMARY|UNCAUGHT|runtime error' | head -400
+          echo "exit ${PIPESTATUS[0]}"
+          ls -la out
+          echo "artifacts: $(ls out | wc -l)" >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'DONE|^#[0-9]+' fuzz.log | tail -1 >> "$GITHUB_STEP_SUMMARY"
+      - name: Reproduce artifacts (stack per file)
+        if: always()
+        run: |
+          for f in out/*; do
+            [ -f "$f" ] || continue
+            echo "=== $f"
+            timeout 60 build-fuzz/${{ matrix.target }}_fuzz -rss_limit_mb=2560 -malloc_limit_mb=1024 -timeout=25 "$f" 2>&1 | tail -60
+          done > repro.log || true
+          head -c 200000 repro.log
+      - name: Minimize artifacts
+        if: always()
+        run: |
+          mkdir -p min
+          for f in out/*; do
+            [ -f "$f" ] || continue
+            timeout 120 build-fuzz/${{ matrix.target }}_fuzz -minimize_crash=1 -runs=3000 -rss_limit_mb=2560 -malloc_limit_mb=1024 \
+              -timeout=25 -exact_artifact_path="min/$(basename "$f")" "$f" > /dev/null 2>&1 || true
+          done
+          ls -la min
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: |
+            out/
+            min/
+            fuzz.log
+            repro.log
+            work/
+          retention-days: 14

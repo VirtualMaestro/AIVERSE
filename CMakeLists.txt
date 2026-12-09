@@ -7532,3 +7532,8 @@ if(TARGET aiversemcp AND AIVERSE_DESKTOP AND AIVERSE_MCP_ASSET_HISTORY)
         message(WARNING "Standalone MCP Asset History unavailable: install SQLite development files or use native Studio for tracked AI assets")
     endif()
 endif()
+
+option(AIVERSE_BUILD_FUZZERS "Build the libFuzzer targets in tests/fuzz (clang only)" OFF)
+if(AIVERSE_BUILD_FUZZERS)
+    add_subdirectory(tests/fuzz)
+endif()
