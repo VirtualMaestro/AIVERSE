@@ -73,7 +73,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC Debug: see the handoff. Not run: macOS, Android, web.",
+      "note": "Windows MSVC Debug and fork CI linux-gcc, linux-clang and linux-clang ASan+UBSan: see the handoff. Not run: macOS, Android, web.",
       "evidence": []
     },
     "dependencies": {
