@@ -2046,6 +2046,14 @@
       "api_paths": [
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
+    },
+    "unpack-path-traversal": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "unpack-path-traversal"
+      },
+      "api_paths": []
     }
   },
   "claims": []
