@@ -483,7 +483,11 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
             return spectraPreview(p);
         }});
 }
-Workspace::~Workspace() { if (buildThread_.joinable()) buildThread_.join(); }
+Workspace::~Workspace() {
+    // closing Studio must not wait for a running build: stop its process tree, the build thread then reads EOF
+    try { cancelBuild(); } catch (const std::exception&) {}   // a console-started run cannot be cancelled: wait as before
+    if (buildThread_.joinable()) buildThread_.join();
+}
 
 namespace {
 std::string shellQuote(const std::string& s) {

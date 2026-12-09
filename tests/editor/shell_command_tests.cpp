@@ -215,6 +215,26 @@ int main(int argc, char** argv) {
         require(ws.buildResult() == 3 && !ws.buildCancelled(), "the failed run keeps its exit code");
     }
 
+    // closing Studio during a build: destroying the Workspace cancels the run instead of waiting for it
+    {
+        Tree tree;
+        std::chrono::steady_clock::time_point closed;
+        {
+            Workspace ws;
+            ws.engineDir = dir.string();
+            ws.startCommand(quoted(self) + " --tree", "$ tree", "close-test");
+            std::string log;
+            for (int i = 0; i < 1000 && (log = ws.buildLog()).find('\n', log.find('\n') + 1) == std::string::npos; ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            require(log.find('\n', log.find('\n') + 1) != std::string::npos, "the closing run printed its process ids");
+            tree = openTree(log.substr(log.find('\n') + 1));
+            closed = std::chrono::steady_clock::now();
+        }
+        // the tree sleeps for minutes: returning this soon means the destructor cancelled it
+        require(std::chrono::steady_clock::now() - closed < std::chrono::seconds(10), "destroying the Workspace does not wait for the run");
+        requireTreeGone(tree);
+    }
+
     std::error_code ec;
     fs::remove_all(dir, ec);
     std::puts("shell_command_tests: OK");
