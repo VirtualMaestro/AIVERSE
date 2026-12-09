@@ -140,7 +140,7 @@ jobs:
           # (run 48244953694). lavapipe JIT frames symbolize as libLLVM, so LLVM is listed too.
           printf '%s\n' 'race:libvulkan_lvp' 'race:libgallium' 'race:libLLVM' 'deadlock:libLLVM' 'deadlock:libvulkan_lvp' 'deadlock:libgallium' > "$RUNNER_TEMP/tsan.supp"
           export TSAN_OPTIONS="$TSAN_OPTIONS:suppressions=$RUNNER_TEMP/tsan.supp"
-          J=4; [ "$SANITIZE" = thread ] && J=2   # TSan + software GPU: -j4 ran the runner out (exit 143, run 48244953694)
+          J=4; [ "$SANITIZE" = thread ] && J=2   # TSan + software GPU at -j4 ended in exit 143 (run 48244953694); suspected out of memory, -j2 run passed
           xvfb-run -a ctest --test-dir build/linux-release --output-on-failure -j$J -LE "$CTEST_GPU_LABELS" ${CTEST_RE:+-R "$CTEST_RE"} && exit 0
           status=$?
           if [ "${{ inputs.gdb }}" = "true" ]; then
