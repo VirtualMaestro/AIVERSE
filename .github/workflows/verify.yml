@@ -134,6 +134,10 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
           TSAN_OPTIONS: second_deadlock_stack=1:history_size=4
         run: |
+          # TSan: the software GPU drivers (lavapipe, Mesa gallium) race inside their own threads (night 2026-12-08/09:
+          # every report had both sides in the driver). Ignore them so the Vulkan/GL tests show engine races only.
+          printf '%s\n' 'called_from_lib:libvulkan_lvp' 'called_from_lib:libgallium' 'race:libvulkan_lvp' 'race:libgallium' > "$RUNNER_TEMP/tsan.supp"
+          export TSAN_OPTIONS="$TSAN_OPTIONS:suppressions=$RUNNER_TEMP/tsan.supp"
           xvfb-run -a ctest --test-dir build/linux-release --output-on-failure -j4 -LE "$CTEST_GPU_LABELS" ${CTEST_RE:+-R "$CTEST_RE"} && exit 0
           status=$?
           if [ "${{ inputs.gdb }}" = "true" ]; then
