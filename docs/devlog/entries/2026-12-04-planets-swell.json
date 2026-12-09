@@ -1,0 +1,42 @@
+{
+  "id": "2026-12-04-planets-swell",
+  "date": "2026-12-04",
+  "status": "done",
+  "branch": "main",
+  "system": "planets",
+  "author": null,
+  "title": "Корабли следуют за волнами океана",
+  "titleEn": "Ships follow the ocean swell",
+  "summary": "В трёхмерной сцене AIVERSE буй качается на волнах планетарного океана. Поставьте сцену на паузу и проследите за буем от гребня до впадины.",
+  "summaryEn": "Watch a buoy ride a planetary ocean in AIVERSE. Pause the 3D scene and follow the buoy from crest to trough.",
+  "body": [
+    "Переместите ползунок времени на 1,5 секунды, затем на 4,5. Слева показана высота буя по расчёту NEREID, справа — высота волны в той же точке по параметрам, которые получает рендерер океана.",
+    "Уменьшите амплитуду до нуля. Вода успокоится, и буй останется на среднем уровне моря."
+  ],
+  "bodyEn": [
+    "Move the time slider to 1.5 seconds, then to 4.5 seconds. The left reading shows the buoy height sampled by NEREID. The right reading uses the wave parameters sent to the ocean renderer at that point.",
+    "Set the amplitude to zero. The sea settles and the buoy stays at mean sea level."
+  ],
+  "verified": "В браузере проверили десять положений буя при первой и повторной загрузке. Расхождение двух расчётов высоты не превысило 0,006 мм.",
+  "verifiedEn": "Ten samples on first and repeat visits differed by at most 0.006 mm between the two height calculations.",
+  "limits": "Буй показывает высоту воды в одной точке. Крен и дифферент корабля в этой сцене не моделируются.",
+  "limitsEn": "The buoy samples one point on the water. This scene does not simulate ship roll or pitch.",
+  "links": [
+    {
+      "title": "Play Web",
+      "href": "https://chromealex.github.io/AIVERSE/demos/planet-swell/"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-04-planets-swell/wave-90.jpg",
+      "caption": "Буй через четверть периода.",
+      "captionEn": "The buoy a quarter of the way through the cycle."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-04-planets-swell/wave-270.jpg",
+      "caption": "Положение буя ещё через три секунды.",
+      "captionEn": "The buoy three seconds later."
+    }
+  ]
+}

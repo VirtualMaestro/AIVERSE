@@ -32,7 +32,7 @@ AIVERSE_VIVID_CREATOR_CAPTURE="$BUILD/ada-front.ppm" \
   --asset "$BUILD/ada-front/manifest.json"
 ```
 
-Set BUILD, SDK, ASSET and NATIVE on KINGSTON for this project. A decoder output or
+Set BUILD, SDK, ASSET and NATIVE for this project. A decoder output or
 package destination must not already exist. Interrupted decoder output is marked
 `.partial`; inspect/remove only that failed output before retrying.
 
@@ -95,7 +95,7 @@ body DNA, clothing, original RigLogic or skinning from the old head-only sample.
 
 `prepare_full_character.cjs` uses external packages `@gltf-transform/core@4.2.1`,
 `@gltf-transform/extensions@4.2.1`, `draco3dgltf@1.5.7` installed into a separate
-KINGSTON tooling directory. It decodes Draco offline because the native importer
+tooling directory. It decodes Draco offline because the native importer
 requires uncompressed geometry. The 7 meshes, 15 primitives, 5 skin palettes and
 16 texture images are retained; duplicate garment bone names are made unique.
 The face skin's own head bone becomes `vivid_face_head`. A parent frame uniformly
@@ -124,15 +124,13 @@ has 119916 position vertices; after importer skin-palette splitting Creator show
 125302 vertices. The full body is in its rest pose; complete rig animation and
 original facial solver parity have NOT been tested.
 
-All assets, package-lock, builds, provenance and captures are external under
-`/Volumes/KINGSTON/AIVERSE-builds/motionweave-vivid/full-character/`.
 No character asset or external dependency is vendored in the repository.
 
 ## Companion texture conversion (2026-11-20)
 
 Pass a final `source-maps` directory to `prepare_full_character.cjs` after the
 material JSON. It must contain the published `textures/*.png` paths from that
-JSON. Also install external `sharp@0.34.5` in TOOLING (on KINGSTON). With this
+JSON. Also install external `sharp@0.34.5` in TOOLING. With this
 argument the former uniform-cloth fallback is replaced by `bake_materials.cjs`:
 
 - Cloth: source mask channel blends authored linear colours, available textile
@@ -221,7 +219,7 @@ scalp barycentric deformation. Brows retain their named face morphs (46 on Ada);
 lashes already belong to the skinned facial mesh. All use the existing animation
 pose; no copied animation or independent clock is introduced.
 
-Test: `node tools/vivid-dna-import/test_attach_grooms.cjs <KINGSTON tooling dir>`.
+Test: `node tools/vivid-dna-import/test_attach_grooms.cjs <tooling dir>`.
 Checks bind preservation, rotation/nonuniform scale following, morph ownership,
 idempotence, cycle/skinned rejection and GLB hierarchy roundtrip.
 
@@ -240,3 +238,11 @@ are bind-world; lower-neck band is centered on world X0. Hands are retained by
 hand-joint ancestry. This is intended for an explicitly closed upper-body outfit,
 not a general clothes detector. Rebuild from original for another outfit, and
 regenerate external vertex-index/LOD sidecars after import topology changes.
+
+### Optional VIVID hair cards
+
+Run build_head_library.py with Python 3.11+, NumPy and Pillow. See docs/vivid-creator.md for pinned inputs and content paths. The offline builder samples skin triangles in eye-relative metres, propagates barycentric weights through the shape targets and generates a seeded RGBA atlas and five hairstyles. The renderer uses the existing Hair material. These assets do not require a groom runtime. Run tests/vivid/head_library.py and tests/vivid/hair_geometry.py on each ZIP.
+
+Long and waves on actors have 20 body joints plus 48 VividLock_ nodes. Preserve node names, hierarchy, skin weights and bind matrices when exporting. The head remains the parent of all guide nodes. Studio writes the animated guide translations in its private render pose. All five styles export longitudinal TANGENT vectors. Rebuild complete asset folders, including heads.bin, before previewing.
+
+Each identity has a 2048² sRGB colour atlas derived from the pinned MakeHuman diffuse image, a 4096² linear tangent normal and a 2048² linear metallic-roughness map. U runs down the face and V across it. The builder modifies the face region in the exported colour copy only. Use tests/vivid/skin_surface.py PACK --individual --colour PREVIOUS_PACK to compare with the shared-source diffuse release. Add --compare OTHER_PACK to check all 42 maps across actors and busts.

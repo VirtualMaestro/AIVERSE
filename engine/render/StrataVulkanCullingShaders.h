@@ -1,9 +1,13 @@
 #pragma once
+#include <string>
 // STRATA Stage 16.1 Vulkan diagnostic cluster selection. Complete GLSL450,
 // matched to GpuMetadataHeader/GpuPrimitive/GpuNode and GpuSelectedCluster.
 // This kernel only produces candidate ranges/counters; NO draw submission.
 // No CPU readback is used during rendering. Async readback is diagnostics only.
 namespace aiverse::render::strata {
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kVulkanGpuCulling = "";
+#else
 inline constexpr const char* kVulkanGpuCulling=R"GLSL(#version 450
 layout(local_size_x=64, local_size_y=1, local_size_z=1) in;
 
@@ -19,6 +23,7 @@ struct Selected {
 };
 layout(std430,set=0,binding=2) buffer SelectedRanges {Selected records[];} ranges;
 layout(std430,set=0,binding=3) buffer Counters {uint c[4];} counts;
+#if !defined(STRATA_COMPLETE_CASTER)
 struct IndexedCommand {
     uint indexCount, instanceCount, firstIndex;
     int vertexOffset;
@@ -36,6 +41,7 @@ layout(std430,set=0,binding=5) readonly buffer PreviousRefinement {
 layout(std430,set=0,binding=6) buffer NextRefinement {
     uint refined[];
 } temporalNext;
+#endif
 
 layout(push_constant) uniform Params {
     mat4 viewProjection;
@@ -146,6 +152,10 @@ void main(){
         invalid();return;
     }
     mat4 clip=params.viewProjection*instance.objectToWorld;
+    // The host enables this guard only for one instance. A failed bound
+    // sets invalid so the existing safety pass emits the whole original
+    // fallback (which is itself included in the certified cap).
+    uint emittedIndices=0u;
     for(uint r=0u;r<primitiveRoots;++r){
         uint stack[128];
         uint top=0u;
@@ -163,6 +173,7 @@ void main(){
             atomicAdd(counts.c[2],1u);
             if(node.resident==0u){invalid();return;}
             float threshold=params.thresholdPixels;
+#if !defined(STRATA_COMPLETE_CASTER)
             if(params.hysteresisFraction>0.0 &&
                params.temporalHasPrevious!=0u &&
                id<params.temporalNodeCount){
@@ -171,6 +182,7 @@ void main(){
                     ? (1.0-params.hysteresisFraction)
                     : (1.0+params.hysteresisFraction);
             }
+#endif
             bool refine=node.children!=0u &&
                 projectedError(clip,node)>threshold;
             if(refine){
@@ -185,17 +197,25 @@ void main(){
                     }
                 if(refine && top+node.children>128u){invalid();return;}
             }
+#if !defined(STRATA_COMPLETE_CASTER)
             if(params.hysteresisFraction>0.0 &&
                id<params.temporalNodeCount)
                 temporalNext.refined[id]=refine?1u:0u;
+#endif
             if(refine){
                 for(uint c=node.children;c>0u;--c)
                     stack[top++]=node.child+c-1u;
                 continue;
             }
+#if !defined(STRATA_COMPLETE_CASTER)
             if(params.frustumCull!=0u && outside(clip,node))continue;
+#endif
             if(node.count==0u || gpuFirstIndex>0xffffffffu-node.firstIndex){
                 invalid();return;
+            }
+            if(params.temporalReserved!=0u){
+                if(node.count%3u!=0u||node.count>params.temporalReserved-emittedIndices){invalid();return;}
+                emittedIndices+=node.count;
             }
             uint at=atomicAdd(counts.c[0],1u);
             if(at>=params.outputCapacity){
@@ -206,6 +226,7 @@ void main(){
                 gpuFirstIndex+node.firstIndex,node.count,node.material);
             ranges.records[at].second=uvec4(id,primitiveID,
                 node.firstIndex,0u);
+#if !defined(STRATA_COMPLETE_CASTER)
             // One-source uniform/material/transform contract is checked by
             // the (future) draw-route owner. The GPU only writes indices.
             indirect.draws[at].indexCount=node.count;
@@ -213,13 +234,32 @@ void main(){
             indirect.draws[at].firstIndex=gpuFirstIndex+node.firstIndex;
             indirect.draws[at].vertexOffset=int(params.reserved);
             indirect.draws[at].firstInstance=0u;
+#endif
         }
     }
 }
 )GLSL";
+#endif
+
+inline const char* vulkanCompleteCasterCullingShader(){
+#if defined(__EMSCRIPTEN__)
+    return "";
+#else
+    // Keep #version first for the buffer-push compiler.
+    static const std::string source=[](){
+        std::string s=kVulkanGpuCulling;
+        s.insert(s.find('\n')+1,"#define STRATA_COMPLETE_CASTER 1\n");
+        return s;
+    }();
+    return source.c_str();
+#endif
+}
 
 // Zero NEXT temporal state on GPU before traversal. Unvisited nodes must
 // be coarse (0), matching CPU SelectionOutput::refinedNodes behavior.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kVulkanTemporalReset = "";
+#else
 inline constexpr const char* kVulkanTemporalReset=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 layout(std430,set=0,binding=0) buffer NextRefinement {
@@ -231,11 +271,15 @@ void main(){
     if(id<params.count)nextState.refined[id]=0u;
 }
 )GLSL";
+#endif
 
 // Clear all indirect command slots on GPU before selection. This avoids a
 // large per-frame CPU zero upload and guarantees that entries beyond
 // producedCount are harmless (instanceCount=0). Invalid/overflow results
 // are additionally invalidated by the separate safety pass.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kVulkanIndirectClear = "";
+#else
 inline constexpr const char* kVulkanIndirectClear=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 struct IndexedCommand {
@@ -259,12 +303,16 @@ void main(){
     indirect.commands[id].firstInstance=0u;
 }
 )GLSL";
+#endif
 
 // A second GPU-only pass invalidates *all* GPU-authored commands on a
 // selection overflow or invalid metadata, without reading counters on CPU.
 // Each command slot is pre-zeroed; only produced records are potentially
 // nonzero. Submission remains opt-in until renderer material-state routing
 // and production image parity are proven.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kVulkanIndirectSafety = "";
+#else
 inline constexpr const char* kVulkanIndirectSafety=R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 struct IndexedCommand {
@@ -318,5 +366,6 @@ void main(){
     }
 }
 )GLSL";
+#endif
 
 } // namespace aiverse::render::strata

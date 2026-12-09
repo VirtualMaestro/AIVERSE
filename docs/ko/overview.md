@@ -1,8 +1,7 @@
 # AIVERSE — 상세 개요
 
 엔진의 모든 부분에 대한 참고 문서입니다: 구조, 빌드, 형식, 서브시스템, 플랫폼, 검증 상태.
-짧은 소개(엔진의 목적과 해결하는 문제)는 [README](../../README.ko.md)에 있습니다. 엔진 자체를 수정하는 에이전트를 위한 규칙은
-[AGENTS.md](../../AGENTS.md)에 있습니다.
+짧은 소개(엔진의 목적과 해결하는 문제)는 [README](../../README.ko.md)에 있습니다.
 
 ## 구조
 
@@ -148,7 +147,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
   "fillBase": false,             // true: fill the base up to baseSize (less to download)
   "base": ["maps/intro.json"],   // what must be in the base (besides the default: game.json, rules, lang, ui, atlases, first map)
   "order": ["maps/scena00*"],    // download order
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // mirrors in order
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // mirrors in order
   "autoDownload": true,          // download everything in the background right after start
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -445,7 +444,7 @@ audio.json 절에 있습니다. 개요:
 개든 텍스처 샘플 한 번으로 빛을 얻습니다. 단계: `off`, `low`(128² 맵, 한 프레임 걸러 갱신), `medium`(256²), `high`(+ 스페큘러가 있는 픽셀 단위
 광원 8개). 그림자와 마찬가지로 GPU에 따라 정해지며 수동으로는 `AIVERSE_LIGHTS=…`. 대전 중 프레임이 계속 예산을 넘으면 클라이언트는 조명과
 그림자를 단계적으로 낮추고(가장 무겁고 덜 눈에 띄는 것부터), 격렬한 전투가 끝나면 한 단계 되돌립니다. 메뉴에서 그림자를 직접 고르면 이 기능은
-꺼집니다(`AIVERSE_ADAPTIVE=off`).
+꺼집니다(`AIVERSE_ADAPTIVE=off`). 재질 단계도 단계에 포함됩니다(그림자와 조명의 최상위 단계 다음, 낮은 단계 이전). 30 fps보다 느린 프레임(36.7 ms 초과, 화면 지터에 10 % 여유)은 한 번도 더 빠르지 않았던 기기에서도 예산 초과로 간주되므로, 첫 프레임부터 15–25 fps인 휴대폰도 단계를 낮춥니다. 30 fps 화면 제한은 건드리지 않습니다. 메뉴에서 재질을 직접 고르면 적응도 꺼집니다.
 
 - **타입과 전투의 빛** — `view.light`(모닥불, 대장간, 빛나는 버섯), 사격·명중·폭발 섬광, 투사체 빛(`attackLight`, `projectileLight`,
   `hitLight`, `deathLight`), 능력의 빛(`abilityLights`, 기본적으로 색이 효과를 따름: 피해는 주황, 회복은 초록), 무거운 bloom 대신 `halo`
@@ -477,7 +476,6 @@ audio.json 절에 있습니다. 개요:
 - **`rules_schema`** — `part: "keys"`: 각 블록(`types.*.weapons[]`)에서 로더가 읽는 모든 키를 모든 게임에서 모은 것과, `docs/game-format.md`에
   없는 키. `part: "doc"`: 문서 자체.
 - 시뮬레이션 이벤트 `kEvTriggerFired`(도구와 표시 전용, 체크섬에 포함되지 않음).
-- 브랜치 `agent-mech-tools`.
 
 ## 포스트 이펙트
 
@@ -577,7 +575,7 @@ Release를 게시합니다:
 미리 빌드된 에디터와 도구는 **`builds`** 브랜치에 게시됩니다: `<platform>/AIVERSE-<version>-<commit>-<platform>.zip`(현재 `windows` x86_64와
 `macos` arm64, `linux` x86_64는 통합 담당자가 게시할 때). 안에는 해당 커밋의 엔진 소스(템플릿 `templates/`, `engine/assets`, `docs/` — MCP
 서버가 읽음)가 든 `AIVERSE/` 폴더와 프로그램이 든 `AIVERSE/bin/`이 있습니다. 패키징은 `tools/release/package_engine.py`, 게시는
-`tools/release/publish_builds.py`(AGENTS.md §8). Linux 패키지는 에디터 없이 `aiversemcp`와 `aiverse_headless`만 있을 수도 있습니다.
+`tools/release/publish_builds.py`. Linux 패키지는 에디터 없이 `aiversemcp`와 `aiverse_headless`만 있을 수도 있습니다.
 
 압축을 푼 폴더에서 MCP 서버 실행(봇 대전과 `balance_*`는 aiversemcp 안에서 돌아가므로 별도의 `aiverse_headless`가 필요 없음. 에디터는 선택이며,
 없으면 `--no-editor`):

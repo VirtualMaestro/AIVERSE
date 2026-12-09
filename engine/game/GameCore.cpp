@@ -1,5 +1,6 @@
 // Setup, commands, shared queries and state hashing for the generic RTS module.
 #include "Internal.h"
+#include "engine/gameplay/ConstructionGrid.h"
 #include "MatchChat.h"
 #include "engine/mechanics/WeaponCadence.h"
 #include "../data/JsonCompose.h"
@@ -29,6 +30,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     const Json mapRules = applyMapRules(baseRules, map);
     const Json& rulesJson = mapRules.isObject() ? mapRules : baseRules;
     rules_ = loadRules(rulesJson);
+    liveRulesBase_ = std::make_shared<const Json>(rulesJson);   // LivePatch rules tuning folds over this (Stage 33)
     sim.world().setResource<GameState>();
     // map generation (map "generate" / world body "generate"): deterministic, regenerated identically by every
     // client, the server arbiter and replays ("seed": "match" = the match seed). Maps without it are untouched.
@@ -191,7 +193,12 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (g.surf)   // planets: bodies above the cell threshold (MapHpaSphere.cpp)
         for (auto& t : rules_.types)
             if (t.speed.raw > 0 && !(t.layer & kLayerAir)) g.prepareHpaSphere(t.pathLayer);
+    registerLiveEdits(sim);   // before native modules: built-in component fields win
     native_.load(*this, sim, rulesJson, nativeDefinitions_);
+    // rules commands handled in C++ ("native": module id) need that module in nativeModules
+    for (const auto& d : script_->commands())
+        if (!d.native.empty() && !native_.loaded(d.native))
+            throw std::runtime_error("commands." + d.id + ".native: module '" + d.native + "' is not listed in rules nativeModules");
 }
 
 void GameCore::setupMap(Simulation& sim, const Json& map) {
@@ -593,8 +600,13 @@ void GameCore::footprintAt(const UnitType& t, Vec3 c, int& x0, int& y0, const Su
         x0 = g % S->W; y0 = g / S->W;   // a footprint inside one face is a plain rect of grid rows
         return;
     }
-    x0 = int((c.x - Fixed::fromInt(t.footprintW) / 2 + kHalf).floorInt());
-    y0 = int((c.z - Fixed::fromInt(t.footprintH) / 2 + kHalf).floorInt());
+    // Convert the lower corner to grid units, rounding ties towards the next cell.
+    const auto anchor = lib::gameplay::gridPlacement(
+        (c.x - Fixed::fromInt(t.footprintW) / 2 + kHalf).raw,
+        (c.z - Fixed::fromInt(t.footprintH) / 2 + kHalf).raw,
+        {Fixed::kOne}, {0, 0, t.footprintW, t.footprintH});
+    x0 = int(anchor->x);
+    y0 = int(anchor->z);
 }
 
 Vec3 GameCore::snapToFootprint(const UnitType& t, Vec3 p, const Surface* S) {
@@ -1312,6 +1324,13 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             break;
         case kCmdGather:
             if (t.gathers.empty()) break;
+            if (cmd.param == kGatherOnceParam) {
+                // Never reinterpret a stale exact-node request as field gather
+                // or an arbitrary Return order.
+                if (!o.target.valid() || !w.has<ResourceStock>(o.target)) break;
+                o.type = OrderType::Gather; o.param = kGatherOnceParam;
+                issue(sim, e, o, queue); break;
+            }
             if (o.target.valid() && w.has<ResourceStock>(o.target)) { o.type = OrderType::Gather; issue(sim, e, o, queue); }
             else if (o.target.valid()) { o.type = OrderType::Return; issue(sim, e, o, queue); }
             else { o.type = OrderType::Gather; o.target = kNullEntity; o.param = -1; issue(sim, e, o, queue); } // field at point

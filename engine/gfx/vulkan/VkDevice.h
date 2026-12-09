@@ -106,6 +106,8 @@ struct VTexture {
     int samples = 1; // multisampled render-only images cannot be bound as sampled textures
     TextureDimension dimension = TextureDimension::Texture2D;
     bool depth = false, renderTarget = false, generateMips = false, compressed = false, storage = false;
+    bool compareSampler = false;
+    bool depthReadback = false; // exact D32 transfer-source usage was admitted
 };
 
 struct VCompute {
@@ -114,6 +116,7 @@ struct VCompute {
     VkDescriptorSetLayout descriptorLayout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     bool bufferPushConstants = false,storageUniforms=false;
+    bool writesVertexInput=false;
     bool rayQuery = false;            // TextureResourcesRayQuery: TLAS at binding 17
     uint32_t bufferBindings = 4;
     uint32_t sampledBindings = 8;
@@ -250,10 +253,16 @@ public:
         gpuProps_.limits.maxComputeWorkGroupSize[0] >= 64; }
     bool supportsStorageTexture(PixelFormat,TextureDimension) const override;
     bool supportsStorageUniformCompute(uint32_t slots) const override;
+    bool supportsBufferPushConstantCompute(uint32_t slots) const override;
     ComputeHandle createCompute(const ComputeDesc&) override;
     void destroyCompute(ComputeHandle) override;
     bool beginCompute(ComputeHandle) override;
     void setComputeBuffer(int,BufferHandle) override;
+    bool supportsComputeGeometryRead() const override;
+    bool computeGeometryReadable(BufferHandle) const override;
+    bool computeVertexStreamReadable(BufferHandle) const override;
+    bool computeIndexStreamReadable(BufferHandle) const override;
+    bool bindComputeGeometryRead(int,BufferHandle) override;
     void setComputeTexture(int,TextureHandle) override;
     bool bindComputeStorageTexture(int,TextureHandle) override;
     void setComputeUniforms(const void*,size_t) override;
@@ -301,6 +310,9 @@ public:
     SamplerHandle createSampler(const SamplerDesc& desc) override;
     void destroySampler(SamplerHandle h) override;
     bool bindTextureView(int slot, TextureViewHandle view, SamplerHandle sampler = {}) override;
+    // Host GLSL defines (as the GL backend): GameClient's mobile switches (AIVERSE_HW_SHADOW,
+    // AIVERSE_NO_LIGHT_GRID) reach the SPIR-V programs too. Set before the pipelines that read them.
+    void setGlslPrelude(const std::string& defines) override { glslPrelude_ = defines; }
     ShaderHandle createShader(const ShaderDesc& d) override;
     // GLSL -> SPIR-V on a worker thread (compileProgram is thread-safe); the job's poll on the device
     // thread creates the modules. Renderer3D::warmModelPipelinesChecked uses it at load / publish.
@@ -321,6 +333,7 @@ public:
     void setPipelineCacheDirectory(const std::string& dir) { cacheDir_ = dir; }
     bool copyColor(TextureHandle from, TextureHandle to) override;
     bool readTextureAsync(TextureHandle, TextureReadbackDesc, TextureReadFn) override;
+    bool readDepthTextureAsync(TextureHandle, DepthReadFn) override;
     bool gpuHealthy() const override { return healthy_; }
     bool waitIdle() override;
     bool beginGpuScope(uint64_t tag) override;
@@ -365,6 +378,7 @@ public:
     void setViewport(const Rect& r) override;
     void setScissor(const Rect& r) override;
     void setPipeline(PipelineHandle p) override;
+    bool setPipelineChecked(PipelineHandle p) override;
     void setVertexBuffer(BufferHandle b, size_t offset) override;
     void setIndexBuffer(BufferHandle b, size_t offset) override;
     void setTexture(int slot, TextureHandle t) override;
@@ -373,6 +387,7 @@ public:
     void drawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t baseVertex, uint32_t instanceCount) override;
     void drawIndexedCanonical(uint32_t indexCount, uint32_t firstIndex,
                               int32_t baseVertex, uint32_t instanceCount) override;
+    bool drawIndexedChecked(uint32_t,uint32_t,int32_t,uint32_t,bool) override;
     bool supportsMultiDrawIndirect() const override { return multiDrawIndirect_; }
     bool drawIndexedIndirect(BufferHandle commands, size_t offset,
                              uint32_t drawCount, uint32_t stride) override;
@@ -580,6 +595,8 @@ private:
     // AIVERSE_VK_DEPS=narrow   render pass dependencies limited to the stages that really touch attachments
     // AIVERSE_VK_DEPTH_STORE=0 depth/stencil are not written back to memory after a pass
     bool gpuTiming_ = false, narrowDeps_ = false, depthStore_ = true;
+    int timingPassIndex_ = 0;   // AIVERSE_VK_GPU_TIMING: ordinal of the next ended pass in this frame
+    std::string glslPrelude_;   // setGlslPrelude: host #defines put in front of every graphics shader
     bool preUploadAllowed_ = false;   // updateTexture() inside a pass: upload via the pre-frame buffer
     double timestampNs_ = 1.0;
     uint64_t timestampMask_ = ~0ull;
@@ -710,10 +727,12 @@ private:
     std::array<uint32_t, kUniformSlots> uniformOffsets_{};
     bool descriptorsDirty_ = true;
     VkDescriptorSet currentSet_ = VK_NULL_HANDLE;
+    uint32_t currentSetShadowSlots_ = 0;   // shader shadow-sampler mask the current set's dummies were written for
     uint32_t activeComputeId_ = 0;
     std::array<TextureHandle,4> computeStorage_{};
     std::array<TextureHandle,12> computeSampled_{};
     std::array<BufferHandle,32> computeBuffers_{};
+    std::array<bool,32> computeGeometryReads_{};
     bool computeStateValid_ = false;
     std::vector<uint8_t> computeUniforms_;
 };

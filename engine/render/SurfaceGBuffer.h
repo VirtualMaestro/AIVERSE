@@ -129,7 +129,9 @@ inline bool injectModelGlsl(std::string& fs) {
     if (main == std::string::npos) return false;
     fs.insert(main + std::string(kGlslMainAnchor).size(), "\n    o_gbuffer = vec4(0.0);");
     return detail::insertBefore(fs, kSurfaceAnchor,
-        "if (!(m_uv1.y > 0.5 && m_uv1.y < 1.5)) o_gbuffer = aiverseGbufferEncode(n, rough, metallic);\n", main);
+        // VIVID materials (skin, eyes, hair: m_uv1.y > 1.5) take no screen-space reflection, like the forward
+        // model SSR (m_uv1.y < 0.5 only): roughness 1 in the G-buffer puts them past every SSR cutoff.
+        "if (!(m_uv1.y > 0.5 && m_uv1.y < 1.5)) o_gbuffer = aiverseGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough, metallic);\n", main);
 }
 
 // MSL fragment: fs_main returns AiverseGbufferOut; every `return X;` of its body becomes
@@ -166,7 +168,7 @@ inline bool injectModelMsl(std::string& msl) {
     const std::string marker = kSurfaceAnchor;
     const size_t local = rewritten.find(marker);
     if (local == std::string::npos) return false;
-    rewritten.insert(local, "if (!(m.uv1.y > 0.5 && m.uv1.y < 1.5)) aiverseGbuf_ = aiverseGbufferEncode(n, rough, metallic);\n");
+    rewritten.insert(local, "if (!(m.uv1.y > 0.5 && m.uv1.y < 1.5)) aiverseGbuf_ = aiverseGbufferEncode(n, m.uv1.y > 1.5 ? 1.0 : rough, metallic);\n");   // VIVID: no SSR (GLSL note)
     msl.replace(bodyOpen + 1, bodyClose - bodyOpen - 1, "\n    float4 aiverseGbuf_ = float4(0.0);" + rewritten);
     msl.replace(entry, std::string(kMslEntryAnchor).size(), "fragment AiverseGbufferOut fs_main(");
     msl.insert(entry, std::string("#define AIVERSE_SURFACE_GBUFFER 1\n") + kMslHelpers);
@@ -296,10 +298,10 @@ inline std::string prismaSsrBody(const std::string& ssr) {
 // Baked/probe GI and specialized BRDFs keep the invalid alpha sentinel.
 inline const char* kGlslIndirectDiffuseWrite = R"(
 #if AIVERSE_HDR && !defined(LIGHTMAP) && !defined(PROBES)
-    if (m_uv1.y >= 0.0 && m_uv1.y < 0.5 && m_uv1.z <= 0.0 && thin == 0.0 && ao >= 0.0 && ao <= 1.0 &&
+    if (m_uv1.y >= 0.0 && m_uv1.y < 0.5 && m_uv1.z <= 0.0 && aiverseLitDiffuse_.w == 0.0 && ao >= 0.0 && ao <= 1.0 &&
         base.a * v_tint.a >= 0.99 && u_fog.w >= 0.0 && all(greaterThanEqual(col, vec3(0.0))) &&
         all(lessThanEqual(col, vec3(65504.0)))) {
-        vec3 lobe = diff * amb * exp(-dist * u_fog.w);
+        vec3 lobe = aiverseLitDiffuse_.xyz * exp(-dist * u_fog.w);
         if (all(greaterThanEqual(lobe, vec3(0.0))) && all(lessThanEqual(lobe, vec3(65504.0))))
             o_indirectDiffuse = vec4(lobe, ao);
     }
@@ -307,10 +309,10 @@ inline const char* kGlslIndirectDiffuseWrite = R"(
 )";
 inline const char* kMslIndirectDiffuseWrite = R"(
 #if AIVERSE_HDR && !defined(LIGHTMAP) && !defined(PROBES)
-    if (m.uv1.y >= 0.0f && m.uv1.y < 0.5f && m.uv1.z <= 0.0f && thin == 0.0f && ao >= 0.0f && ao <= 1.0f &&
+    if (m.uv1.y >= 0.0f && m.uv1.y < 0.5f && m.uv1.z <= 0.0f && aiverseLitDiffuse_.w == 0.0f && ao >= 0.0f && ao <= 1.0f &&
         base.a * in.tint.a >= 0.99f && f.fog.w >= 0.0f && all(col >= float3(0.0f)) &&
         all(col <= float3(65504.0f))) {
-        float3 lobe = diff * amb * exp(-dist * f.fog.w);
+        float3 lobe = aiverseLitDiffuse_.xyz * exp(-dist * f.fog.w);
         if (all(lobe >= float3(0.0f)) && all(lobe <= float3(65504.0f)))
             aiverseIndirectDiffuse_ = float4(lobe, ao);
     }
@@ -325,7 +327,12 @@ inline bool injectIndirectDiffuseGlsl(std::string& fs, bool ordinaryBrdf) {
     const auto pos=fs.find(clear,at);
     if(pos==std::string::npos)return false;
     fs.insert(pos+clear.size()," o_indirectDiffuse = vec4(0.0,0.0,0.0,-1.0);");
-    return !ordinaryBrdf || detail::insertBeforeLineOf(fs,"col = rtsToneScene(col,",kGlslIndirectDiffuseWrite,pos);
+    if(!ordinaryBrdf)return true;
+    // The fogged output is shared with Unlit, but the BRDF locals only
+    // exist inside the lit branch. Carry its lobe and transmission together.
+    fs.insert(pos+clear.size()," vec4 aiverseLitDiffuse_ = vec4(0.0,0.0,0.0,-1.0);");
+    return detail::insertBeforeLineOf(fs,"} // lit material","    aiverseLitDiffuse_ = vec4(diff * amb, thin);\n",pos) &&
+           detail::insertBeforeLineOf(fs,"col = rtsToneScene(col,",kGlslIndirectDiffuseWrite,pos);
 }
 inline bool injectIndirectDiffuseMsl(std::string& msl, bool ordinaryBrdf) {
     const std::string decl="struct AiverseGbufferOut { float4 color [[color(0)]]; float4 gbuffer [[color(1)]]; };";
@@ -342,7 +349,11 @@ inline bool injectIndirectDiffuseMsl(std::string& msl, bool ordinaryBrdf) {
     while((cursor=msl.find(old,cursor))!=std::string::npos){
         msl.replace(cursor,old.size(),next);cursor+=next.size();++replaced;
     }
-    return replaced && (!ordinaryBrdf || detail::insertBeforeLineOf(msl,"col = rtsToneScene(col,",kMslIndirectDiffuseWrite,pos));
+    if(!replaced)return false;
+    if(!ordinaryBrdf)return true;
+    msl.insert(pos+clear.size()," float4 aiverseLitDiffuse_ = float4(0.0,0.0,0.0,-1.0);");
+    return detail::insertBeforeLineOf(msl,"} // lit material","    aiverseLitDiffuse_ = float4(diff * amb, thin);\n",pos) &&
+           detail::insertBeforeLineOf(msl,"col = rtsToneScene(col,",kMslIndirectDiffuseWrite,pos);
 }
 
 // Fourth MRT is available only in the native diffuse variant. The tag is

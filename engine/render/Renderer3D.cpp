@@ -1,12 +1,16 @@
+#include <utility>
+#include <atomic>
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
 #include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
+#include "MacroTileMeshShaders.h"
 #include "SelectionOutlineShaders.h"
 #include "Renderer3DMotionShaders.h"
 #include "Renderer3DReactiveShaders.h"
 #include "NereidWaterReflectionPolicy.h"
+#include "NereidRangeBatch.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -23,12 +27,19 @@ namespace {
 constexpr float kPi = 3.14159265358979f;
 
 struct DrawUniforms { float model[16]; float color[4]; float params[4]; float waterRipples[64]; float waterWakeShapes[64]; float waterWind[4]; float waterHydraulics[4]; float waterRapidColor[4]; float waterFlowRect[4]; };
+struct CompactRippleDrawUniforms {
+    float model[16],color[4],params[4],range[4];
+    float waterWind[4],waterHydraulics[4],waterRapidColor[4],waterFlowRect[4];
+};
+static_assert(sizeof(DrawUniforms)==NereidRippleAtlas::legacyUniformBytes);
+static_assert(sizeof(CompactRippleDrawUniforms)==NereidRippleAtlas::compactUniformBytes);
 struct FrameUniforms {
     float viewProj[16];
     float lightViewProj[16];
     float invViewProj[16];
     float sunDir[4], sunColor[4], skyColor[4], groundColor[4], fog[4], camPos[4], shadow[4], quality[4];
     float trace0[4], trace1[4], trace2[4], trace3[4];   // Shaders.h: traced terrain shadows + SSR
+    float sunFarViewProj[16], sunFar[4];   // Shaders.h: far sun cascade (setSunShadowCascade)
     // Read only by model shaders built with AIVERSE_REFLECTION_PROBES (ReflectionProbeShaders.h).
     float reflectionProbe[reflection_probe::kUniformVec4 * 4];
 };
@@ -36,6 +47,11 @@ void put3(float* d, float3 v, float w) { d[0] = v.x; d[1] = v.y; d[2] = v.z; d[3
 } // namespace
 
 // ============================== Renderer3D ==============================
+
+bool Renderer3D::mobileGlslBackend(const gfx::Device& dev) {
+    const gfx::Backend b = dev.info().backend;
+    return b == gfx::Backend::GLES3 || (b == gfx::Backend::Vulkan && gfx::isMobileGpu(dev.info().name));
+}
 
 ShadowQuality Renderer3D::defaultQualityFor(const gfx::Device& dev, bool mobile) {
     if (const char* q = std::getenv("AIVERSE_SHADOWS")) { // testing override: off|low|medium|high
@@ -109,6 +125,103 @@ bool Renderer3D::init(gfx::Device& dev) {
             litPipe_ = dev.createPipeline(mp);
             mp.blend = gfx::BlendMode::Alpha; mp.depthWrite = false;
             litBlendPipe_ = dev.createPipeline(mp);
+            const char* waveLod=std::getenv("AIVERSE_NEREID_WAVE_LOD");
+            waveLodDecision_=chooseNereidWaveLodForDevice(
+                parseNereidWaveLodMode(waveLod?waveLod:""),
+                mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
+            const char* opticsLod=std::getenv("AIVERSE_NEREID_OPTICS_LOD");
+            opticsLodDecision_=chooseNereidOpticsLodForDevice(
+                parseNereidWaveLodMode(opticsLod?opticsLod:""),
+                mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
+            gateNereidCombinedLod(waveLodDecision_,opticsLodDecision_,
+                                  nereidCombinedLodAccepted(dev.info().name));
+            const char* captureMode=std::getenv("AIVERSE_NEREID_CAPTURE_OPT");
+            captureDecision_=chooseNereidCaptureForDevice(
+                parseNereidWaveLodMode(captureMode?captureMode:""),
+                mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
+            if (mobileGlslBackend(dev) && !diagnosticMode) {
+                // Optional sibling of the ordinary transparent mesh pipeline (GLES and Vulkan on mobile GPUs).
+                const auto tryMobile=[&](bool waveLod,bool opticsLod) {
+                    const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
+                        (waveLod?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                        (opticsLod?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+                    auto desc=ls;
+                    desc.glslFragment=fs.c_str();
+                    desc.requireLinkedProgram=true;
+                    mobileBlendShader_=dev.createShader(desc);
+                    if(mobileBlendShader_.valid()){
+                        mp.shader=mobileBlendShader_;
+                        mobileBlendPipe_=dev.createPipeline(mp);
+                    }
+                    if(mobileBlendPipe_.valid())return true;
+                    // Startup transaction: no draws have used this shader.
+                    if(mobileBlendShader_.valid())dev.destroyShader(mobileBlendShader_);
+                    mobileBlendShader_={};
+                    return false;
+                };
+                const auto selected=selectNereidMobileLodProgram(
+                    waveLodDecision_.requestProgram,opticsLodDecision_.requestProgram,tryMobile);
+                mobileWaveLod_=selected.wave;
+                mobileOpticsLod_=selected.optics;
+                if(waveLodDecision_.requestProgram&&!mobileWaveLod_)
+                    std::fprintf(stderr,"[nereid] wave LOD experiment unavailable; using full waves\n");
+                if(opticsLodDecision_.requestProgram&&!mobileOpticsLod_)
+                    std::fprintf(stderr,"[nereid] optics LOD experiment unavailable; using full optics\n");
+                // Exact lite sibling for open-water packets (NereidMobileLite.h), same LOD defines.
+                const char* liteMode=std::getenv("AIVERSE_NEREID_MOBILE_LITE");
+                mobileLiteRequested_=nereidMobileLiteRequested(parseNereidMobileLiteMode(liteMode?liteMode:""),true,false);
+                if(mobileLiteRequested_&&mobileBlendPipe_.valid()){
+                    const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n#define AIVERSE_NEREID_MOBILE_LITE 1\n")+
+                        (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                        (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+                    auto desc=ls;
+                    desc.glslFragment=fs.c_str();
+                    desc.requireLinkedProgram=true;
+                    desc.label="NEREID mobile lite";
+                    mobileLiteShader_=dev.createShader(desc);
+                    if(mobileLiteShader_.valid()){
+                        auto litePipe=mp;litePipe.shader=mobileLiteShader_;
+                        mobileLitePipe_=dev.createPipeline(litePipe);
+                    }
+                    if(!mobileLitePipe_.valid()&&mobileLiteShader_.valid()){dev.destroyShader(mobileLiteShader_);mobileLiteShader_={};}
+                    std::fprintf(stderr,mobileLitePipe_.valid()?"[nereid] mobile lite program ready (wave LOD %d, optics LOD %d)\n":
+                                 "[nereid] mobile lite program unavailable; using the mobile program\n",int(mobileWaveLod_),int(mobileOpticsLod_));
+                }
+                const char* atlasMode=std::getenv("AIVERSE_NEREID_RIPPLE_ATLAS");
+                rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
+#ifndef __EMSCRIPTEN__
+                if(rippleAtlasRequested_&&mobileBlendPipe_.valid()&&dev.supports(gfx::PixelFormat::RGBA32F)&&dev.maxFragmentTextureSlots()>=8){
+                    const char* selectionMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_SELECTION");
+                    rippleSchedulerMode_=parseRippleSchedulerMode(selectionMode?selectionMode:"");
+                    rippleSchedulerAccepted_=rippleSchedulerAccepted(dev.info().name);
+                    const char* feedbackMode=std::getenv("AIVERSE_NEREID_RIPPLE_FEEDBACK");
+                    rippleFeedbackEnabled_=feedbackMode&&std::strcmp(feedbackMode,"1")==0;
+                    rippleSelectionRequested_=rippleSchedulerRequestsProgram(rippleSchedulerMode_,rippleSchedulerAccepted_);
+                    if(rippleSelectionRequested_)rippleSelectionKernel_=createNereidRippleSelection(dev);
+                    rippleSelectionShader_=rippleSelectionKernel_.valid();
+                    const char* cullMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_CULL");
+                    rippleGpuCullRequested_=cullMode&&std::strcmp(cullMode,"1")==0;
+                    if(rippleGpuCullRequested_&&!rippleSelectionShader_)rippleGpuCullKernel_=createNereidRippleCull(dev);
+                    rippleGpuCullShader_=rippleGpuCullKernel_.valid();
+                    const std::string vs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n")+ls.glslVertex;
+                    const std::string fs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
+                        (rippleGpuCullShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_CULL 1\n":"")+
+                        (rippleSelectionShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_SELECTION 1\n":"")+
+                        (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                        (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+                    auto desc=ls;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();
+                    desc.textureSlots=rippleSelectionShader_?10:(rippleGpuCullShader_?9:8);desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
+                    rippleAtlasShader_=dev.createShader(desc);
+                    if(rippleAtlasShader_.valid()){
+                        auto atlasPipe=mp;atlasPipe.shader=rippleAtlasShader_;
+                        rippleAtlasPipe_=dev.createPipeline(atlasPipe);
+                    }
+                    if(!rippleAtlasPipe_.valid()&&rippleAtlasShader_.valid()){
+                        dev.destroyShader(rippleAtlasShader_);rippleAtlasShader_={};
+                    }
+                }
+#endif
+            }
 
             gfx::PipelineDesc sp;
             sp.shader = shadowShader_;
@@ -229,6 +342,7 @@ bool Renderer3D::requestPlanarReflectionColorReadback(
 }
 
 void Renderer3D::shutdown() {
+    macroInspectedTiers_.clear();macroInspectedModel_=nullptr;
     if (!dev_) return;
     checkGpuDevice(*dev_);
     releaseRayTracedReflections();   // RT material tables (deferred buffer destruction)
@@ -238,11 +352,16 @@ void Renderer3D::shutdown() {
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
+    if(!macroTileScratch_.shutdown(*dev_))
+        throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
+    macroReplayViewScheduler_.clear();
     // Successful full-device idle is required when shader cache generations
     // are still pending. Failed completion cannot silently discard them.
     if(programRetirement_ && !programRetirement_->drain())
         throw std::runtime_error(
             "Renderer3D shutdown: pending GPU shader/pipeline completion");
+    gpuHiZ_.releaseAfterIdle(*dev_);
+    gpuHiZEarly_={};gpuHiZReplay_.clear();gpuHiZRetests_=0;
     gpuModelCommands_.release(*dev_);
     persistentCull_.release(*dev_);
     if (shadowCompareView_.valid()) dev_->destroyTextureView(shadowCompareView_);
@@ -309,8 +428,16 @@ void Renderer3D::shutdown() {
     if (objectMotionReactiveBakedShader_.valid()) dev_->destroyShader(objectMotionReactiveBakedShader_);
     objectMotionReactiveSkinPipeline_ = {}; objectMotionReactiveSkinShader_ = {};
     objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
+    // Release per-view custom leases after the confirmed idle barrier.
+    // Leave unrelated model submission teardown to its existing owner.
+    custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motionReactiveDraws_.clear();
     displayDraws_.clear();
+    macroOpaqueTilePass_={};
     shutdownModels();
     lights.shutdown();
     lights.setTargetRetirement(nullptr);
@@ -319,6 +446,8 @@ void Renderer3D::shutdown() {
     shutdownReflectionProbes();
     retireRenderTargets(shadowMap_);
     shadowMap_={};
+    retireRenderTargets(farShadowMap_);
+    farShadowMap_={}; farShadowSize_=0; farShadowActive_=farRenderThisFrame_=farSampleValid_=false;
     if(lineVB_.valid())dev_->destroyBuffer(lineVB_);
     if(triVB_.valid())dev_->destroyBuffer(triVB_);
     lineVB_=triVB_={};
@@ -343,12 +472,22 @@ void Renderer3D::shutdown() {
     if (sceneSelectionEdgeShader_.valid())
         dev_->destroyShader(sceneSelectionEdgeShader_);
     sceneSelectionEdgeShader_={};
-    for (auto p : {litPipe_, litBlendPipe_, shadowPipe_, linePipe_, triPipe_})
+    for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
+    for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
+    macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
+    destroyRippleAtlasPoolAfterIdle();
+    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, mobileLitePipe_, rippleAtlasPipe_, nereidDualReflectionPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
-    for (auto s : {litShader_, shadowShader_, colorShader_})
+    for (auto s : {litShader_, mobileBlendShader_, mobileLiteShader_, rippleAtlasShader_, nereidDualReflectionShader_, shadowShader_, colorShader_})
         if(s.valid())dev_->destroyShader(s);
-    litPipe_=litBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
-    litShader_=shadowShader_=colorShader_={};
+    mobileLitePipe_={};mobileLiteShader_={};mobileLiteRequested_=packLiteRipples_=false;
+    litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
+    litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
+    rippleAtlasShader_={};rippleAtlasPipe_={};rippleAtlasRequested_=false;rippleAtlasStats_={};
+    nereidDualReflectionShader_={};nereidDualReflectionPipe_={};nereidDualReflectionAttempted_=nereidDualReflectionPipelineReady_=false;
+    nereidTaggedReflectionSeen_=nereidDualReflectionWarm_=false;
+    mobileWaveLod_=mobileOpticsLod_=false;
+    waveLodDecision_={};opticsLodDecision_={};captureDecision_={};captureTransferStats_={};
     shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
         throw std::runtime_error(
@@ -462,7 +601,11 @@ void Renderer3D::setPresentationTime(float seconds) {
 }
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
+    rippleSchedulerLoad_={};waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     visibilityMask_ = ~0u;
     if(dev_)checkGpuDevice(*dev_);
     // Atlas identity is per VIEW, never inherited by a different camera.
@@ -624,6 +767,8 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     camFwd_ = normalize(cam.target - camPos_);
     cam_ = cam;
     ssrThisFrame_ = false;
+    captureTransferStats_={};
+    macroSlabCaptureReady_=false;macroSlabDraws_=0;
     reflectionPlaneValid_ = false;
     reflectionPlaneY_ = 0.f;
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
@@ -633,6 +778,28 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
+    macroTileDemandCollector_.clear(); // never carry another view's demands
+    const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
+    macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
+    const char* surfaceRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY");
+    setMacroSurfaceRay(surfaceRay&&std::strcmp(surfaceRay,"1")==0);
+    const char* adaptiveRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_ADAPTIVE");
+    setMacroSurfaceRayAdaptive(adaptiveRay&&std::strcmp(adaptiveRay,"1")==0);
+    const char* temporalRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL");
+    setMacroSurfaceRayTemporal(temporalRay&&std::strcmp(temporalRay,"1")==0);
+    const char* historyRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_HISTORY");
+    setMacroSurfaceRayHistory(historyRay&&std::strcmp(historyRay,"1")==0);
+    macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
+    std::fill(macroInspectedTiers_.begin(),macroInspectedTiers_.end(),std::array<uint64_t,4>{});
+    macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
+    macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
+#if !defined(NDEBUG)
+    markupOpaqueRequest_={};markupOpaqueResult_.reset();
+#endif
+    macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
+    macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
@@ -642,6 +809,10 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     modelSubmitted_.clear();
     modelSubmissionTruncated_=false;
     modelSubmissionMainEncoded_=false;
+    // Explicit diagnostic/native-size opt-in for existing hosts. No local
+    // scene composition is enabled; never change resolution or depth here.
+    if(const char* demand=std::getenv("AIVERSE_MACRO_TILE_DEMANDS");demand&&std::strcmp(demand,"1")==0)
+        beginMacroTileDemandCollection();
     lodDebugSample_ = {}; // selected instance is tracked per viewport beginScene
     modelLodReport_.clear(); // per-draw LOD report is per beginScene too
     // ModelItem pointers are valid only within this scene; never reuse their
@@ -653,6 +824,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     geometryStats_ = {}; profile_ = {}; geometryMainView_ = true;
     Camera shadowCamera = cam; shadowCamera.jitter = {};
     computeShadowMatrix(shadowCamera, aspect);
+    computeFarShadowMatrix(shadowCamera);
     geometryShadowSize_=shadowSize_;
     lights.begin(cam, aspect);
     // A probe bake this frame needs the models around the probes, not only those the camera sees.
@@ -679,9 +851,26 @@ void Renderer3D::discardSceneSubmission() noexcept {
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
     custom_.clear();customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
+    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
+    std::fill(macroInspectedTiers_.begin(),macroInspectedTiers_.end(),std::array<uint64_t,4>{});
+    macroTileDemandCollector_.clear();macroAutoDetail_=false;macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};
+    macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
+    setMacroSurfaceRay(false);setMacroSurfaceRayAdaptive(false);setMacroSurfaceRayTemporal(false);setMacroSurfaceRayHistory(false);
+    macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
+    macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
+#if !defined(NDEBUG)
+    markupOpaqueRequest_={};markupOpaqueResult_.reset();
+#endif
+    macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
+    macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     materialStateIds_.clear();materialHashCandidates_.clear();
     materialRepresentatives_.clear();materialItemIds_.clear();
     modelStats_={};geometryStats_={};
@@ -721,14 +910,120 @@ void Renderer3D::computeShadowMatrix(const Camera& cam, float aspect) {
         minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
     }
     // texel snapping keeps shadow edges stable while the camera pans
-    float size = std::max(maxX - minX, maxY - minY) + 2.0f;
+    float size = std::max(maxX - minX, maxY - minY) + shadowLateralPadding_;
     float texel = size / float(std::max(shadowSize_, 16));
     shadowTexelWorld_ = texel;
     shadowExtent_ = size;
     float cx = std::floor((minX + maxX) * 0.5f / texel) * texel, cy = std::floor((minY + maxY) * 0.5f / texel) * texel;
     mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
-                            -maxZ - 40.0f, -minZ + 10.0f, dev_->info().clipDepthZeroToOne);
+                            -maxZ - shadowNearPadding_, -minZ + shadowFarPadding_, dev_->info().clipDepthZeroToOne);
     lightViewProj_ = proj * view;
+}
+
+bool Renderer3D::setSunShadowCascade(float farRadius, int size) {
+    if (!std::isfinite(farRadius) || farRadius <= 0.0f) {
+        farShadowRadius_ = 0.0f; farShadowActive_ = farRenderThisFrame_ = farSampleValid_ = false;
+        return true;
+    }
+    if (!dev_ || dev_->maxFragmentTextureSlots() <= kSunFarShadowSlot) return false;
+    size = std::clamp(size, 512, 8192);
+    if (!farShadowMap_.valid() || farShadowSize_ != size) {
+        gfx::TextureDesc td;
+        td.width = td.height = size;
+        td.format = gfx::PixelFormat::Depth;
+        td.renderTarget = true;
+        td.compare = false;
+        td.filter = gfx::Filter::Nearest;
+        td.label = "sun shadow far cascade";
+        auto replacement = dev_->createTexture(td);
+        if (!replacement.valid()) return false;
+        retireRenderTargets(farShadowMap_);
+        farShadowMap_ = replacement;
+        farShadowSize_ = size;
+        farSampleValid_ = false;
+    }
+    if (std::min(farRadius, 20000.0f) != farShadowRadius_) farSampleValid_ = false;
+    farShadowRadius_ = std::min(farRadius, 20000.0f);
+    return true;
+}
+
+// The far cascade covers a square of 2 * radius around a point half a radius ahead of the eye
+// (flattened view direction), so the map spends its texels where the camera looks.
+void Renderer3D::computeFarShadowMatrix(const Camera& cam) {
+    farShadowActive_ = farRenderThisFrame_ = false;
+    if (farShadowRadius_ <= 0.0f || !farShadowMap_.valid() || farShadowSize_ <= 0 || !dev_ ||
+        quality_ == ShadowQuality::Off || cam.ortho) return;   // independent of setShadowBounds (the near map)
+    const float R = farShadowRadius_;
+    const float3 eye = cam.eye();
+    float3 fwd = cam.target - eye;
+    fwd.y = 0.0f;
+    const float fl = length(fwd);
+    fwd = fl > 1e-4f ? fwd * (1.0f / fl) : float3{0, 0, 1};
+    const float3 center = eye + fwd * (R * 0.5f);
+    const float halfH = std::max(R * 0.35f, 150.0f);
+    const float3 L = normalize(lighting.sunDir);
+    const float3 up = std::fabs(L.y) > 0.99f ? float3{0, 0, 1} : float3{0, 1, 0};
+    const mat4 view = mat4::lookAt(center + L * 60.0f, center, up);
+    float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f, minZ = 1e30f, maxZ = -1e30f;
+    for (int i = 0; i < 8; ++i) {
+        const float3 c = center + float3{(i & 1) ? R : -R, (i & 2) ? halfH : -halfH, (i & 4) ? R : -R};
+        const float3 p = view.transformPoint(c);
+        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
+        minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
+    }
+    const float size = std::max(maxX - minX, maxY - minY) + 2.0f;
+    const float texel = size / float(farShadowSize_);
+    const float cx = std::floor((minX + maxX) * 0.5f / texel) * texel, cy = std::floor((minY + maxY) * 0.5f / texel) * texel;
+    const float zn = -maxZ - 600.0f, zf = -minZ + 10.0f;   // casters up to 600 m towards the sun
+    const mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
+                                  zn, zf, dev_->info().clipDepthZeroToOne);
+    farLightViewProj_ = proj * view;
+    farShadowTexelWorld_ = texel;
+    farShadowDepthRange_ = std::max(zf - zn, 1.0f);
+    farShadowActive_ = true;
+    farRenderThisFrame_ = !farSampleValid_ || dot(L, farSampleSunDir_) < 0.99999f ||
+                          ++farFramesSince_ >= farRefreshFrames_;
+}
+
+void Renderer3D::renderFarSunShadow() {
+    if (!farShadowActive_ || !farRenderThisFrame_ || !farShadowMap_.valid() || quality_ == ShadowQuality::Off) return;
+    const mat4 savedLVP = lightViewProj_;
+    const bool savedAux = auxiliaryModelPass_;
+    lightViewProj_ = farLightViewProj_;
+    geometryShadowSize_ = farShadowSize_;
+    farShadowPass_ = true;
+    gfx::PassDesc sp;
+    sp.depthTarget = farShadowMap_;
+    sp.clearColorEnabled = false;
+    sp.clearDepthEnabled = true;
+    dev_->beginPass(sp);
+    dev_->setViewport({0, 0, farShadowSize_, farShadowSize_});
+    dev_->setPipeline(shadowPipe_);
+    uploadFrameUniforms(true);
+    for (auto& it : items_) {
+        if (it.flags & (kDrawNoCastShadow | kDrawUnlit) || it.color.w < 0.99f) continue;
+        DrawUniforms u{};
+        std::memcpy(u.model, it.model.m, sizeof u.model);
+        dev_->setUniforms(0, &u, sizeof u);
+        dev_->setVertexBuffer(it.mesh->vb);
+        dev_->setIndexBuffer(it.mesh->ib);
+        dev_->drawIndexed(it.mesh->indexCount);
+        ++drawCalls_;
+    }
+    auxiliaryModelPass_ = true;   // per-item re-cull against the far frustum, no Strata sun packets
+    renderModels(0);
+    auxiliaryModelPass_ = savedAux;
+    dev_->endPass();
+    farShadowPass_ = false;
+    lightViewProj_ = savedLVP;
+    geometryShadowSize_ = shadowSize_;
+    farSampleViewProj_ = farLightViewProj_;
+    farSampleTexel_ = farShadowTexelWorld_;
+    farSampleDepthRange_ = farShadowDepthRange_;
+    farSampleSunDir_ = normalize(lighting.sunDir);
+    farSampleValid_ = true;
+    farFramesSince_ = 0;
 }
 
 void Renderer3D::drawMeshSnapshot(const Mesh& mesh,const mat4& model,float4 color,
@@ -753,8 +1048,11 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         const std::array<float4,16>& ripples,
         uint32_t firstIndex,uint32_t indexCount,
         const std::array<float4,16>& wakeShapes,float4 wind,
-        float4 hydraulics,float4 rapidColor,NereidFlowBinding flow) {
+        float4 hydraulics,float4 rapidColor,NereidFlowBinding flow,NereidRangeBounds bounds,NereidRippleSelectionQuery rippleSelection,float discMorph) {
     if(!flow.validForReplay())return;
+    discMorph=std::isfinite(discMorph)?std::clamp(discMorph,0.f,1.f):0.f;
+    if(color.w>=.99f||indexCount||firstIndex||bounds.valid)discMorph=0.f;
+    if(rippleSelection.deferred&&!rippleSelection.canDefer())rippleSelection.deferred=false;
     drawMesh(mesh,model,color,kDrawNoCastShadow|kDrawWaterSurface,
              specular,refraction);
     if(geometryPacketTap_ && !suppressGeometryTap_) {
@@ -766,6 +1064,9 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         packet.ripples=ripples;packet.wakes=wakeShapes;packet.wind=wind;
         packet.hydraulics=hydraulics;packet.rapidColor=rapidColor;
         packet.waterFlow=flow;
+        packet.waterBounds=bounds;
+        packet.rippleSelection=rippleSelection;
+        packet.waterDiscMorph=discMorph;
         packet.firstIndex=firstIndex;packet.indexCount=indexCount;
         geometryPacketTap_(packet);
     }
@@ -776,8 +1077,14 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         items_.back().waterHydraulics=hydraulics;
         items_.back().waterRapidColor=rapidColor;
         items_.back().waterFlow=std::move(flow);
+        items_.back().waterBounds=bounds;
+        items_.back().rippleSelection=std::move(rippleSelection);
+        items_.back().waterDiscMorph=discMorph;
         items_.back().waterFirstIndex=firstIndex;
         items_.back().waterIndexCount=indexCount;
+        // Opaque draws and hosts without the optional program cannot defer.
+        if(color.w>=.99f||!nereidRippleSelectionRequested())
+            materializeDeferredRipplePacket(items_.back());
     }
 }
 
@@ -838,7 +1145,18 @@ void Renderer3D::circleXZ(float3 c, float r, uint32_t col, int seg, float y) {
     }
 }
 
-void Renderer3D::uploadFrameUniforms(bool forShadow) {
+static float shadowTapOverride() {
+    static const float tapsOverride = [] { const char* e = std::getenv("AIVERSE_SHADOW_TAPS"); return e ? float(std::atof(e)) : 0.0f; }();
+    return tapsOverride;
+}
+
+bool Renderer3D::mobileSingleCompare() const {
+    return dev_ && mobileGlslBackend(*dev_) &&
+        mobileShadowFilter_ && quality_ == ShadowQuality::Low &&
+        !(shadowTapOverride() > 0.f) && !lights.hasStaticLightGrid();
+}
+
+void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     FrameUniforms f{};
     std::memcpy(f.viewProj, viewProj_.m, sizeof f.viewProj);
     std::memcpy(f.lightViewProj, lightViewProj_.m, sizeof f.lightViewProj);
@@ -882,9 +1200,9 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
         float radiusWorld = std::max(lighting.shadowSoftness, shadowTexelWorld_ * 1.5f);
         // Low (4 fixed taps): a wide radius would show 4 offset copies, keep it around two texels
         if (quality_ == ShadowQuality::Low) radiusWorld = std::min(radiusWorld, shadowTexelWorld_ * 2.0f);
-        f.quality[2] = radiusWorld / std::max(shadowExtent_, 1.0f);
+        f.quality[2] = radiusWorld / std::max(shadowExtent_, .01f);
         // Keep receiver displacement tied to resolution, not penumbra width: thin folds must not detach.
-        f.quality[3] = shadowTexelWorld_ * 1.5f;
+        f.quality[3] = shadowTexelWorld_ * shadowNormalBiasTexels_;
     }
     // Fractional tap count encodes temporal PCSS sampling without changing U1 layout.
     // This flag is active only for the HDR ScreenLighting TAA path; static PCF stays stable elsewhere.
@@ -894,17 +1212,47 @@ void Renderer3D::uploadFrameUniforms(bool forShadow) {
         f.quality[0] = (quality_ == ShadowQuality::High ? 12.0f : 8.0f) + 0.75f;   // Shaders.h: fixed disk
     else if (mobileShadowFilter_ && quality_ == ShadowQuality::Low)
         f.quality[0] = 1.0f;   // one bilinear compare: Adreno 610 at 720p 65 -> 50 ms a frame against 4 taps
-    static const float tapsOverride = [] { const char* e = std::getenv("AIVERSE_SHADOW_TAPS"); return e ? float(std::atof(e)) : 0.0f; }();
+    const float tapsOverride = shadowTapOverride();
     if (tapsOverride > 0) f.quality[0] = tapsOverride;   // testing: 1 = one bilinear compare, 4 = fixed 4 taps, 8.75 = fixed 8-tap disk
     f.quality[1] = quality_ == ShadowQuality::Off || forShadow ? 0.0f : lighting.shadowContactHardening ? 2.0f : 1.0f;
     // Active reflection probes (count 0 while the probes themselves are captured: one bounce, no feedback).
     if (!forShadow && !probeBakePass_) std::memcpy(f.reflectionProbe, probeUniforms_.data(), sizeof f.reflectionProbe);
+    {   // far sun cascade: x on, y depth bias, z filter radius (far uv), w normal offset (world)
+        std::memcpy(f.sunFarViewProj, farSampleViewProj_.m, sizeof f.sunFarViewProj);
+        const bool far = farShadowActive_ && farSampleValid_ && !forShadow && !probeBakePass_ &&
+                         quality_ != ShadowQuality::Off && f.quality[1] > 0.0f;
+        const float texel = farSampleTexel_, extent = texel * float(std::max(farShadowSize_, 1));
+        f.sunFar[0] = far ? 1.0f : 0.0f;
+        f.sunFar[1] = 1.5f * texel / farSampleDepthRange_;
+        f.sunFar[2] = std::clamp(lighting.shadowSoftness, texel * 1.5f, texel * 3.0f) / std::max(extent, 1.0f);
+        f.sunFar[3] = texel * 1.5f;
+    }
     static const bool noSample = [] { const char* e = std::getenv("AIVERSE_SHADOW_SAMPLE"); return e && *e == '0'; }();
     if (noSample) f.quality[1] = 0.0f;   // testing: the shadow pass runs, the lit shaders do not read it
     dev_->setUniforms(1, &f, sizeof f);
+    if(snapshot) {
+        static_assert(sizeof f<=4096);
+        std::memcpy(snapshot->bytes.data(),&f,sizeof f);
+        snapshot->size=sizeof f;snapshot->fence=dev_->gpuSubmissionFence();
+        snapshot->shadow=shadowMap_;snapshot->hardwareCompare=hwShadowCompare_;
+    }
+}
+
+bool Renderer3D::rebindCustomSunFrame(const CustomSunFrame& snapshot) {
+    if(!dev_||!macroTileActiveViewEpoch_||!snapshot.fence||
+       snapshot.fence!=dev_->gpuSubmissionFence()||snapshot.size!=sizeof(FrameUniforms)||
+       snapshot.shadow!=shadowMap_||snapshot.hardwareCompare!=hwShadowCompare_||
+       !dev_->gpuHealthy())return false;
+    dev_->setUniforms(1,snapshot.bytes.data(),snapshot.size);
+    bindShadowMap(0);
+    return dev_->gpuHealthy();
 }
 
 void Renderer3D::bindShadowMap(int slot) {
+    // Far cascade slot: always bound on devices that have it (the near map stands in while the
+    // cascade is off; the shaders read it only when U1.sunFar.x is set).
+    if (shadowMap_.valid() && dev_->maxFragmentTextureSlots() > kSunFarShadowSlot)
+        dev_->setTexture(kSunFarShadowSlot, farShadowMap_.valid() ? farShadowMap_ : shadowMap_);
     if (!hwShadowCompare_ || !shadowMap_.valid()) { dev_->setTexture(slot, shadowMap_); return; }
     if (!shadowCompareSampler_.valid()) {
         gfx::SamplerDesc sd;
@@ -1008,6 +1356,8 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addBuffer(sceneSelectionTriangle_);
     addBuffer(blitVB_);
     addBuffer(indirectCommands_);
+    macroTileScratch_.enumerate([&](gfx::TextureHandle h){addTexture(h,nullptr);},
+                                [&](gfx::BufferHandle h){addBuffer(h);});
     out.pendingMotionKnownBytes=motionRetirementStats().knownPendingBytes;
     // Add each mutually exclusive owner exactly once. These owners allocate
     // RHI handles directly; they never include external Model/Material
@@ -1031,8 +1381,11 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
                  out.persistentUploadKnownBytes);
     addOwner(persistentCull_.ownedGpuMemoryStats(*dev_),
              out.persistentCullKnownBytes);
+    uint64_t hiZBytes=0;
+    addOwner(gpuHiZ_.memory(*dev_),hiZBytes);
     addOwner(gpuModelCommands_.ownedGpuMemoryStats(*dev_),
              out.gpuAuthoredKnownBytes);
+    out.gpuAuthoredKnownBytes=GpuOwnedMemoryCounter::saturatingAdd(out.gpuAuthoredKnownBytes,hiZBytes);
     // Exclusions: external asset Model meshes/textures, geometry upload
     // pools not directly owned by this renderer, transient Metal/GL
     // driver allocations, pipelines/shaders, and PRISMA-owned targets.
@@ -1216,10 +1569,17 @@ void Renderer3D::renderCurrentFrameReactiveMask(
     // Water sheets and other immediate MeshVertex draws use DrawItem
     // rather than ModelItem. Their opacity is part of DrawItem::color;
     // the reactive pass reuses those same GPU buffers and transforms.
-    const auto meshReactiveEligible = [](const DrawItem& item) {
-        return item.mesh && item.mesh->vb.valid() &&
-            item.mesh->ib.valid() && item.mesh->indexCount &&
-            item.color.w > 0.001f && item.color.w < 0.99f;
+    const auto meshReactiveEligible = [this](const DrawItem& item) {
+        if(!item.mesh || !item.mesh->vb.valid() || !item.mesh->ib.valid() ||
+           !item.mesh->indexCount || !(item.color.w>0.001f && item.color.w<0.99f))
+            return false;
+        if(!(item.flags&kDrawWaterSurface))return true;
+        if(!item.waterFlow.validForReplay())return false;
+        if(item.waterIndexCount &&
+           (item.waterFirstIndex>item.mesh->indexCount ||
+            item.waterIndexCount>item.mesh->indexCount-item.waterFirstIndex))return false;
+        return !nereidRangeCullingEnabled_ ||
+            nereidRangeVisible(item.waterBounds,item.model,viewProj_,clipDepthZeroToOne());
     };
     bool meshReactiveNeeded = false;
     for (const auto& item : items_)
@@ -1352,7 +1712,7 @@ void Renderer3D::renderCurrentFrameReactiveMask(
                                           motion_shaders::kDeformedMSL;
         const std::string glsl = reactive_shaders::animatedVertexGlsl(vertex,baked);
         const std::string msl = reactive_shaders::animatedMsl(vertexMsl,baked);
-        if (glsl.empty() || msl.empty()) return; // avoid stale/unbound varyings
+        if (glsl.empty() || (dev_->info().backend==gfx::Backend::Metal && msl.empty())) return; // validate active backend
         gfx::ShaderDesc shader;
         shader.glslVertex = glsl.c_str();
         shader.glslFragment = reactive_shaders::kAnimatedFS;
@@ -1533,7 +1893,11 @@ void Renderer3D::renderCurrentFrameReactiveMask(
                 dev_->setUniforms(0,&uniforms,sizeof uniforms);
                 dev_->setVertexBuffer(item.mesh->vb);
                 dev_->setIndexBuffer(item.mesh->ib);
-                dev_->drawIndexed(item.mesh->indexCount);
+                // A tiled NEREID mesh shares its VB/IB. Replaying the full
+                // mesh for every range would multiply coverage and work.
+                const bool ranged=(item.flags&kDrawWaterSurface)&&item.waterIndexCount;
+                dev_->drawIndexed(ranged?item.waterIndexCount:item.mesh->indexCount,
+                                  ranged?item.waterFirstIndex:0);
                 ++objectMotionStats_.reactiveMeshDraws;
             }
         }
@@ -1969,7 +2333,8 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         using BatchKey = std::tuple<const Model*, uint32_t, uint32_t>;
         std::map<BatchKey, std::vector<const ModelItem*>> batches;
         for (const auto& it : modelItems_) {
-            if (!eligible(it) || it.mat->alpha == AlphaMode::Mask) continue;
+            if (!eligible(it) || it.mat->alpha == AlphaMode::Mask ||
+                it.macroTemporalDepthEncoded) continue;
             batches[{it.model,it.firstIndex,it.indexCount}].push_back(&it);
         }
         struct BatchU {
@@ -2037,7 +2402,8 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             };
             dev_->setPipeline(objectMotionMaskedPipeline_);
             for (const auto& it : modelItems_) {
-                if (!eligible(it) || it.mat->alpha != AlphaMode::Mask)
+                if (!eligible(it) || it.mat->alpha != AlphaMode::Mask ||
+                    it.macroTemporalDepthEncoded)
                     continue;
                 const Key key{it.motionPersistentId,it.motionNodeIndex};
                 const auto previous = history.previous.find(key);
@@ -2232,9 +2598,13 @@ void Renderer3D::resolvePrisma() {
             static_cast<uint32_t>(motionReactiveDraws_.size());
         motionReactiveDraws_.clear();
         displayDraws_.clear();
+        closeSections();
+        staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+        checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
         return;
     }
     PostProcess* post = post_;
+    section("post.motion");
     auto displayDraws=std::move(displayDraws_);displayDraws_.clear();
     const auto displayDepth=resolvedDepthSource_;
     post_ = nullptr;
@@ -2243,6 +2613,15 @@ void Renderer3D::resolvePrisma() {
     sceneDepthConsumer_={};
     if(depthConsumer&&resolvedDepthSource_.valid())depthConsumer(*dev_,resolvedDepthSource_,viewProj_,camPos_);
     resolvedDepthSource_={};
+    // The actual main callbacks have encoded by now. Always report an
+    // empty set as well, so switching back to fallback invalidates history.
+    post->acceptStaticSurfaceHistory(staticSurfaceFrame_.keys(),
+        staticSurfaceFrame_.complete()&&(!staticSurfacePost_||staticSurfacePost_==post));
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    const auto checkedPlan=checkedReceiverFrame_.plan();
+    post->acceptCheckedSurfaceReceiverFrame(checkedPlan,
+        !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post&&checkedModelMacroReceiversComplete()));
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     renderObjectMotionVectors(*post);
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),
@@ -2251,8 +2630,28 @@ void Renderer3D::resolvePrisma() {
                 lightViewProj_,
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
+    auto skyView=cam_.view();
+    for(int row=0;row<3;++row)skyView.at(row,3)=0.f;
+    f.relativeViewProj=cam_.proj(f.height>0?float(f.width)/float(f.height):1.f,
+                                dev_->info().clipDepthZeroToOne)*skyView;
+    f.hasRelativeViewProj=true;
     f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
+    f.macroTemporal=macroTemporalStamp_;
+    f.macroRigidMotion=macroRigidMotion_;
+    f.macroReceivers=macroReceiverFrame_;
+    // Use the actually submitted logical tier, not authored cap or a
+    // requested quality. This does not claim per-pixel GPU visibility.
+    uint8_t focusTier=0;
+    for(uint8_t tier=1;tier<=3;++tier)if(macroDetailDraws_[tier])focusTier=tier;
+    if(focusTier&&!cam_.obliqueClip&&f.width>0&&f.height>0){
+        const auto projection=cam_.proj(float(f.width)/float(f.height),dev_->info().clipDepthZeroToOne);
+        const auto targetView=cam_.view()*float4{cam_.target.x,cam_.target.y,cam_.target.z,1.f};
+        f.macroFocus={focusTier,-targetView.z,std::abs(projection.at(1,1)),cam_.ortho,true};
+    }
+    section("post");
     post->resolve(*dev_, postOut_, f);
+    macroReceiverFrame_={};macroReceiverSources_.clear();
+    section("display");
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
     if(postOut_.colorTarget.valid() && dev_->textureInfo(postOut_.colorTarget,outputInfo)) {
@@ -2264,6 +2663,7 @@ void Renderer3D::resolvePrisma() {
     motionReactiveDraws_.clear();
     displayDraws_.clear();
     hdrFrame_ = false;
+    closeSections();
 }
 
 float3 Renderer3D::lodDebugColor(float level) { return lodDebugPaletteColor(level); }
@@ -2283,12 +2683,760 @@ float4 Renderer3D::drawCallDebugColor(uint32_t drawId) {
     return {r + .17f, g + .17f, b + .17f, 1.0f};
 }
 
+void Renderer3D::cpuSection(const char* name) {
+    const auto now = std::chrono::steady_clock::now();
+    if (sectionName_) renderSections_.push_back({sectionName_, std::chrono::duration<double, std::milli>(now - sectionStart_).count()});
+    sectionName_ = name; sectionStart_ = now;
+}
+void Renderer3D::section(const char* name) {
+    cpuSection(name);
+    if (dev_) dev_->setGpuPassLabel(name);
+}
+void Renderer3D::closeSections() {
+    section(nullptr);
+    if (dev_) dev_->setGpuPassLabel("frame");
+    double total = 0; for (const auto& s : renderSections_) total += s.ms;
+    static const double slow = [] { const char* e = std::getenv("AIVERSE_RENDER_SLOW_MS"); const double v = e ? std::atof(e) : 100.0; return v > 0 ? v : 100.0; }();
+    if (total < slow) return;
+    std::string line;
+    char buf[96];
+    for (const auto& s : renderSections_) if (s.ms >= 1.0) { std::snprintf(buf, sizeof buf, "%s%s %.1f", line.empty() ? "" : " | ", s.name, s.ms); line += buf; }
+#ifdef __EMSCRIPTEN__
+    // Emscripten maps stderr to console.error. Frame timings are profiler output.
+    std::FILE* timingStream = stdout;
+#else
+    std::FILE* timingStream = stderr;
+#endif
+    std::fprintf(timingStream, "[render] slow frame: %.1f ms CPU in render/resolve: %s\n", total, line.c_str());
+}
+void Renderer3D::retireRippleAtlas(){
+    rippleAtlasBinding_=false;
+    rippleAtlasTexture_={};rippleCullMask_={};rippleAtlasRanges_.clear();
+    rippleSelectionTexture_={};rippleSelectionSource_={};rippleSelectionRows_.clear();
+}
+void Renderer3D::destroyRippleAtlasPoolAfterIdle(){
+    retireRippleAtlas();
+    for(auto& texture:rippleAtlasPool_){
+        if(texture.valid())dev_->destroyTexture(texture);
+        texture={};
+    }
+    rippleAtlasPoolStates_={};
+    for(auto& slot:rippleCullSlots_){
+        if(slot.rows.valid())dev_->destroyBuffer(slot.rows);
+        if(slot.mask.valid())dev_->destroyTexture(slot.mask);
+        slot={};
+    }
+    if(rippleGpuCullKernel_.valid())dev_->destroyCompute(rippleGpuCullKernel_);
+    rippleGpuCullKernel_={};rippleGpuCullRequested_=rippleGpuCullShader_=false;
+    for(auto& slot:rippleSelectionSlots_){
+        if(slot.events.valid())dev_->destroyBuffer(slot.events);
+        if(slot.rows.valid())dev_->destroyBuffer(slot.rows);
+        if(slot.source.valid())dev_->destroyTexture(slot.source);
+        if(slot.selected.valid())dev_->destroyTexture(slot.selected);
+        slot={};
+    }
+    if(rippleSelectionKernel_.valid())dev_->destroyCompute(rippleSelectionKernel_);
+    rippleSelectionKernel_={};rippleSelectionRequested_=rippleSelectionShader_=false;
+    rippleSchedulerMode_=RippleSchedulerMode::Auto;rippleSchedulerAccepted_=false;rippleSchedulerLoad_={};
+    for(const auto& pending:rippleFeedbackPending_)dev_->gpuScopeTimingRouter().cancel(pending.tag);
+    rippleFeedbackPending_.clear();rippleFeedback_.clear();rippleFeedbackEnabled_=false;
+}
+void Renderer3D::materializeDeferredRipplePacket(DrawItem& item){
+    if(!item.rippleSelection.deferred)return;
+    const auto packet=resolveDeferredRipplePacket(item.rippleSelection);
+    for(size_t i=0;i<16;++i){
+        const auto& r=packet.rings[i];const auto& s=packet.shapes[i];
+        item.waterRipples[i]={r[0],r[1],r[2],r[3]};
+        item.waterWakeShapes[i]={s[0],s[1],s[2],s[3]};
+    }
+    item.rippleSelection.deferred=false;
+    ++rippleAtlasStats_.cpuFallbackPackets;
+}
+void Renderer3D::materializeDeferredRipplePackets(bool preserveGpuRows){
+    for(size_t i=0;i<items_.size();++i){
+        if(!items_[i].rippleSelection.deferred)continue;
+        if(preserveGpuRows&&rippleSelectionTexture_.valid()&&i<rippleSelectionRows_.size()&&rippleSelectionRows_[i]){
+            ++rippleAtlasStats_.cpuDeferredPackets;
+            continue;
+        }
+        materializeDeferredRipplePacket(items_[i]);
+    }
+}
+void Renderer3D::pollRippleFeedback(){
+    if(!rippleFeedbackEnabled_)return;
+    rippleFeedback_.advance();
+    auto& router=dev_->gpuScopeTimingRouter();router.poll(*dev_);
+    for(size_t i=0;i<rippleFeedbackPending_.size();){
+        const auto p=rippleFeedbackPending_[i];
+        const auto sample=router.take(p.tag);
+        if(sample){
+            if(sample->valid&&RippleFeedbackHistory::validMs(sample->milliseconds))
+                rippleFeedback_.record(p.key,true,p.cpuEncodeMs+sample->milliseconds,p.epoch);
+        }else if(rippleFeedback_.epoch()-p.epoch<=240){++i;continue;}
+        else router.cancel(p.tag);
+        rippleFeedbackPending_.erase(rippleFeedbackPending_.begin()+i);
+    }
+}
+bool Renderer3D::prepareNereidDualReflectionPipeline(gfx::PixelFormat format){
+    // Needed this frame only during a dual transition; prepared (not used) as soon as a tagged water
+    // surface has been reflected, so the asynchronous Metal HDR variant is ready when one starts.
+    const bool wanted=waterGovernorBudget_.reflectionSecondaryDivisor!=0;
+    nereidDualReflectionWarm_=false;
+    if((!wanted&&!nereidTaggedReflectionSeen_)||!dev_->gpuHealthy()||
+       dev_->info().backend!=gfx::Backend::Metal||dev_->maxFragmentTextureSlots()<8||
+       rippleAtlasRequested_||drawCallDebug_||studioDebugMode_!=0||std::getenv("AIVERSE_NEREID_DIAGNOSTIC"))return false;
+    if(!nereidDualReflectionAttempted_){
+        nereidDualReflectionAttempted_=true;
+        const std::string prefix="#define AIVERSE_NEREID_DUAL_REFLECTION 1\n";
+        const std::string fs=prefix+shaders::kLitFS,msl=prefix+shaders::kLitMSL;
+        gfx::ShaderDesc desc;desc.glslVertex=shaders::kLitVS;desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
+        desc.uniformSlots=3;desc.textureSlots=8;desc.requireLinkedProgram=true;desc.label="NEREID dual fresh reflection";
+        nereidDualReflectionShader_=dev_->createShader(desc);
+        if(nereidDualReflectionShader_.valid()){
+            gfx::PipelineDesc mp;mp.shader=nereidDualReflectionShader_;
+            mp.attrs[0]={0,gfx::VertexFormat::Float3,0};mp.attrs[1]={1,gfx::VertexFormat::Float3,12};
+            mp.attrs[2]={2,gfx::VertexFormat::UByte4N,24};mp.attrCount=3;mp.stride=sizeof(MeshVertex);
+            mp.indexType=gfx::IndexType::UInt32;mp.blend=gfx::BlendMode::Alpha;mp.depthWrite=false;
+            nereidDualReflectionPipe_=dev_->createPipeline(mp);
+            if(!nereidDualReflectionPipe_.valid()){dev_->destroyShader(nereidDualReflectionShader_);nereidDualReflectionShader_={};}
+        }
+    }
+    nereidDualReflectionWarm_=nereidDualReflectionPipe_.valid()&&
+        dev_->warmPipelineColorStatus(nereidDualReflectionPipe_,format)==gfx::Device::PipelineColorWarmStatus::Ready;
+    return wanted&&nereidDualReflectionWarm_;
+}
+void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
+    retireRippleAtlas();
+    rippleAtlasStats_={};rippleAtlasStats_.requested=rippleAtlasRequested_;
+    rippleAtlasStats_.gpuCullRequested=rippleGpuCullRequested_;
+    rippleAtlasStats_.gpuCullFallback=rippleGpuCullRequested_;
+    rippleAtlasStats_.gpuSelectionRequested=rippleSelectionRequested_;
+    rippleAtlasStats_.gpuSelectionFallback=rippleSelectionRequested_;
+    rippleAtlasStats_.schedulerMode=rippleSchedulerMode_;
+    rippleAtlasStats_.schedulerLoad=rippleSchedulerLoad_;
+    pollRippleFeedback();
+    rippleAtlasStats_.feedbackEnabled=rippleFeedbackEnabled_;
+    rippleAtlasStats_.feedbackPending=uint32_t(rippleFeedbackPending_.size());
+    RippleSchedulerInput initial{};
+    initial.mode=rippleSchedulerMode_;initial.accepted=rippleSchedulerAccepted_;
+    initial.available=false;initial.load=rippleSchedulerLoad_;
+    rippleAtlasStats_.scheduler=chooseRippleScheduler(initial);
+    for(auto texture:rippleAtlasPool_)if(texture.valid())
+        rippleAtlasStats_.residentBytes+=uint64_t(NereidRippleAtlas::width)*NereidRippleAtlas::maxRows*sizeof(NereidRippleTexel);
+    if(!rippleAtlasRequested_){materializeDeferredRipplePackets(false);return;}
+    if(!rippleAtlasPipe_.valid()||!mobileSingleCompare()||drawCallDebug_||studioDebugMode_!=0||
+       items_.size()>NereidRippleAtlas::maxDrawItems||
+       (targetFormat!=gfx::PixelFormat::RGBA8&&targetFormat!=gfx::PixelFormat::RGBA16F)){
+        rippleAtlasStats_.fallback=true;materializeDeferredRipplePackets(false);return;
+    }
+    if(dev_->warmPipelineColorStatus(rippleAtlasPipe_,targetFormat)!=gfx::Device::PipelineColorWarmStatus::Ready){
+        rippleAtlasStats_.fallback=true;materializeDeferredRipplePackets(false);return;
+    }
+    // Compute first, then construct only CPU packets not admitted by it.
+    if(rippleSelectionShader_)prepareRippleGpuSelection();
+    materializeDeferredRipplePackets(true);
+    const auto fallback=[&](){
+        materializeDeferredRipplePackets(false);
+        retireRippleAtlas();
+        rippleAtlasStats_.cpuDeferredPackets=0;
+        rippleAtlasStats_.gpuSelectionFallback=rippleSelectionRequested_;
+        if(rippleAtlasStats_.scheduler.gpu){
+            rippleAtlasStats_.scheduler.gpu=false;
+            rippleAtlasStats_.scheduler.reason=RippleSchedulerReason::DispatchFailed;
+        }
+        rippleAtlasStats_.fallback=true;
+    };
+    NereidRippleAtlas atlas;
+    rippleAtlasRanges_.resize(items_.size());
+    for(size_t i=0;i<items_.size();++i){
+        const auto& it=items_[i];
+        if(it.color.w>=.99f||!(it.flags&kDrawWaterSurface)||!it.waterFlow.validForReplay())continue;
+        if(rippleSelectionTexture_.valid()&&i<rippleSelectionRows_.size()&&rippleSelectionRows_[i])continue;
+        if(!atlas.append(it.waterRipples,it.waterWakeShapes,rippleAtlasRanges_[i])){
+            fallback();return;
+        }
+    }
+    if(!atlas.eventCount()){
+        if(rippleSelectionTexture_.valid()){
+            // GPU-only views do not allocate/upload a redundant CPU atlas.
+            rippleAtlasTexture_=white_;
+            rippleAtlasStats_.prepared=true;
+        }else rippleAtlasRanges_.clear();
+        return;
+    }
+    const auto submission=dev_->gpuSubmissionFence();
+    const auto completed=dev_->gpuCompletedFence();
+    const auto& pixels=atlas.texels();
+    const auto chosen=selectRippleAtlasSlot(rippleAtlasPoolStates_,pixels,submission,completed);
+    if(!dev_->gpuHealthy()||chosen.slot>=rippleAtlasPool_.size()){
+        ++rippleAtlasStats_.poolBusy;fallback();return;
+    }
+    auto& slot=rippleAtlasPoolStates_[chosen.slot];
+    auto& texture=rippleAtlasPool_[chosen.slot];
+    if(chosen.unchanged){
+        // Read-only sharing is safe even if a different camera in the
+        // current frame already sampled this exact immutable payload.
+        slot.fence=std::max(slot.fence,submission);
+        ++rippleAtlasStats_.unchangedHits;
+    }else{
+        if(!texture.valid()){
+            gfx::TextureDesc td{};td.width=int(NereidRippleAtlas::width);
+            td.height=int(NereidRippleAtlas::maxRows);
+            td.format=gfx::PixelFormat::RGBA32F;td.filter=gfx::Filter::Nearest;
+            td.label="NEREID persistent ripple atlas slot";
+            texture=dev_->createTexture(td);
+            if(!texture.valid()){fallback();return;}
+            slot.allocated=true;slot.valid=false;
+            ++rippleAtlasStats_.allocations;
+            rippleAtlasStats_.residentBytes+=uint64_t(td.width)*td.height*sizeof(NereidRippleTexel);
+        }else ++rippleAtlasStats_.reuses;
+        const auto spans=rippleAtlasDirtySpans(slot,pixels);
+        // Claim the submission BEFORE the first write. On a partial failure
+        // never publish the slot, never reuse until completion, and force a
+        // full upload of the next active prefix.
+        slot.fence=submission;slot.valid=false;
+        for(const auto& span:spans){
+            gfx::TextureUploadDesc upload{};
+            upload.x=int(span.x);upload.y=int(span.y);upload.width=int(span.width);upload.height=1;
+            upload.rowPitchBytes=int(span.width*sizeof(NereidRippleTexel));
+            upload.data=pixels.data()+size_t(span.y)*NereidRippleAtlas::width+span.x;
+            if(!dev_->updateTextureRegion(texture,upload)){
+                ++rippleAtlasStats_.uploadFailures;fallback();return;
+            }
+            ++rippleAtlasStats_.uploadRegions;
+            rippleAtlasStats_.textureBytes+=uint64_t(upload.rowPitchBytes);
+        }
+        slot.shadow=pixels;slot.valid=true;
+    }
+    rippleAtlasTexture_=texture;
+    rippleAtlasStats_.prepared=true;rippleAtlasStats_.events=atlas.eventCount();
+    rippleAtlasStats_.uniquePackets=atlas.uniquePackets();
+    if(!rippleSelectionShader_)prepareRippleGpuCull(atlas.eventCount());
+}
+void Renderer3D::prepareRippleGpuSelection(){
+    if(!rippleSelectionShader_||!dev_->gpuHealthy()||items_.empty()||items_.size()>kRippleSelectionMaxDraws)return;
+    const auto submission=dev_->gpuSubmissionFence(),completed=dev_->gpuCompletedFence();
+    if(!submission||completed>=submission)return;
+    std::shared_ptr<const NereidRippleSelectionSource> source;
+    std::vector<NereidRippleSelectionRow> rows(items_.size());
+    std::vector<uint8_t> admitted(items_.size());
+    uint32_t selectedRows=0,totalBudget=0,deferredRows=0;
+    for(size_t i=0;i<items_.size();++i){
+        const auto& it=items_[i];const auto& query=it.rippleSelection;
+        if(it.color.w>=.99f||!(it.flags&kDrawWaterSurface)||!it.waterFlow.validForReplay()||!query.valid())continue;
+        if(!source){if(!validRippleSelectionSource(*query.source))continue;source=query.source;}
+        if(source!=query.source)continue; // a second scene source stays on CPU atlas
+        rows[i]=query.row;admitted[i]=1;++selectedRows;
+        totalBudget+=query.row.bodyBudget[2];deferredRows+=query.deferred;
+    }
+    RippleSelectionSlot* slot=nullptr;
+    for(auto& s:rippleSelectionSlots_)if(!s.fence||(completed&&s.fence<=completed)){slot=&s;break;}
+    // Count exact material-group queries, not repeated sectors. This is
+    // an estimate of useful CPU work avoided, not a timing measurement.
+    std::set<std::tuple<std::array<double,4>,std::array<uint32_t,4>>> unique;
+    for(size_t i=0;i<items_.size();++i)if(admitted[i]){
+        const auto& q=items_[i].rippleSelection;
+        unique.emplace(q.exactBounds,q.row.bodyBudget);
+    }
+    RippleSchedulerInput workload{};
+    workload.mode=rippleSchedulerMode_;workload.accepted=rippleSchedulerAccepted_;
+    workload.available=true;workload.slotAvailable=slot!=nullptr;
+    workload.events=source?uint32_t(source->events.size()):0;
+    workload.uniqueQueries=uint32_t(unique.size());workload.eligibleRows=selectedRows;
+    workload.dispatchRows=uint32_t(rows.size());workload.load=rippleSchedulerLoad_;
+    const auto baseline=chooseRippleScheduler(workload);
+    const RippleFeedbackKey feedbackKey{workload.events,workload.uniqueQueries,selectedRows,workload.dispatchRows,totalBudget};
+    // Only compare like-for-like: all selected rows must be deferred, so
+    // a CPU probe measures the same work that GPU selection replaces.
+    const bool feedbackEligible=rippleFeedbackEnabled_&&selectedRows&&deferredRows==selectedRows&&
+        (rippleSchedulerMode_==RippleSchedulerMode::Adaptive||rippleSchedulerMode_==RippleSchedulerMode::Auto);
+    const auto feedbackChoice=rippleFeedback_.choose(feedbackKey,baseline,feedbackEligible);
+    const auto decision=feedbackChoice.decision;
+    rippleAtlasStats_.scheduler=decision;
+    rippleAtlasStats_.feedbackCpuSamples=feedbackChoice.cpuSamples;
+    rippleAtlasStats_.feedbackGpuSamples=feedbackChoice.gpuSamples;
+    rippleAtlasStats_.feedbackCpuMs=feedbackChoice.cpuMs;
+    rippleAtlasStats_.feedbackGpuCostMs=feedbackChoice.gpuCostMs;
+    rippleAtlasStats_.schedulerUniqueQueries=workload.uniqueQueries;
+    rippleAtlasStats_.schedulerEligibleRows=selectedRows;
+    rippleAtlasStats_.schedulerDispatchRows=workload.dispatchRows;
+    if(!decision.gpu||!source||!slot){
+        if(feedbackEligible&&baseline.gpu){
+            const auto start=std::chrono::steady_clock::now();
+            for(size_t i=0;i<items_.size();++i)if(admitted[i])materializeDeferredRipplePacket(items_[i]);
+            const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            rippleFeedback_.record(feedbackKey,false,ms,rippleFeedback_.epoch());
+        }
+        return;
+    }
+    // If any subsequent allocation/encode is refused, preserve its reason.
+    rippleAtlasStats_.scheduler.gpu=false;
+    rippleAtlasStats_.scheduler.reason=RippleSchedulerReason::DispatchFailed;
+    auto allocBuffer=[&](gfx::BufferHandle& buffer,size_t size,const char* label){
+        if(buffer.valid())return true;
+        gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.usage=gfx::Usage::Dynamic;bd.size=size;bd.label=label;
+        buffer=dev_->createBuffer(bd);return buffer.valid();
+    };
+    if(!allocBuffer(slot->events,kRippleSelectionMaxEvents*sizeof(NereidRippleSelectionEvent),"NEREID complete source events")||
+       !allocBuffer(slot->rows,kRippleSelectionMaxDraws*sizeof(NereidRippleSelectionRow),"NEREID selection queries"))return;
+    if(!slot->source.valid()){
+        gfx::TextureDesc td{};td.width=256;td.height=2;td.format=gfx::PixelFormat::RGBA32F;
+        td.filter=gfx::Filter::Nearest;td.label="NEREID source event data";slot->source=dev_->createTexture(td);
+        if(!slot->source.valid())return;
+    }
+    if(!slot->selected.valid()){
+        gfx::TextureDesc td{};td.width=kRippleSelectionWidth;td.height=kRippleSelectionRows;
+        td.format=gfx::PixelFormat::RGBA16F;td.filter=gfx::Filter::Nearest;td.storage=true;td.renderTarget=true;
+        td.label="NEREID GPU Top-K indices";slot->selected=dev_->createTexture(td);
+        if(!slot->selected.valid())return;
+    }
+    slot->fence=submission;
+    const auto eventBytes=source->events.size()*sizeof(NereidRippleSelectionEvent),rowBytes=rows.size()*sizeof(rows[0]);
+    const auto encodeStart=std::chrono::steady_clock::now();
+    // Scope includes uploads and compute, not just command submission.
+    // RAII closes on every error path. Unsupported/overlapping timing
+    // requests return zero and must not generate a fabricated sample.
+    struct FeedbackScope {
+        gfx::Device& d;uint64_t tag=0;
+        ~FeedbackScope(){if(tag){d.endGpuScope();d.gpuScopeTimingRouter().cancel(tag);}}
+        uint64_t finish(){if(tag)d.endGpuScope();const auto out=tag;tag=0;return out;}
+    } timing{*dev_,0};
+    if(feedbackEligible&&baseline.gpu&&rippleFeedbackPending_.size()<8)
+        timing.tag=dev_->gpuScopeTimingRouter().begin(*dev_);
+    if(!dev_->updateStorageBufferChecked(slot->events,source->events.data(),eventBytes)||
+       !dev_->updateStorageBufferChecked(slot->rows,rows.data(),rowBytes))return;
+    std::array<NereidRippleTexel,512> texels{};
+    for(size_t i=0;i<source->events.size();++i){texels[i*2]=source->events[i].ring;texels[i*2+1]=source->events[i].shape;}
+    gfx::TextureUploadDesc upload{};upload.width=256;upload.height=2;upload.rowPitchBytes=256*sizeof(NereidRippleTexel);upload.data=texels.data();
+    if(!dev_->updateTextureRegion(slot->source,upload))return;
+    rippleAtlasStats_.gpuSelectionUploadBytes=eventBytes+rowBytes+sizeof(texels);
+    if(!dispatchNereidRippleSelection(*dev_,rippleSelectionKernel_,slot->events,slot->rows,slot->selected,
+            uint32_t(rows.size()),uint32_t(source->events.size())))return;
+    const auto timingTag=timing.finish();
+    if(timingTag){
+        const double encodeMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-encodeStart).count();
+        rippleFeedbackPending_.push_back({timingTag,rippleFeedback_.epoch(),feedbackKey,encodeMs});
+        rippleAtlasStats_.feedbackPending=uint32_t(rippleFeedbackPending_.size());
+    }
+    rippleSelectionTexture_=slot->selected;rippleSelectionSource_=slot->source;rippleSelectionRows_=std::move(admitted);
+    rippleAtlasStats_.gpuSelectionEncoded=true;rippleAtlasStats_.gpuSelectionFallback=false;
+    rippleAtlasStats_.scheduler=decision;
+    rippleAtlasStats_.gpuSelectionRows=selectedRows;rippleAtlasStats_.gpuSelectionEvents=uint32_t(source->events.size());
+}
+void Renderer3D::prepareRippleGpuCull(uint32_t eventCount){
+    if(!rippleGpuCullRequested_)return;
+    // The widened optics Gaussian needs a separate conservative support bound.
+    // Unknown/cascade/non-translation bounds never enter the culling path.
+    if(!rippleGpuCullShader_||mobileOpticsLod_||!dev_->gpuHealthy())return;
+    const auto submission=dev_->gpuSubmissionFence(),completed=dev_->gpuCompletedFence();
+    if(!submission||completed>=submission||items_.empty()||items_.size()>kRippleCullMaxDraws)return;
+    std::vector<NereidRippleCullRow> rows(items_.size());
+    uint32_t certified=0;
+    for(size_t i=0;i<items_.size();++i){
+        const auto& it=items_[i];const auto range=rippleAtlasRanges_[i];
+        auto& row=rows[i];row.range={range.first,range.count,0,0};
+        if(!range.count||!it.waterBounds.valid||!(it.flags&kDrawWaterSurface)||
+           (it.flags&kDrawNereidCascade))continue;
+        bool translation=true;
+        for(int r=0;r<4;++r)for(int c=0;c<4;++c){
+            const auto v=it.model.at(r,c);
+            if(!std::isfinite(v)||( !(c==3&&r<3) && v!=(r==c?1.f:0.f)))translation=false;
+        }
+        if(!translation)continue;
+        const auto& b=it.waterBounds;
+        const float x0=b.lo.x+it.model.at(0,3),z0=b.lo.z+it.model.at(2,3);
+        const float x1=b.hi.x+it.model.at(0,3),z1=b.hi.z+it.model.at(2,3);
+        if(!std::isfinite(x0)||!std::isfinite(z0)||!std::isfinite(x1)||!std::isfinite(z1)||
+           x0>x1||z0>z1||std::max({std::abs(x0),std::abs(z0),std::abs(x1),std::abs(z1)})>99999.f)continue;
+        row.bounds={x0-.25f,z0-.25f,x1+.25f,z1+.25f};row.range[2]=1;++certified;
+    }
+    if(!certified)return;
+    RippleCullSlot* slot=nullptr;
+    for(auto& s:rippleCullSlots_){
+        if(s.rows.valid())rippleAtlasStats_.gpuCullResidentBytes+=uint64_t(kRippleCullMaxDraws)*sizeof(NereidRippleCullRow);
+        if(s.mask.valid())rippleAtlasStats_.gpuCullResidentBytes+=uint64_t(kRippleCullWidth)*kRippleCullRows*8;
+        if(!slot&&(!s.fence||(completed&&s.fence<=completed)))slot=&s;
+    }
+    if(!slot)return;
+    if(!slot->rows.valid()){
+        gfx::BufferDesc bd{};bd.type=gfx::BufferType::Storage;bd.usage=gfx::Usage::Dynamic;
+        bd.size=size_t(kRippleCullMaxDraws)*sizeof(NereidRippleCullRow);bd.label="NEREID ripple cull rows";
+        slot->rows=dev_->createBuffer(bd);
+        if(!slot->rows.valid())return;
+        rippleAtlasStats_.gpuCullResidentBytes+=bd.size;
+    }
+    if(!slot->mask.valid()){
+        gfx::TextureDesc td{};td.width=kRippleCullWidth;td.height=kRippleCullRows;
+        td.format=gfx::PixelFormat::RGBA16F;td.filter=gfx::Filter::Nearest;td.storage=true;td.renderTarget=true;
+        td.label="NEREID ripple cull mask";
+        slot->mask=dev_->createTexture(td);
+        if(!slot->mask.valid())return;
+        rippleAtlasStats_.gpuCullResidentBytes+=uint64_t(td.width)*td.height*8;
+    }
+    slot->fence=submission;
+    const size_t bytes=rows.size()*sizeof(rows[0]);
+    if(!dev_->updateStorageBufferChecked(slot->rows,rows.data(),bytes))return;
+    rippleAtlasStats_.gpuCullInputBytes=bytes;
+    if(!dispatchNereidRippleCull(*dev_,rippleGpuCullKernel_,slot->rows,rippleAtlasTexture_,slot->mask,
+                               uint32_t(rows.size()),eventCount))return;
+    rippleCullMask_=slot->mask;
+    rippleAtlasStats_.gpuCullEncoded=true;rippleAtlasStats_.gpuCullFallback=false;
+    rippleAtlasStats_.gpuCullRows=uint32_t(rows.size());rippleAtlasStats_.gpuCullCertifiedRows=certified;
+}
+bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
+    if(!it.waterFlow.validForReplay())return false;
+    DrawUniforms u{};
+    std::memcpy(u.model, it.model.m, sizeof u.model);
+    u.color[0] = it.color.x; u.color[1] = it.color.y; u.color[2] = it.color.z; u.color[3] = it.color.w;
+    // Shader -1: reflective NEREID water. -2: NEREID water at a
+    // different elevation than the single planar reflection texture.
+    // Keep waves and SSR on secondary surfaces, but skip the wrong plane.
+    const bool markedWater=(it.flags & kDrawWaterSurface)!=0;
+    const bool otherPlane=markedWater && reflectionPlaneValid_ &&
+        !sameWaterReflectionPlane(
+            it.model.transformPoint((it.mesh->boundsMin+
+                                     it.mesh->boundsMax)*0.5f).y,
+            reflectionPlaneY_);
+    u.params[0] = markedWater ?
+                  ((it.flags & kDrawNereidCascade) ? -3.f :
+                   (otherPlane ? -2.f : -1.f)) :
+                  ((it.flags & kDrawUnlit) ? 1.f : 0.f);
+    // Fractional tags retain the original reflection/cascade thresholds.
+    // Only the opt-in GLES low-shadow shader interprets the extra marker.
+    if(markedWater && !(it.flags&kDrawNereidCascade) && it.waterBounds.valid &&
+       it.waterIndexCount && it.color.w<0.99f && (nereidWaveLodActive()||nereidOpticsLodActive()))
+        u.params[0]-=nereidWaterMarker(waterGovernorBudget_);
+    u.params[1] = it.specular;
+    u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
+    // Lit U0 receive-shadow lane is a threshold, not a multiplier.
+    // 2..3 explicitly tags the centered fine disc vertex transform while
+    // preserving receive-shadow semantics and the compact/legacy ABI.
+    if(markedWater&&it.waterDiscMorph>0.f&&u.params[2]>.5f)
+        u.params[2]=2.f+it.waterDiscMorph;
+    u.params[3] = it.emissive;
+    std::memcpy(u.waterRipples,it.waterRipples.data(),sizeof u.waterRipples);
+    std::memcpy(u.waterWakeShapes,it.waterWakeShapes.data(),sizeof u.waterWakeShapes);
+    // The lite program stops at the first empty ripple slot (NereidMobileLite.h).
+    if(packLiteRipples_)nereidPackActiveRipples(u.waterRipples,u.waterWakeShapes);
+    std::memcpy(u.waterWind,&it.waterWind,sizeof u.waterWind);
+    std::memcpy(u.waterHydraulics,&it.waterHydraulics,
+                sizeof u.waterHydraulics);
+    std::memcpy(u.waterRapidColor,&it.waterRapidColor,
+                sizeof u.waterRapidColor);
+    const bool localFlow=it.waterFlow.available();
+    if(localFlow)std::memcpy(u.waterFlowRect,&it.waterFlow.rect,sizeof u.waterFlowRect);
+    dev_->setTexture(6,localFlow?it.waterFlow.texture:white_);
+    if (studioDebugMode_ == 2 || studioDebugMode_ == 4 || studioDebugMode_ == 9)
+        u.params[0] = 10.0f + float(studioDebugMode_);
+    if (drawCallDebug_) {
+        const float4 c = drawCallDebugColor(++debugMainDrawId_);
+        u.color[0] = c.x; u.color[1] = c.y; u.color[2] = c.z; u.color[3] = 1.0f;
+        u.params[0] = 2.0f; // solid diagnostic output in GLSL and Metal
+    }
+    if(rippleAtlasBinding_){
+        CompactRippleDrawUniforms compact{};
+        std::memcpy(compact.model,u.model,sizeof u.model);
+        std::memcpy(compact.color,u.color,sizeof u.color);
+        std::memcpy(compact.params,u.params,sizeof u.params);
+        const auto range=rippleAtlasRanges_[size_t(&it-items_.data())];
+        compact.range[0]=float(range.first);compact.range[1]=float(range.count);
+        if(rippleGpuCullShader_){
+            compact.range[2]=rippleCullMask_.valid()?float(size_t(&it-items_.data())+1):0.f;
+            dev_->setTexture(8,rippleCullMask_.valid()?rippleCullMask_:white_);
+        }
+        if(rippleSelectionShader_){
+            const auto row=size_t(&it-items_.data());
+            const bool selected=rippleSelectionTexture_.valid()&&row<rippleSelectionRows_.size()&&rippleSelectionRows_[row];
+            compact.range[3]=selected?float(row+1):0.f;
+            dev_->setTexture(8,rippleSelectionTexture_.valid()?rippleSelectionTexture_:white_);
+            dev_->setTexture(9,rippleSelectionSource_.valid()?rippleSelectionSource_:white_);
+            if(selected)++rippleAtlasStats_.gpuSelectionDraws;
+        }
+        std::memcpy(compact.waterWind,u.waterWind,sizeof u.waterWind);
+        std::memcpy(compact.waterHydraulics,u.waterHydraulics,sizeof u.waterHydraulics);
+        std::memcpy(compact.waterRapidColor,u.waterRapidColor,sizeof u.waterRapidColor);
+        std::memcpy(compact.waterFlowRect,u.waterFlowRect,sizeof u.waterFlowRect);
+        dev_->setTexture(7,rippleAtlasTexture_);
+        dev_->setUniforms(0,&compact,sizeof compact);
+        ++rippleAtlasStats_.draws;
+        rippleAtlasStats_.uniformBytes+=sizeof compact;
+        rippleAtlasStats_.legacyUniformBytes+=sizeof u;
+    }else dev_->setUniforms(0, &u, sizeof u);
+    return true;
+}
+
+bool Renderer3D::canBindMacroTileMesh(const macro::SelectedOpaqueCommand& cmd)const {
+    if(cmd.kind!=macro::SelectedOpaqueKind::Mesh||!macro::validSelectedOpaqueCommand(cmd)||
+       cmd.sourceSlot>=items_.size()||cmd.macroMode||cmd.instancePalette||
+       cmd.pipeline!=litPipe_||cmd.cpu.instanceCount!=1||cmd.cpu.firstInstance||cmd.cpu.baseVertex)return false;
+    const auto& it=items_[cmd.sourceSlot];
+    return it.mesh&&it.color.w>=.99f&&!(it.flags&kDrawWaterSurface)&&
+        !it.waterFlow.available()&&it.waterFlow.validForReplay()&&
+        cmd.vertex==it.mesh->vb&&cmd.index==it.mesh->ib&&
+        cmd.cpu.firstIndex==it.waterFirstIndex&&
+        cmd.cpu.indexCount==(it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount);
+}
+
+bool Renderer3D::initMacroTileMeshPipelines(){
+    if(macroTileMeshAttempted_)
+        return std::all_of(macroTileMeshPipes_.begin(),macroTileMeshPipes_.end(),[](auto p){return p.valid();});
+    macroTileMeshAttempted_=true;
+    for(unsigned i=0;i<3;++i){
+        const auto pass=static_cast<macro::TileModelPass>(i+1);
+        std::string vs=shaders::kLitVS,fs=shaders::kLitFS,msl=shaders::kLitMSL;
+        if(!macro::injectTileMeshShaders(vs,fs,msl,pass))return false;
+        gfx::ShaderDesc sd;
+        sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();sd.msl=msl.c_str();
+        sd.uniformSlots=8;sd.textureSlots=7;sd.linearTarget=true;sd.label="MACRO tile lit mesh";
+        const auto shader=dev_->createShader(sd);
+        if(!shader.valid())return false;
+        macroTileMeshShaders_[i]=shader;
+        gfx::PipelineDesc pd;
+        pd.shader=shader;pd.attrs[0]={0,gfx::VertexFormat::Float3,0};
+        pd.attrs[1]={1,gfx::VertexFormat::Float3,12};
+        pd.attrs[2]={2,gfx::VertexFormat::UByte4N,24};pd.attrCount=3;
+        pd.stride=sizeof(MeshVertex);pd.indexType=gfx::IndexType::UInt32;
+        pd.colorFormat=gfx::PixelFormat::RGBA32F;
+        pd.colorAttachmentCount=i==0?1:2;pd.additionalColorFormats[0]=gfx::PixelFormat::RGBA32F;
+        pd.label="MACRO tile lit mesh";
+        const auto pipe=dev_->createPipeline(pd);
+        if(!pipe.valid())return false;
+        macroTileMeshPipes_[i]=pipe;
+    }
+    return true;
+}
+
+bool Renderer3D::bindMacroTileMesh(const macro::TileReplayContext& ctx,
+                                  const macro::SelectedOpaqueCommand& cmd){
+    if(!dev_||!macroTileActiveViewEpoch_||ctx.key.viewEpoch!=macroTileActiveViewEpoch_||
+       ctx.key.fence!=dev_->gpuSubmissionFence()||!ctx.key.valid()||
+       ctx.key.viewportWidth!=uint32_t(sceneW_)||ctx.key.viewportHeight!=uint32_t(sceneH_)||
+       !macroSelectedCommands_.complete()||!hdrFrame_||!dev_->gpuHealthy()||
+       drawCallDebug_||studioDebugMode_!=0||!canBindMacroTileMesh(cmd))return false;
+    const bool native=ctx.phase==macro::TileReplayPhase::NativeCentre;
+    const unsigned i=native?0u:ctx.phase==macro::TileReplayPhase::Base?1u:
+        ctx.phase==macro::TileReplayPhase::Candidate?2u:3u;
+    if(i>=3||(ctx.key.samplesPerAxis!=2&&ctx.key.samplesPerAxis!=4))return false;
+    const uint32_t rate=native?1u:ctx.key.samplesPerAxis;
+    macro::ScreenGrid grid;macro::ScreenTile tile;macro::ScreenTileRasterView raster;
+    if(!macro::makeTileScreenGrid(ctx.key.viewportWidth,ctx.key.viewportHeight,rate,clipDepthZeroToOne(),grid)||
+       !macro::makeScreenTile(grid.width,grid.height,ctx.key.tileId,rate,tile)||
+       !macro::makeScreenTileRasterView(grid,tile,raster)||
+       ctx.raster.tile.id!=tile.id||ctx.raster.tile.samplesPerAxis!=rate||
+       ctx.raster.tile.x!=tile.x||ctx.raster.tile.y!=tile.y||
+       ctx.raster.rasterWidth!=raster.rasterWidth||ctx.raster.rasterHeight!=raster.rasterHeight||
+       !macroTileMeshPipes_[i].valid()||!dev_->setPipelineChecked(macroTileMeshPipes_[i]))return false;
+    macro::TileModelUniforms u;
+    u.crop[0]=raster.scaleBias.x;u.crop[1]=raster.scaleBias.y;
+    u.crop[2]=raster.scaleBias.z;u.crop[3]=raster.scaleBias.w;
+    u.screen[0]=float(tile.x);
+    u.screen[1]=float(dev_->info().backend==gfx::Backend::Metal?tile.y:grid.height-tile.y-tile.height);
+    u.screen[2]=1.f/float(rate);
+    u.owner[0]=float(cmd.owner&65535u);u.owner[1]=float(cmd.owner>>16u);
+    dev_->setUniforms(7,&u,sizeof u);
+    const auto seed=ssrFrameSeed_;
+    uploadFrameUniforms(false);ssrFrameSeed_=seed;
+    bindShadowMap(0);lights.bind(2,1,2);bindTraceTextures();
+    const bool ok=bindMeshDrawState(items_[cmd.sourceSlot]);
+    currentPipe_={};lastItem_=nullptr;
+    return ok&&dev_->gpuHealthy();
+}
+
+bool Renderer3D::enableMacroLocalTiles(uint64_t sampleBudget,uint32_t maxJobs){
+    if(!dev_||!gpuDeviceLease_.validFor(*dev_)||macroOpaqueTilePass_||checkedModelMacroPlan_.valid()||
+       !maxJobs||maxJobs>macro::maxTileScratchSlots||
+       !dev_->supportsCompute()||!dev_->supportsRenderTargetPasses()||
+       !dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
+    const auto backend=dev_->info().backend;
+    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
+    macroLocalTilesRequested_=setMacroOpaqueTilePass(sampleBudget,maxJobs,[this](gfx::Device&,const MacroOpaqueTileContext& ctx){
+        runMacroLocalTiles(ctx);
+    },macro::ScreenTileOrder::CentreFirst,gfx::PixelFormat::RGBA32F);
+    return macroLocalTilesRequested_;
+}
+
+void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
+    macroLocalTileStats_.planned=uint32_t(ctx.plan.tiles.size());
+    macroLocalTileStats_.retainedTiles=ctx.plan.retainedTiles;
+    macroLocalTileStats_.deferredPromotions=ctx.plan.deferredPromotions;
+    uint64_t drawCost=0;
+    if(!dev_||ctx.viewEpoch!=macroTileActiveViewEpoch_||
+       dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
+       !macro::selectedOpaqueReplayCost(*dev_,ctx.selectedCommands,drawCost)||
+       !std::all_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
+                    [this](const auto& c){
+                        if(c.kind==macro::SelectedOpaqueKind::CustomOpaque)return canBindMacroTileCustom(c);
+                        return c.kind==macro::SelectedOpaqueKind::Mesh?
+                            canBindMacroTileMesh(c):canBindMacroTileModel(c);
+                    })){
+        macroLocalTileStats_.unsupportedScene=true;return;
+    }
+    if(std::any_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
+          [](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh;})&&
+       !initMacroTileMeshPipelines()){
+        macroLocalTileStats_.unsupportedScene=true;return;
+    }
+    // Each graph-pinned inventory member consumes its own ray work in
+    // native-centre and candidate. GPU sources contribute their certified
+    // aggregate/fixed index bound, never guessed geometry. The base phase
+    // is ordinary. Compute once, before allocating scratch for any tile.
+    uint64_t graphIndices=0;uint32_t graphMembers=0;
+    for(const auto& command:ctx.selectedCommands)if(command.surfaceRay){
+        const uint32_t count=command.surfaceRayIndexBound?command.surfaceRayIndexBound:command.cpu.indexCount;
+        if(!count||count%3u||graphIndices>UINT64_MAX-count||graphMembers==UINT32_MAX){
+            macroLocalTileStats_.unsupportedScene=true;return;
+        }
+        graphIndices+=count;++graphMembers;
+    }
+    uint64_t sites=0,nativePixels=0;
+    for(const auto& t:ctx.plan.tiles){sites+=2*t.sampleCount()+t.pixelCount();nativePixels+=t.pixelCount();}
+    macro::TileReplayBudget raster{sites,3u*macroLocalTileStats_.planned};
+    macro::GpuScreenBudget compute{sites+nativePixels,4u*macroLocalTileStats_.planned};
+    macro::SelectedOpaqueReplayBudget draws{macro::maxSelectedOpaqueReplayDraws,true};
+    bool scratchInitialized=false;
+    for(const auto& tile:ctx.plan.tiles){
+        if(drawCost>draws.remainingDraws/3u||!dev_->gpuHealthy())break;
+        if(!macroSurfaceRayBudget_.admitReplay(tile.pixelCount(),tile.sampleCount(),graphIndices,graphMembers)){
+            ++macroLocalTileStats_.surfaceRayBudgetSkipped;continue;
+        }
+        if(!scratchInitialized){
+            if(!macroTileScratch_.init(*dev_,gpuDeviceLease_)){
+                macroLocalTileStats_.scratchUnavailable=macroLocalTileStats_.planned-macroLocalTileStats_.surfaceRayBudgetSkipped;
+                return;
+            }
+            scratchInitialized=true;
+        }
+        macro::ScreenGrid grid;
+        if(!macro::makeTileScreenGrid(ctx.plan.width,ctx.plan.height,tile.samplesPerAxis,
+                                     ctx.clipDepthZeroToOne,grid)){++macroLocalTileStats_.failed;break;}
+        const auto* scratch=macroTileScratch_.acquire(*dev_,grid,tile,&macroLocalTileStats_.scratch);
+        if(!scratch){++macroLocalTileStats_.scratchUnavailable;continue;}
+        const macro::TileCaptureKey key{ctx.fence,ctx.viewEpoch,grid.width,grid.height,tile.id,tile.samplesPerAxis};
+        const bool ok=macro::replaySelectedMacroTile(*dev_,macroTileScratch_.evaluator(),grid,tile,key,
+            ctx.sceneColor,ctx.sceneDepth,*scratch,ctx.sceneClear,raster,compute,draws,ctx.selectedCommands,
+            [this](gfx::Device&,const macro::TileReplayContext& pass,const macro::SelectedOpaqueCommand& command){
+                return command.kind==macro::SelectedOpaqueKind::Mesh?
+                    bindMacroTileMesh(pass,command):bindMacroTileModel(pass,command);
+            },macro::defaultTileFeatherPixels);
+        if(!ok){++macroLocalTileStats_.failed;break;}
+        ++macroLocalTileStats_.encoded;
+        macroLocalTileStats_.encodedSamples+=tile.sampleCount();
+        macroLocalTileStats_.encodedPixels+=tile.pixelCount();
+        if(ctx.schedulingHistory)ctx.schedulingHistory->encoded(tile);
+    }
+    macroLocalTileStats_.drawAttempts=macro::maxSelectedOpaqueReplayDraws-draws.remainingDraws;
+}
+
+#if !defined(NDEBUG)
+void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) {
+    const auto request=std::exchange(markupOpaqueRequest_,{});
+    if(!dev_||!targetRetirement_||!request.epoch||!request.world||
+       request.width!=w||request.height!=h||w<=0||h<=0||
+       std::size_t(w)*h>markup::OpaqueMetadataReadback::MaxCapturePixels||
+       !macroSelectedCommands_.complete())return;
+    const auto serial=dev_->frameSerial();
+    if(!serial||!dev_->gpuSubmissionFence())return;
+    const auto commands=macroSelectedCommands_.commands();
+    uint64_t cost=0;
+    if(!macro::selectedOpaqueReplayCost(*dev_,commands,cost)||cost>8192)return;
+    std::vector<markup::PixelOwner> owners;
+    std::vector<std::uint32_t> draws;
+    std::map<std::uint64_t,std::uint32_t> tokens;
+    bool meshes=false;
+    for(const auto& command:commands) {
+        if(command.kind==macro::SelectedOpaqueKind::Mesh) {
+            if(!canBindMacroTileMesh(command))return;
+            meshes=true;continue;
+        }
+        // Every opaque occluder must have a certified binder. Do not
+        // publish hidden model owners when a custom/deformed draw is absent.
+        if(command.macroMode>=2||command.surfaceRay||!canBindMacroTileModel(command))return;
+        const auto& item=modelItems_[command.sourceSlot];
+        if(!item.markupEntity)continue;
+        if(std::uint32_t(*item.markupEntity)==UINT32_MAX)return;
+        if(auto t=tokens.find(*item.markupEntity);t!=tokens.end()){++draws[t->second-1];continue;}
+        if(owners.size()>=markup::PixelOwnership::MaxOwners)return;
+        owners.push_back({request.world,*item.markupEntity});draws.push_back(1);
+        tokens.emplace(*item.markupEntity,std::uint32_t(owners.size()));
+    }
+    if(owners.empty())return;
+    gfx::TextureInfo depth{};
+    if(!dev_->textureInfo(mainPass.depthTarget,depth)||depth.width!=w||depth.height!=h||
+       depth.format!=gfx::PixelFormat::Depth||depth.sampleCount!=1||!depth.depthReplay)return;
+
+    // Pause the already encoded opaque pass only, then resume its actual
+    // colour/depth targets without clearing. The optional pass has its own
+    // depth and metadata; it never composites into gameplay.
+    dev_->endPass();
+    struct Resume {
+        Renderer3D& r;gfx::PassDesc pass;int w,h;
+        ~Resume(){
+            r.currentPipe_={};r.lastItem_=nullptr;
+            pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
+            r.dev_->beginPass(pass);r.dev_->setViewport({0,0,w,h});
+        }
+    } resume{*this,mainPass,w,h};
+    if(meshes&&!initMacroTileMeshPipelines())return;
+    gfx::TextureDesc desc;
+    desc.width=w;desc.height=h;desc.format=gfx::PixelFormat::RGBA32F;
+    desc.filter=gfx::Filter::Nearest;desc.renderTarget=true;desc.label="MARKUP opaque metadata";
+    auto meta=dev_->createTexture(desc);
+    desc.format=gfx::PixelFormat::Depth;desc.label="MARKUP opaque replay depth";
+    auto replayDepth=dev_->createTexture(desc);
+    struct Retire {
+        Renderer3D& r;gfx::TextureHandle meta,depth;
+        ~Retire(){r.retireRenderTargets(meta,depth);}
+    } retire{*this,meta,replayDepth};
+    if(!meta.valid()||!replayDepth.valid())return;
+    gfx::RenderTargetPassDesc pass;
+    pass.colorCount=1;pass.colors[0].texture=meta;
+    pass.colors[0].clearColor[0]=1.f;pass.colors[0].clearColor[1]=65535.f;
+    pass.colors[0].clearColor[2]=65535.f;pass.colors[0].clearColor[3]=1.f;
+    pass.depth.texture=replayDepth;pass.clearDepth=1.f;
+    if(!dev_->beginRenderTargets(pass))return;
+    bool encoded=false;
+    {
+        struct End {gfx::Device& d;~End(){d.endPass();}} end{*dev_};
+        dev_->setViewport({0,0,w,h});
+        macro::SelectedOpaqueReplayBudget budget{8192,true};
+        encoded=macro::replaySelectedOpaqueCommands(*dev_,commands,budget,
+            [&](gfx::Device&,const macro::SelectedOpaqueCommand& command) {
+                if(command.kind==macro::SelectedOpaqueKind::Mesh) {
+                    if(!macroTileMeshPipes_[0].valid()||!dev_->setPipelineChecked(macroTileMeshPipes_[0]))return false;
+                    macro::TileModelUniforms u;
+                    u.crop[0]=u.crop[1]=1.f;u.screen[2]=1.f;
+                    u.owner[0]=u.owner[1]=65535.f; // no certified ECS owner
+                    dev_->setUniforms(7,&u,sizeof u);
+                    const auto seed=ssrFrameSeed_;uploadFrameUniforms(false);ssrFrameSeed_=seed;
+                    bindShadowMap(0);lights.bind(2,1,2);bindTraceTextures();
+                    const bool ok=bindMeshDrawState(items_[command.sourceSlot]);
+                    currentPipe_={};lastItem_=nullptr;return ok&&dev_->gpuHealthy();
+                }
+                const auto& item=modelItems_[command.sourceSlot];
+                const auto token=item.markupEntity?tokens.find(*item.markupEntity):tokens.end();
+                return bindMarkupOpaqueModel(command,token==tokens.end()?UINT32_MAX:token->second);
+            });
+    }
+    if(encoded)markupOpaqueResult_=markup::OpaqueMetadataReadback::schedule(*dev_,
+        {request.epoch,serial,std::uint32_t(w),std::uint32_t(h)},std::move(owners),meta,mainPass.depthTarget,
+        std::move(draws));
+}
+#endif
+
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     automaticAoCaptureAllowed_=false;
+    renderSections_.clear(); sectionName_ = nullptr;
+    nereidCaptureControlStats_={};
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
+    macroSlabCaptureReady_=false;macroSlabDraws_=0;
+    // Explicit experiment only; the default rendering route is unchanged.
+    if(!checkedModelMacroPlan_.valid()&&!macroOpaqueTilePass_&&post&&post->active())
+        if(const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
+            enableMacroLocalTiles();
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
+    section("scene.prepare");
     syncPersistentModels();
     // GPU command generation must complete encoding before render passes.
     // Metal guarantees command order between compute and render encoders.
@@ -2299,8 +3447,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     prepareOcclusion();
     // Reflection probes: capture pending ones (own sun shadow per probe, so before the main one),
     // then choose the probes the model shaders see this frame.
+    section("probes.bake");
     bakeReflectionProbes(post);
     updateActiveReflectionProbes();
+    section("rt.prepare");
     // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
     // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
     if(post&&post->active())post->prepareOpaqueAoGeometry(*this);
@@ -2312,6 +3462,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // model SSR (trace tier) would add a second reflection on the same pixels, so it pauses while
     // the frame has a traced scene (water SSR keeps running).
     // ---- shadow pass
+    section("shadow.sun");
     if (quality_ != ShadowQuality::Off && shadowMap_.valid()) {
         gfx::PassDesc sp;
         sp.depthTarget = shadowMap_;
@@ -2335,9 +3486,14 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         for (auto& fn : customShadow_) fn(*dev_);
         dev_->endPass();
     }
+    section("shadow.sunFar");
+    renderFarSunShadow();
 
+    section("shadow.spot");
     renderSpotShadow();   // High: the main spot light's shadow map (Renderer3DReflect.cpp)
+    section("lights.map");
     lights.renderMap();
+    section("vt.feedback");
 
 
     // Virtual-texture feedback must run between render passes: the main
@@ -2379,15 +3535,26 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     postOut_ = screenPass;
     const int sw = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), sh = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
+    if(post_)post_->requestMacroTileComposition(bool(macroOpaqueTilePass_)&&!drawCallDebug_&&studioDebugMode_==0);
     const gfx::PassDesc mainPass = post_ ? post_->scenePass(screenPass, sw, sh) : screenPass;
     resolvedDepthSource_=post_?mainPass.depthTarget:gfx::TextureHandle{};
     hdrFrame_ = post_ && post_->linearScene();
+    gfx::TextureInfo rippleTargetInfo{};
+    auto rippleTargetFormat=hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8;
+    if(mainPass.colorTarget.valid()&&dev_->textureInfo(mainPass.colorTarget,rippleTargetInfo))
+        rippleTargetFormat=rippleTargetInfo.format;
+    prepareRippleAtlas(rippleTargetFormat); // before any main-view encoder opens
+    nereidDualReflectionPipelineReady_=prepareNereidDualReflectionPipeline(rippleTargetFormat);
+    macroTemporalTracking_=hdrFrame_&&post_->temporalColorResolve();
     // scenePass resets view-local RT data. Republish for the early opaque
     // consumer; the final lighting snapshot is still published at frame end.
     if(rtPublished && post_ && post_->opaqueIndirectDiffuseTargetBudget())
         refreshRayTracedReflectionLights(post_);
     lights.setLinearScene(hdrFrame_);
+    section("reflection.water");
+    lights.refreshRasterSurfaceMapIfNeeded();
     renderReflection();
+    section("reflection.mirror");
     renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
     debugMainDrawId_ = 0;
@@ -2397,7 +3564,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // processors can request it. The normal rendering path and all existing
     // PBR shaders are unchanged when the hook is absent. The second material
     // target owns its OWN depth (the main scene depth has not been drawn yet).
+    receiverBoxes_.clear();
+    if(post_ && hdrFrame_)post_->receiverBounds(receiverBoxes_);
     if(post_ && hdrFrame_ && post_->wantsMaterialReceiverPass()) {
+        section("luma.materialReceiver");
         auto receiver=post_->materialReceiverPass(sw,sh);
         if(receiver.colorTarget.valid() && receiver.depthTarget.valid()) {
             dev_->beginPass(receiver);
@@ -2408,13 +3578,14 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             for(auto& fn:customMaterialReceiver_)fn(*dev_);
             lumaMaterialCapture_=false;
             dev_->endPass();
-            post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
+            if(!checkedReceiverFrame_.failed())post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
         }
     }
     // Optional second receiver: physical world normal and roughness. Source
     // PBR material computations are identical to the primary material pass.
     // It is never requested by existing PostProcess implementations.
     if(post_ && hdrFrame_ && post_->wantsSurfaceReceiverPass()) {
+        section("luma.surfaceReceiver");
         auto surface=post_->surfaceReceiverPass(sw,sh);
         if(surface.colorTarget.valid() && surface.depthTarget.valid()) {
             dev_->beginPass(surface);
@@ -2425,76 +3596,210 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             for(auto& fn:customSurfaceReceiver_)fn(*dev_);
             lumaSurfaceCapture_=false;
             dev_->endPass();
-            post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
+            if(!checkedReceiverFrame_.failed())post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
         }
     }
+    receiverBoxes_.clear();
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
     debugMainDrawId_ = 0;
     auxiliaryModelPass_=savedAuxiliary; profiling_=savedProfiling; drawCallDebug_=savedDrawDebug;
     // NEREID refraction/contact foam needs opaque colour/depth at every
     // shadow tier. Trace quality controls ray marching, not water optics.
     bool capture = modelReflections() && hdrFrame_ && traceActive();
+    // Borrow the existing opaque snapshot only when it represents this
+    // main HDR view. No new texture owner, no feedback from the main target.
+    // Forward SSR/mirrors/RT and local tile replacement can change that
+    // snapshot's meaning, so the first slab route explicitly excludes them.
+    const bool slabDemand=hdrFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        !capture&&!rtReflectionsFrame_&&planarMirrors_.empty()&&!macroOpaqueTilePass_&&
+        !drawCallDebug_&&studioDebugMode_==0&&geometryMainView_&&!auxiliaryModelPass_&&
+        std::any_of(modelItems_.begin(),modelItems_.end(),[this](const ModelItem& it){return macroSlabCandidate(it);});
+    capture|=slabDemand;
+    // The full-size opaque capture is also the main scene source. Limit
+    // the experiment to matching offscreen targets and water-only demand;
+    // never alter SSR, MACRO or a partially loaded main pass.
+    gfx::TextureInfo captureDstColor{},captureDstDepth{};
+    // Capture transfer is independent of the selected shadow sampler.
+    const bool captureOptimization=captureDecision_.requestProgram&&
+        dev_->info().backend==gfx::Backend::GLES3&&quality_==ShadowQuality::Low&&
+        !capture&&!traceActive()&&!macroOpaqueTilePass_&&!drawCallDebug_&&studioDebugMode_==0&&
+        !sceneSelectionOutline_&&mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        dev_->textureInfo(mainPass.colorTarget,captureDstColor)&&
+        dev_->textureInfo(mainPass.depthTarget,captureDstDepth)&&
+        captureDstColor.width==sw&&captureDstColor.height==sh&&
+        captureDstDepth.width==sw&&captureDstDepth.height==sh&&
+        captureDstColor.sampleCount==1&&captureDstDepth.sampleCount==1&&captureDstDepth.depthReplay&&
+        captureDstColor.format==(hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8)&&
+        captureDstDepth.format==gfx::PixelFormat::Depth;
+    captureTransferStats_.eligible=captureOptimization;
     for (const auto& it : items_) {
         const bool nereidOptics=(it.flags & kDrawWaterSurface) &&
             (it.emissive>0.001f || it.color.x>0.001f || it.color.y>0.001f || it.color.z>0.001f);
         const bool legacySsr=traceActive() && it.specular>=0.85f && !(it.flags & kDrawUnlit);
-        if(it.color.w<0.99f && (nereidOptics || legacySsr)){capture=true;break;}
+        if(!(it.color.w<0.99f && (nereidOptics || legacySsr)))continue;
+        if(captureOptimization&&!captureDemandDisabled_&&nereidOptics&&!legacySsr&&
+           !nereidCaptureRangeDemand(nereidRangeCullingEnabled_,nereidCaptureOnlyDiagnostic_,
+               it.waterBounds.valid,nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne()))){
+            ++captureTransferStats_.rejectedDemandRanges;continue;
+        }
+        capture=true;break;
     }
-    if(capture)capture=beginSceneCapture(sw,sh);
+    section("main.opaque");
+    // Record only the actual main opaque encoder, not preparation or
+    // auxiliary cameras. Opaque extension draws need their own exact replay
+    // contract; until then an incomplete source inventory cannot composite.
+    const bool tileInventory=macroOpaqueTilePass_&&post_&&hdrFrame_&&mainPass.colorTarget.valid()&&
+       post_->macroTileCompositionTarget()==mainPass.colorTarget;
+    // First bounded moving-depth route: the whole depth attachment is
+    // freshly cleared and can only be owned by one stable rigid node.
+    // No guessed screen bounds, mixed scene depth, GPU frontier or replay.
+    const bool rigidInventory=macroTemporalTracking_&&!macroOpaqueTilePass_&&!capture&&
+        !gpuModelCommandsReady_&&
+        !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        items_.empty()&&customOpaque_.empty()&&custom_.empty()&&
+        tris_.empty()&&lines_.empty()&&planarMirrors_.empty()&&
+        !modelItems_.empty()&&modelItems_.size()<=macro::maxRigidTemporalMembers&&
+        std::all_of(modelItems_.begin(),modelItems_.end(),[&](const ModelItem& item){
+            const auto& first=modelItems_.front();
+            return first.motionPersistentId!=0&&first.motionNodeIndex>=0&&
+                item.motionPersistentId==first.motionPersistentId&&
+                item.motionNodeIndex==first.motionNodeIndex&&item.model==first.model&&
+                item.inView&&item.rigid&&!item.gpuIndexed.valid()&&
+                item.model&&!item.model->hasPortableImageAlias()&&item.outline.w==0.f&&
+                item.mat&&item.mat->alpha==AlphaMode::Opaque&&!item.mat->transparent&&
+                item.tint.w>=.99f&&!(item.flags&kDrawTransparent)&&
+                macro::sameTemporalTransform(item.world,first.world)&&
+                macro::rigidTemporalTransform(item.world);
+        });
+    const bool receiverInventory=macroTemporalTracking_&&post_->wantsMacroReceiverReplay()&&
+        !macroOpaqueTilePass_&&!capture&&!drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        items_.empty()&&customOpaque_.empty()&&custom_.empty()&&
+        tris_.empty()&&lines_.empty()&&planarMirrors_.empty()&&
+        macro::temporalReceiverBudget(sw,sh,modelItems_.size());
+    bool markupInventory=false;
+#if !defined(NDEBUG)
+    // Refuse when arming the shared receipt could change native HiZ/LOD
+    // selection or interfere with another opaque replay consumer.
+    markupInventory=markupOpaqueRequest_.epoch&&markupOpaqueRequest_.world&&
+        markupOpaqueRequest_.width==sw&&markupOpaqueRequest_.height==sh&&
+        sw>0&&sh>0&&std::size_t(sw)*sh<=markup::OpaqueMetadataReadback::MaxCapturePixels&&
+        hdrFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        !tileInventory&&!rigidInventory&&!receiverInventory&&!macroOpaqueTilePass_&&
+        !macroTemporalTracking_&&!macroSurfaceRayEnabled_&&!capture&&
+        !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rtReflectionsFrame_&&
+        (!gpuModelCommandsReady_||(!gpuHiZEnabled_||!GpuDrawPolicy::current().hiZ))&&
+        (!gpuModelCommandsReady_||std::none_of(modelItems_.begin(),modelItems_.end(),
+            [](const ModelItem& item){return item.gpuLodFadeWidth>0;}))&&
+        (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan);
+#endif
+    if(tileInventory||rigidInventory||receiverInventory||markupInventory){
+        macroSelectedCommands_.begin((tileInventory||markupInventory)?macro::maxSelectedOpaqueCommands:
+            std::max(macro::maxRigidTemporalMembers,macro::maxTemporalReceiverSources));
+        for(const auto& item:customOpaque_)if(!item.selected||!item.bind) {
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::CustomOpaque);break;
+        }
+    }
+    // Partition GPU-generated commands only on the ordinary offscreen
+    // opaque view. Other consumers retain the original immutable commands.
+    gpuHiZReplay_.clear();gpuHiZEarly_={};gpuHiZRetests_=0;
+    const auto hiZAttachments=[&] {
+        gfx::TextureInfo color{},depth{};
+        return dev_->textureInfo(mainPass.colorTarget,color) && dev_->textureInfo(mainPass.depthTarget,depth) &&
+            color.sampleCount==1 && depth.sampleCount==1 && depth.depthReplay && depth.format==gfx::PixelFormat::Depth &&
+            color.width==sw && color.height==sh && depth.width==sw && depth.height==sh;
+    };
+    const auto hiZInstances=[&]() -> std::span<const float> {
+        if(dev_->info().backend!=gfx::Backend::Metal)return {};
+        const uint32_t n=GpuTwoPassOcclusion::packable(gpuModelRecords_.size());
+        if(!n)return {};
+        // Skip the upload for LOD-only views and unrelated primitives.
+        // Final compatibility is checked against the actual sorted order.
+        constexpr auto size=GpuOcclusionSpan::batchSize;
+        bool possible=false;
+        for(size_t i=0;i+size<=gpuModelSlots_.size();++i){
+            const auto slot=gpuModelSlots_[i];
+            if(slot>=n||slot%size||gpuModelSlots_[i+size-1]!=slot+size-1)continue;
+            const auto& first=modelItems_[i];
+            if(!first.gpuLodAvailable && first.prim==modelItems_[i+size-1].prim &&
+               (first.flags&kDrawStatic)){possible=true;break;}
+        }
+        if(!possible)return {};
+        gpuIcbInstancesScratch_.resize(size_t(n)*36);
+        for(uint32_t i=0;i<gpuModelSlots_.size();++i){
+            const uint32_t slot=gpuModelSlots_[i];
+            if(slot<n&&!modelItems_[i].gpuLodAvailable)
+                packModelInstance(modelItems_[i],1,{1,1,1,1},gpuIcbInstancesScratch_.data()+slot*36);
+        }
+        return gpuIcbInstancesScratch_;
+    };
+    const bool hiZPrepared=gpuHiZEnabled_&&GpuDrawPolicy::current().hiZ&&gpuModelCommandsReady_&&
+        gpuEncodedBatches_.empty()&&!gpuAdaptiveInstancingFallback_&&
+        geometryMainView_&&!auxiliaryModelPass_&&
+        !capture&&!drawCallDebug_&&!studioDebugMode_&&!sceneSelectionOutline_&&
+        !macroSelectedCommands_.active()&&!macroOpaqueTilePass_&&!macroSurfaceRayEnabled_&&
+        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+        mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&sw>0&&sh>0&&hiZAttachments()&&
+        gpuHiZ_.begin(*dev_,gpuModelCommands_,gpuModelSubmission_,gpuModelRecords_.size(),
+                      viewProj_,uint32_t(sw),uint32_t(sh),hiZInstances());
+    auto* orderedLod=hiZPrepared ? gpuModelCommands_.lodRuns(gpuModelFrame_,gpuModelSubmission_) : nullptr;
+    const auto lodSource=hiZPrepared ? gpuHiZ_.early() : gfx::BufferHandle{};
+    if(orderedLod && lodSource.valid())prepareOrderedLod(*orderedLod,lodSource,lodSource,false);
+    if(capture) {
+        cpuSection("main.captureBegin");
+        capture=beginSceneCapture(sw,sh);
+    }
+    cpuSection("main.opaqueMeshes");
+    if(capture)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SceneCapture);
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
-    for (auto& fn : customOpaque_) fn(*dev_);
+    for(uint32_t source=0;source<customOpaque_.size();++source) {
+        auto& item=customOpaque_[source];
+        if(!item.selected){if(item.ordinary)item.ordinary(*dev_);continue;}
+        CustomOpaqueRecord record;
+        if(macroSelectedCommands_.active()) {
+            record=[this,source](macro::SelectedOpaqueCommand c){
+                c.kind=macro::SelectedOpaqueKind::CustomOpaque;
+                c.sourceSlot=source;c.owner=macro::selectedCustomOpaqueOwner(source);
+                return macroSelectedCommands_.append(c);
+            };
+        }
+        // A failed selected draw invalidates only the optional replay;
+        // it must not be interpreted as a complete opaque inventory.
+        if(!item.selected(*dev_,record)||!dev_->gpuHealthy())
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::InvalidCommand);
+    }
     dev_->setPipeline(litPipe_);
     uploadFrameUniforms(false);
     bindShadowMap(0);
     lights.bind(2, 1, 2);
     bindTraceTextures();
-    auto drawItem = [&](const DrawItem& it) {
-        if(!it.waterFlow.validForReplay())return;
-        DrawUniforms u{};
-        std::memcpy(u.model, it.model.m, sizeof u.model);
-        u.color[0] = it.color.x; u.color[1] = it.color.y; u.color[2] = it.color.z; u.color[3] = it.color.w;
-        // Shader -1: reflective NEREID water. -2: NEREID water at a
-        // different elevation than the single planar reflection texture.
-        // Keep waves and SSR on secondary surfaces, but skip the wrong plane.
-        const bool markedWater=(it.flags & kDrawWaterSurface)!=0;
-        const bool otherPlane=markedWater && reflectionPlaneValid_ &&
-            !sameWaterReflectionPlane(
-                it.model.transformPoint((it.mesh->boundsMin+
-                                         it.mesh->boundsMax)*0.5f).y,
-                reflectionPlaneY_);
-        u.params[0] = markedWater ?
-                      ((it.flags & kDrawNereidCascade) ? -3.f :
-                       (otherPlane ? -2.f : -1.f)) :
-                      ((it.flags & kDrawUnlit) ? 1.f : 0.f);
-        u.params[1] = it.specular;
-        u.params[2] = (it.flags & kDrawNoReceiveShadow) ? 0.f : 1.f;
-        u.params[3] = it.emissive;
-        std::memcpy(u.waterRipples,it.waterRipples.data(),sizeof u.waterRipples);
-        std::memcpy(u.waterWakeShapes,it.waterWakeShapes.data(),sizeof u.waterWakeShapes);
-        std::memcpy(u.waterWind,&it.waterWind,sizeof u.waterWind);
-        std::memcpy(u.waterHydraulics,&it.waterHydraulics,
-                    sizeof u.waterHydraulics);
-        std::memcpy(u.waterRapidColor,&it.waterRapidColor,
-                    sizeof u.waterRapidColor);
-        const bool localFlow=it.waterFlow.available();
-        if(localFlow)std::memcpy(u.waterFlowRect,&it.waterFlow.rect,sizeof u.waterFlowRect);
-        dev_->setTexture(6,localFlow?it.waterFlow.texture:white_);
-        if (studioDebugMode_ == 2 || studioDebugMode_ == 4 || studioDebugMode_ == 9)
-            u.params[0] = 10.0f + float(studioDebugMode_);
-        if (drawCallDebug_) {
-            const float4 c = drawCallDebugColor(++debugMainDrawId_);
-            u.color[0] = c.x; u.color[1] = c.y; u.color[2] = c.z; u.color[3] = 1.0f;
-            u.params[0] = 2.0f; // solid diagnostic output in GLSL and Metal
-        }
-        dev_->setUniforms(0, &u, sizeof u);
+    auto drawItem = [&](const DrawItem& it,uint32_t mergedIndexCount=0) {
+        if(!bindMeshDrawState(it))return;
         dev_->setVertexBuffer(it.mesh->vb);
         dev_->setIndexBuffer(it.mesh->ib);
-        const uint32_t drawCount=it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount;
+        const uint32_t drawCount=mergedIndexCount?mergedIndexCount:
+            (it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount);
         dev_->drawIndexed(drawCount,it.waterFirstIndex);
+        if(macroSelectedCommands_.active()&&it.color.w>=.99f){
+            macro::SelectedOpaqueCommand cmd;
+            cmd.kind=macro::SelectedOpaqueKind::Mesh;
+            cmd.sourceSlot=uint32_t(&it-items_.data());
+            cmd.owner=macro::selectedOpaqueOwner(true,cmd.sourceSlot);
+            cmd.pipeline=litPipe_;cmd.vertex=it.mesh->vb;cmd.index=it.mesh->ib;
+            cmd.cpu={drawCount,1,it.waterFirstIndex,0,0};
+            macroSelectedCommands_.append(cmd);
+        }
         ++drawCalls_;
         // drawItem is only used by the current camera's colour pass.
-        profile_.cameraMeshTriangles += uint64_t(it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount) / 3;
+        profile_.cameraMeshTriangles += uint64_t(drawCount) / 3;
     };
     for (auto& it : items_) if (it.color.w >= 0.99f) drawItem(it);
     // The per-phase profile also includes reflection/SSR replay. Snapshot
@@ -2509,38 +3814,435 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // main target): the G-buffer belongs to the second, final pass - the one PRISMA reads. Written into the
     // capture target instead, Metal showed an upside-down copy of the room over the frame (museum hall 6).
     const bool forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
+    section("main.gbufferModels");
     const bool gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
+    if(gbufferPass)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SurfaceMrt);
+    // First temporal graph route: canonical post owner, CPU-selected
+    // rigid graphs only. Native MRT has no direct graph receipt yet;
+    // preserve the ordinary colour draw and use exact metadata replay.
+    const bool graphTemporalView=macroTemporalTracking_&&macroSurfaceRayEnabled_&&macroSurfaceRayTemporal_&&
+        post_->acceptsMacroSurfaceRayTemporal()&&!post_->temporalShadowResolve()&&
+        !gpuModelCommandsReady_&&!macroOpaqueTilePass_&&
+        std::any_of(modelItems_.begin(),modelItems_.end(),[&](const ModelItem& it){
+            return it.inView&&it.model&&it.mat&&it.mat->macroSurfaceRay&&!it.gpuIndexed.valid()&&
+                (!it.model->hasPortableImageAlias()||(receiverInventory&&macroPortableReceiverCandidate(it)));
+        });
+    const char* receiverMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+    if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&!graphTemporalView&&
+       !gbufferPass&&!surfaceGBufferStatus_.requested&&mainPass.clearColorEnabled)
+        macroReceiverMrtPass_=&mainPass;
+    // First direct graph route: ordinary single-sample HDR colour/depth.
+    // The opt-in canonical temporal route is current-only on graph
+    // pixels. Other temporal, capture and G-buffer paths stay baked.
+    macroSurfaceRayMainPass_=false;
+    if(macroSurfaceRayEnabled_&&hdrFrame_&&!capture&&!gbufferPass&&(!macroTemporalTracking_||graphTemporalView)&&
+       !macroReceiverMrtPass_&&!surfaceGBufferStatus_.requested&&!sceneSelectionOutline_&&
+       !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&sw>0&&sh>0&&
+       mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+       (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)){
+        gfx::TextureInfo c{},d{};
+        macroSurfaceRayMainPass_=dev_->textureInfo(mainPass.colorTarget,c)&&dev_->textureInfo(mainPass.depthTarget,d)&&
+            c.width==sw&&c.height==sh&&d.width==sw&&d.height==sh&&
+            c.format==gfx::PixelFormat::RGBA16F&&d.format==gfx::PixelFormat::Depth;
+        // The native pipeline uses sampleCount=1. Where the RHI exposes
+        // resource metadata, reject a multisampled target up front as well.
+        if(macroSurfaceRayMainPass_){
+            for(const auto& r:dev_->textureResources())
+                if((r.handle==mainPass.colorTarget||r.handle==mainPass.depthTarget)&&r.sampleCount!=1)
+                    macroSurfaceRayMainPass_=false;
+        }
+        macroSurfaceRayWidth_=uint32_t(sw);macroSurfaceRayHeight_=uint32_t(sh);
+    }
+    // Independent ray governor: consume the existing completed view
+    // query before the first graph bind, whether or not tiles were enabled.
+    // Disabled/incompatible views retire their CPU policy state. Never
+    // reset an in-progress budget or borrow another view's timing.
+    const uint64_t rayCeiling=macroSurfaceRayMainPass_?macroSurfaceRayBudget_.stats.limits.requestedSites:0;
+    const auto rayLimits=post_?post_->macroSurfaceRayBudgetLimits(rayCeiling,
+        macroSurfaceRayWidth_,macroSurfaceRayHeight_,macroSurfaceRayMainPass_&&macroSurfaceRayAdaptive_):
+        macro::fixedSurfaceRayLimits(rayCeiling);
+    macroSurfaceRayBudget_.begin(rayCeiling,rayLimits);
+    const bool hiZPass=hiZPrepared&&!gbufferPass&&!surfaceGBufferStatus_.requested;
+    if(hiZPass){
+        gpuHiZEarly_=gpuHiZ_.early();
+        if(gpuHiZEarly_.valid())gpuHiZReplay_.reserve(gpuModelRecords_.size());
+    }
     renderModels(1);
+    gpuHiZEarly_={};
+    if(hiZPass){
+        dev_->endPass();
+        const auto deferred=gpuHiZ_.finish(*dev_,opaqueDepth);
+        if(orderedLod && orderedLod->submitted)
+            prepareOrderedLod(*orderedLod,deferred,lodSource,true);
+        auto resume=mainPass;resume.clearColorEnabled=false;resume.clearDepthEnabled=false;
+        dev_->beginPass(resume);dev_->setViewport({0,0,sw,sh});
+        uploadFrameUniforms(false);bindShadowMap(0);
+        currentPipe_={};lastItem_=nullptr;
+        // Re-bind only items whose early submission actually used the
+        // partition. The GPU zeroes non-candidates and still-hidden draws.
+        const auto original=gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_);
+        for(size_t i=0;i<gpuHiZReplay_.size();){
+            const auto& span=gpuHiZReplay_[i];
+            if(span.mask==GpuOcclusionSpan::orderedMask){
+                ++i;
+                if(drawOrderedLod(*orderedLod,span.slot,true))continue;
+                // The late encoder can reject an entire run. Retry only the
+                // previously partitioned slots in the exact same order.
+                const auto& page=orderedLod->pages[span.slot];
+                for(const auto index:std::span(orderedLod->items).subspan(page.begin,page.end-page.begin)){
+                    const auto& item=modelItems_[index];
+                    const GpuOcclusionSpan retry{index,gpuModelSlots_[index],item.gpuLodPart ? 1u : 3u};
+                    GpuOcclusionSpan::Result sent{};
+                    if(drawModelBatch(&index,1,1,false)){
+                        sent=retry.submit(deferred,original,[&](auto args,size_t offset){
+                            return dev_->drawIndexedGpuIndirect(args,offset);
+                        });
+                        gpuHiZRetests_+=GpuOcclusionSpan::count(sent.partitioned);
+                        drawCalls_+=GpuOcclusionSpan::count(sent.issued);
+                        profile_.draws[1]+=GpuOcclusionSpan::count(sent.issued);
+                        lastItem_=&item;
+                    }
+                    if(sent.issued!=retry.mask){
+                        currentPipe_={};lastItem_=nullptr;
+                        drawModelBatch(&index,1,1);
+                    }
+                }
+                continue;
+            }
+            if (modelItems_[span.item].gpuLodFadeWidth>0) {
+                if (const size_t run=submitGpuLodRun({},std::span(gpuHiZReplay_).subspan(i),deferred,original)) {
+                    i+=run;
+                    continue;
+                }
+            }
+            ++i;
+            if(span.mask==GpuOcclusionSpan::batchMask){
+                uint32_t items[GpuOcclusionSpan::batchSize];
+                for(uint32_t k=0;k<GpuOcclusionSpan::batchSize;++k)items[k]=span.item+k;
+                if(drawModelBatch(items,GpuOcclusionSpan::batchSize,1,false,true) &&
+                   gpuHiZ_.drawPacked(*dev_,deferred,span.slot)){
+                    gpuHiZRetests_+=GpuOcclusionSpan::batchSize;
+                    ++drawCalls_;++profile_.draws[1];
+                    lastItem_=&modelItems_[span.item];
+                }else{
+                    currentPipe_={};lastItem_=nullptr;
+                    for(const auto item:items)drawModelBatch(&item,1,1);
+                }
+                continue;
+            }
+            GpuOcclusionSpan::Result result{};
+            if (drawModelBatch(&span.item,1,1,false)) {
+                result=span.submit(deferred,original,[&](auto args,size_t offset) {
+                    return dev_->drawIndexedGpuIndirect(args,offset);
+                });
+                gpuHiZRetests_+=GpuOcclusionSpan::count(result.partitioned);
+                drawCalls_+=GpuOcclusionSpan::count(result.issued);
+                profile_.draws[1]+=GpuOcclusionSpan::count(result.issued);
+                lastItem_=&modelItems_[span.item];
+            }
+            if(result.issued!=span.mask){
+                // Even the unpartitioned indirect route failed. An opaque
+                // CPU fallback cannot introduce holes or alpha overdraw.
+                currentPipe_={};lastItem_=nullptr;
+                drawModelBatch(&span.item,1,1);
+            }
+        }
+    }
+    macroSurfaceRayMainPass_=false;
+    macroReceiverMrtPass_=nullptr;
     const uint32_t opaqueEnd=profile_.triangles[1];
+    section("main.afterModels");
     if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
     modelSubmissionMainEncoded_=true;
     profile_.cameraModelTriangles += uint32_t(opaqueEnd - opaqueStart);
-    if (!sceneSelectionOutline_) renderModels(3); // legacy game outline; editor uses a depth-tested mask
+    if (!sceneSelectionOutline_) {
+        if(macroSelectedCommands_.active()&&std::any_of(modelItems_.begin(),modelItems_.end(),
+                [](const ModelItem& item){return item.inView&&item.outline.w>0.f;}))
+            macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Outline);
+        renderModels(3); // legacy game outline; editor uses a depth-tested mask
+    }
     if (capture) {
-        endSceneCapture(mainPass, sw, sh); dev_->setViewport({0, 0, sw, sh});
+        section("main.captureReplay");
+        endSceneCapture(mainPass, sw, sh,captureOptimization&&!captureTransferDisabled_); dev_->setViewport({0, 0, sw, sh});
+        // CPU attribution only: the GPU encoder opened by the replay can
+        // also contain later draws, so its timeline is not a copy-only timer.
+        cpuSection("main.captureRestore");
+        macroSlabCaptureReady_=slabDemand&&ssrThisFrame_&&dev_->gpuHealthy()&&
+            sceneColor_.valid()&&sceneDepth_.valid()&&sceneColor_!=mainPass.colorTarget&&sceneDepth_!=mainPass.depthTarget;
+        // endSceneCapture opens a new encoder. Restore camera and lighting
+        // for the transparent draws that follow the fullscreen copy.
+        if (!forwardSsrShade) {
+            const auto nextSeed=ssrFrameSeed_;
+            ssrFrameSeed_=nextSeed-1;
+            uploadFrameUniforms(false);
+            ssrFrameSeed_=nextSeed;
+        }
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);
         // Read the first opaque pass while shading into a different target (no feedback).
         if (forwardSsrShade) {
+            cpuSection("main.captureSsrModels");
             const bool shadedGbuffer = beginSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
             uploadFrameUniforms(false); renderModels(1);
             if (shadedGbuffer) endSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
         }
     }
+    cpuSection("main.opaqueFinalize");
+    if(macroSelectedCommands_.active()&&mirrorReady_&&mirrorStats_.active>=0&&
+       size_t(mirrorStats_.active)<planarMirrors_.size()&&mirrorPipe_.valid())
+        macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
     drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
-    // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
-    bool any = false;
-    for (auto& it : items_) {
-        if (it.color.w >= 0.99f) continue;
-        if (!any) { dev_->setPipeline(litBlendPipe_); uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures(); any = true; }
-        drawItem(it);
+    const bool macroCommandsComplete=macroSelectedCommands_.seal();
+#if !defined(NDEBUG)
+    if(markupInventory&&macroCommandsComplete)captureMarkupOpaque(mainPass,sw,sh);
+    markupOpaqueRequest_={};
+#endif
+    if(rigidInventory&&macroCommandsComplete&&!macroPortableReplaySeen_&&!macroTemporalStamp_.uncertain&&!macroTemporalStamp_.surfaceGraphMembers&&
+       macroTemporalStamp_.count==modelItems_.size()&&
+       macroTemporalStamp_.depthMembers==modelItems_.size()&&
+       macroSelectedCommands_.commands().size()==modelItems_.size()){
+        std::array<bool,macro::maxRigidTemporalMembers> seen{};
+        bool exact=true;
+        for(const auto& cmd:macroSelectedCommands_.commands()){
+            if(!macro::validSelectedOpaqueCommand(cmd)||cmd.kind==macro::SelectedOpaqueKind::Mesh||
+               cmd.gpuSelected()||cmd.instancePalette||cmd.macroMode<2||
+               cmd.sourceSlot>=modelItems_.size()||seen[cmd.sourceSlot]||
+               !modelItems_[cmd.sourceSlot].macroTemporalDepthEncoded){
+                exact=false;break;
+            }
+            seen[cmd.sourceSlot]=true;
+        }
+        if(exact){
+            macro::RigidTemporalFrame proof{macroTemporalIdentityStamp_,modelItems_.front().world,true};
+            if(macro::validRigidTemporalFrame(proof))macroRigidMotion_=proof;
+        }
     }
+    // A certified exclusive rigid node already has actual-depth motion
+    // without an additional raster pass or receiver history. Keep that
+    // fast path even when the multi-source option is enabled.
+    if(receiverInventory&&macroCommandsComplete&&macroTemporalStamp_.depthMembers&&
+       !macroRigidMotion_.certified&&!macroReceiverFrame_.encoded)
+        replayMacroTemporalReceivers(*post_,mainPass,sw,sh);
+    // The local native replay has independently checked every draw. Even
+    // if it fails or is unavailable, never permit whole-view colour/motion
+    // fallback for an opted-in portable frontier (including its neighbours).
+    if(macroPortableReplaySeen_){
+        macroTemporalStamp_.uncertain=true;macroTemporalIdentityStamp_.uncertain=true;
+    }
+    // Close only the actual final opaque pass. Never touch a swapchain/LDR
+    // target, a shadow/SSR capture, or the whole-view SSAA path. The post
+    // owner must explicitly publish this same storage-capable scene texture.
+    auto macroPass=std::move(macroOpaqueTilePass_);macroOpaqueTilePass_={};
+    const uint64_t macroBudget=std::exchange(macroOpaqueTileSampleBudget_,0);
+    const uint32_t macroJobs=std::exchange(macroOpaqueTileMaxJobs_,0);
+    const auto macroOrder=std::exchange(macroOpaqueTileOrder_,macro::ScreenTileOrder::Scanline);
+    const bool automaticMacro=std::exchange(macroLocalTilesRequested_,false);
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
+    if(macroCommandsComplete&&macroPass&&post_&&hdrFrame_&&!drawCallDebug_&&studioDebugMode_==0&&
+       mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
+       post_->macroTileCompositionTarget()==mainPass.colorTarget){
+        macro::ScreenTilePlan plan;
+        const uint64_t fence=dev_->gpuSubmissionFence();
+        // The post owner supplies a separate history for each stable view.
+        // Begin even for a zero-capacity plan: failed/absent work must not
+        // seed the next frame. CPU serial only controls scheduling history.
+        auto* history=automaticMacro?post_->macroTileHistory():nullptr;
+        if(history)history->begin(dev_->frameSerial(),uint32_t(sw),uint32_t(sh));
+        struct FinishMacroHistory {
+            macro::ScreenTileHistory* history;
+            ~FinishMacroHistory(){if(history)history->finish();}
+        } finishMacroHistory{history};
+        uint64_t effectiveBudget=macroBudget;
+        uint32_t jobs=macroJobs;
+        if(automaticMacro){
+            const auto limits=history?history->replayGovernor().limits():macro::AdaptiveReplayLimits{};
+            macroLocalTileStats_.adaptive=limits;
+            const uint32_t stableJobs=macroTileScratch_.availableStableJobs(*dev_);
+            const uint32_t submissionJobs=macroTileScratch_.availableStableJobs(*dev_,limits.submissionJobs);
+            macroLocalTileStats_.submissionJobLimit=submissionJobs;
+            // Record an eligible demand even when the previous camera
+            // used all slots. Otherwise late views can never join rotation.
+            jobs=std::min({macroJobs,limits.viewJobs,macroTileDemandCollector_.stats().uniqueTiles});
+            if(macroBudget<4u||!fence||!dev_->gpuHealthy())jobs=0;
+            if(jobs){
+                uint64_t cost=0;
+                if(dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
+                   !macro::selectedOpaqueReplayCost(*dev_,macroSelectedCommands_.commands(),cost)||
+                   !std::all_of(macroSelectedCommands_.commands().begin(),macroSelectedCommands_.commands().end(),
+                       [this](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh?
+                           canBindMacroTileMesh(c):canBindMacroTileModel(c);})){
+                    macroLocalTileStats_.unsupportedScene=true;jobs=0;
+                }else{
+                    macroLocalTileStats_.replayDrawsPerPass=cost;
+                    const uint32_t limited=macro::limitScreenTileReplayJobs(jobs,cost,macro::maxSelectedOpaqueReplayDraws);
+                    macroLocalTileStats_.drawLimitedJobs=jobs-limited;jobs=limited;
+                }
+            }
+            macroLocalTileStats_.fairness=macroReplayViewScheduler_.claim(fence,
+                history?history->replayViewIdentity():0u,jobs,stableJobs,submissionJobs);
+            jobs=macroLocalTileStats_.fairness.jobs;
+            effectiveBudget=std::min(macroBudget,uint64_t(jobs)*macro::screenTileSide*
+                macro::screenTileSide*limits.samplesPerPixel);
+            macroLocalTileStats_.adaptiveSampleBudget=effectiveBudget;
+            macroLocalTileStats_.replayJobLimit=jobs;
+        }
+        const auto preferences=history?history->preferences():std::span<const macro::ScreenTilePreference>{};
+        const auto quality=automaticMacro?macro::ScreenTileQualityPolicy::CoverageFirst:
+            macro::ScreenTileQualityPolicy::QualityFirst;
+        const bool validPlan=fence&&dev_->gpuHealthy()&&planMacroTiles(effectiveBudget,jobs,plan,macroOrder,preferences,quality)&&
+            plan.width==uint32_t(sw)&&plan.height==uint32_t(sh);
+        if(automaticMacro&&validPlan){
+            macroLocalTileStats_.uniqueDemands=plan.uniqueDemands;
+            macroLocalTileStats_.skippedTiles=plan.skippedTiles;
+            macroLocalTileStats_.downgradedTiles=plan.downgradedTiles;
+            macroLocalTileStats_.plannedSamples=plan.sampleCount;
+            for(const auto& tile:plan.tiles)macroLocalTileStats_.plannedPixels+=tile.pixelCount();
+        }
+        if(validPlan&&!plan.tiles.empty()){
+            static std::atomic<uint64_t> nextMacroViewEpoch{1};
+            const uint64_t epoch=nextMacroViewEpoch.fetch_add(1,std::memory_order_relaxed);
+            if(epoch){
+                const MacroOpaqueTileContext context{fence,epoch,mainPass.colorTarget,mainPass.depthTarget,
+                    viewProj_,clipDepthZeroToOne(),plan,macroSelectedCommands_.commands(),
+                    {mainPass.clearColor[0],mainPass.clearColor[1],mainPass.clearColor[2],mainPass.clearColor[3]},history};
+                dev_->endPass();
+                {
+                    macroTileActiveViewEpoch_=epoch;
+                    struct ResetMacroEpoch {
+                        uint64_t& value;
+                        ~ResetMacroEpoch(){value=0;}
+                    } resetMacroEpoch{macroTileActiveViewEpoch_};
+                    // Local HDR replay can change the sample pattern without
+                    // a corresponding per-pixel identity/velocity attachment.
+                    if(macroTemporalTracking_)macroTemporalStamp_.uncertain=true;
+                    macroPass(*dev_,context); // producer must close its own encoders
+                }
+                currentPipe_={};lastItem_=nullptr;
+                auto resume=mainPass;
+                resume.clearColorEnabled=false;resume.clearDepthEnabled=false;
+                dev_->beginPass(resume);dev_->setViewport({0,0,sw,sh});
+            }
+        }
+    }
+    // translucent meshes (water, ghosts) before overlays so that overlays (fog of war, markers) stay on top
+    cpuSection("main.transparentMeshes");
+    // A custom prepass may have changed the mobile route since preparation.
+    // Resolve deferred packets before legacy range batching if it did.
+    if(rippleSelectionTexture_.valid()&&!mobileSingleCompare()){
+        materializeDeferredRipplePackets(false);retireRippleAtlas();
+        rippleAtlasStats_.cpuDeferredPackets=0;
+        rippleAtlasStats_.gpuSelectionFallback=true;rippleAtlasStats_.fallback=true;
+        rippleAtlasStats_.scheduler.gpu=false;
+        rippleAtlasStats_.scheduler.reason=RippleSchedulerReason::Unavailable;
+    }
+    bool any = false;
+    gfx::PipelineHandle blendPipe{},boundBlendPipe{};
+    const auto prepareBlend=[&] {
+        if(any)return;
+        rippleAtlasBinding_=rippleAtlasTexture_.valid()&&mobileSingleCompare();
+        rippleAtlasStats_.active=rippleAtlasBinding_;
+        const bool dual=nereidDualReflectionPipelineReady_&&lights.nereidDualReflectionReady()&&!rippleAtlasBinding_;
+        blendPipe=dual?nereidDualReflectionPipe_:(rippleAtlasBinding_?rippleAtlasPipe_:
+            (mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_));
+        boundBlendPipe=blendPipe;
+        dev_->setPipeline(blendPipe);
+        uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures();
+        if(dual)lights.bindNereidSecondaryReflection(7);
+        any = true;
+    };
+    // Same uniform layout, texture slots and blend state: switching between the mobile and lite programs only
+    // changes the GL program (UBO bindings and texture units are global state).
+    const auto selectBlendPipe=[&](gfx::PipelineHandle pipe) {
+        if(pipe.id==boundBlendPipe.id)return;
+        dev_->setPipeline(pipe);boundBlendPipe=pipe;
+    };
+    const bool liteRoute=mobileLitePipe_.valid()&&mobileSingleCompare()&&!drawCallDebug_&&studioDebugMode_==0;
+    const bool liteInterior=!lights.interiorVolumes().empty();
+    const auto encodeWater=[&](const DrawItem& item,uint32_t count,uint32_t sourceRanges) {
+        prepareBlend();
+        const auto before=drawCalls_;
+        bool lite=false;
+        if(liteRoute&&blendPipe.id==mobileBlendPipe_.id){
+            NereidMobileLitePacket packet;
+            packet.markedWater=(item.flags&kDrawWaterSurface)!=0;
+            packet.cascade=(item.flags&kDrawNereidCascade)!=0;
+            packet.localFlowTexture=item.waterFlow.available();
+            packet.interiorVolumes=liteInterior;
+            packet.rapidIntensity=item.waterHydraulics.z;
+            packet.currentX=item.waterHydraulics.x;packet.currentZ=item.waterHydraulics.y;
+            packet.foamDepth=item.color.y;
+            lite=nereidMobileLiteEligible(packet)&&item.color.w<0.99f;
+            lite?++mobileLiteDraws_:++mobileLiteFallbackDraws_;
+        }
+        if(blendPipe.id==mobileBlendPipe_.id)selectBlendPipe(lite?mobileLitePipe_:mobileBlendPipe_);
+        packLiteRipples_=lite;
+        drawItem(item,count);
+        packLiteRipples_=false;
+        if(drawCalls_!=before) {
+            nereidCaptureControlStats_.drawn+=sourceRanges;
+            ++nereidCaptureControlStats_.encodedDraws;
+            nereidCaptureControlStats_.encodedTriangles+=uint64_t(
+                count?count:(item.waterIndexCount?item.waterIndexCount:item.mesh->indexCount))/3;
+        }
+    };
+    // Only consecutive surviving ranges with exactly the same draw state
+    // can share an indexed call. Keep debug draw IDs and all source packets.
+    // Per-item GPU masks are not valid for merged geometry ranges.
+    const bool batchWater=nereidRangeBatchingEnabled_&&!rippleCullMask_.valid()&&!rippleSelectionTexture_.valid()&&!drawCallDebug_&&studioDebugMode_==0;
+    const DrawItem* pending=nullptr;
+    uint32_t pendingCount=0,pendingRanges=0;
+    const auto flushWater=[&] {
+        if(!pending)return;
+        encodeWater(*pending,pendingCount,pendingRanges);
+        pending=nullptr;pendingCount=pendingRanges=0;
+    };
+    for (auto& it : items_) {
+        if (it.color.w >= 0.99f) {flushWater();continue;}
+        const bool water=(it.flags&kDrawWaterSurface)!=0;
+        // Per-view decision AFTER packet capture. Reflections, residency and
+        // retained secondary camera geometry are not filtered here.
+        if (water && nereidRangeCullingEnabled_ &&
+            !nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne())) {
+            flushWater();
+            if(it.waterFlow.validForReplay())++nereidCaptureControlStats_.culled;
+            continue;
+        }
+        if (water && nereidCaptureOnlyDiagnostic_) {
+            flushWater();
+            if (it.waterFlow.validForReplay()) ++nereidCaptureControlStats_.skipped;
+            continue;
+        }
+        if(!water) {
+            flushWater();prepareBlend();selectBlendPipe(blendPipe);drawItem(it);continue;
+        }
+        const bool candidate=batchWater&&it.waterBounds.valid&&it.waterIndexCount&&
+            it.waterFlow.validForReplay();
+        if(candidate&&pending&&sameNereidRangeState(*pending,it)&&
+           extendNereidIndexRange(pending->waterFirstIndex,pendingCount,
+                                 it.waterFirstIndex,it.waterIndexCount,it.mesh->indexCount)) {
+            ++pendingRanges;continue;
+        }
+        flushWater();
+        if(candidate) {
+            pending=&it;pendingCount=it.waterIndexCount;pendingRanges=1;
+        }else encodeWater(it,0,1);
+    }
+    flushWater();
+    if(mobileLitePipe_.valid()&&!mobileLiteReported_&&mobileLiteDraws_+mobileLiteFallbackDraws_>0){
+        mobileLiteReported_=true;   // once: which route the first NEREID water frame took
+        std::fprintf(stderr,"[nereid] mobile lite route: lite draws %llu, mobile draws %llu\n",
+                     static_cast<unsigned long long>(mobileLiteDraws_),static_cast<unsigned long long>(mobileLiteFallbackDraws_));
+    }
+    retireRippleAtlas(); // slot fence protects immutable payload across views
+    cpuSection("main.transparentModels");
     const uint32_t blendedStart = profile_.triangles[2];
     renderModels(2);
+    macroSlabCaptureReady_=false; // borrow ends with this main colour phase
     profile_.cameraModelTriangles += uint32_t(profile_.triangles[2] - blendedStart);
     renderModels(4);   // transparent objects (kDrawTransparent) write their depth now: later ground layers stay under them
+    cpuSection("main.overlays");
     lights.drawHalos(viewProj_);   // additive glows, depth-tested against the scene
     // custom renderers (sprites) after translucent meshes: they don't write depth, so water drawn
     // later would tint them; overlays (fog of war, markers) still come on top

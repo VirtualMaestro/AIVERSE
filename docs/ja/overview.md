@@ -1,8 +1,7 @@
 # AIVERSE — 詳細な概要
 
 エンジンのあらゆる部分のリファレンスです：構成、ビルド、フォーマット、サブシステム、プラットフォーム、検証状況。
-短い紹介（エンジンの目的と解決する課題）は [README](../../README.ja.md) にあります。エンジン自体を変更するエージェント向けのルールは
-[AGENTS.md](../../AGENTS.md) にあります。
+短い紹介（エンジンの目的と解決する課題）は [README](../../README.ja.md) にあります。
 
 ## 構成
 
@@ -152,7 +151,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
   "fillBase": false,             // true: fill the base up to baseSize (less to download)
   "base": ["maps/intro.json"],   // what must be in the base (besides the default: game.json, rules, lang, ui, atlases, first map)
   "order": ["maps/scena00*"],    // download order
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // mirrors in order
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // mirrors in order
   "autoDownload": true,          // download everything in the background right after start
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -459,7 +458,7 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # server 
 シェーダーは光源がいくつあっても 1 回のテクスチャサンプルで光を取得します。レベル：`off`、`low`（128² のマップ、1 フレームおきに更新）、
 `medium`（256²）、`high`（+ スペキュラー付きのピクセル単位の光源 8 個）。影と同様に GPU で選ばれ、手動では `AIVERSE_LIGHTS=…`。対戦中に
 フレームが継続して予算を超えると、クライアントはライトと影を段階的に下げ（最も重く目立たないものから）、激しい戦闘の後に 1 段階戻します。
-メニューで影を手動で選ぶとこの仕組みは無効になります（`AIVERSE_ADAPTIVE=off`）。
+メニューで影を手動で選ぶとこの仕組みは無効になります（`AIVERSE_ADAPTIVE=off`）。マテリアルのレベルも段階に含まれます（影とライトの最上位レベルの後、低レベルの前）。30 fps より遅いフレーム（36.7 ms 超、画面の揺らぎに 10 % の余裕）は、一度も速くなかった端末でも予算超過とみなされるため、最初のフレームから 15〜25 fps の端末も段階を下げます。30 fps の画面上限はそのままです。メニューでマテリアルを手動で選んでも適応は無効になります。
 
 - **タイプと戦闘の光** — `view.light`（焚き火、鍛冶場、光るキノコ）、射撃・命中・爆発の閃光、弾の光（`attackLight`、`projectileLight`、
   `hitLight`、`deathLight`）、能力の光（`abilityLights`。既定では色が効果に従う：ダメージはオレンジ、回復は緑）、重い bloom の代わりの
@@ -492,7 +491,6 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # server 
 - **`rules_schema`** — `part: "keys"`：各ブロック（`types.*.weapons[]`）でローダーが読むすべてのキーをすべてのゲームから集めたものと、
   `docs/game-format.md` にないキー。`part: "doc"`：ドキュメントそのもの。
 - シミュレーションイベント `kEvTriggerFired`（ツールと表示用のみ、チェックサムには含まれない）。
-- ブランチ `agent-mech-tools`。
 
 ## ポストエフェクト
 
@@ -593,7 +591,7 @@ Info.plist/Podfile、HTML に自動で書き込みます。Google Play と RuSto
 ビルド済みのエディターとツールは **`builds`** ブランチで公開されます：`<platform>/AIVERSE-<version>-<commit>-<platform>.zip`（現在は
 `windows` x86_64 と `macos` arm64。`linux` x86_64 はインテグレーターが公開したとき）。中にはそのコミット時点のエンジンのソース（テンプレート
 `templates/`、`engine/assets`、`docs/` — MCP サーバーが読む）を含む `AIVERSE/` フォルダと、プログラムを入れた `AIVERSE/bin/` があります。
-パッケージ化は `tools/release/package_engine.py`、公開は `tools/release/publish_builds.py`（AGENTS.md §8）。Linux パッケージはエディター
+パッケージ化は `tools/release/package_engine.py`、公開は `tools/release/publish_builds.py`。Linux パッケージはエディター
 なしで、`aiversemcp` と `aiverse_headless` だけのこともあります。
 
 展開したフォルダから MCP サーバーを起動（ボット対戦と `balance_*` は aiversemcp の中で動くので別の `aiverse_headless` は不要。エディターは

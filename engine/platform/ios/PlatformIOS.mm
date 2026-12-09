@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 
 using namespace aiverse;
@@ -122,6 +123,11 @@ static bool g_closingKeyboard = false; // resignFirstResponder initiated by stop
     [super layoutSubviews];
     auto& S = state();
     CGFloat scale = self.window ? self.window.screen.nativeScale : UIScreen.mainScreen.nativeScale;
+    if(const char* setting=std::getenv("AIVERSE_RENDER_SCALE")) {
+        char* end=nullptr;
+        const double requested=std::strtod(setting,&end);
+        if(end!=setting&&*end=='\0'&&requested>0)scale*=std::clamp(requested,0.25,1.0);
+    }
     self.contentScaleFactor = scale;
     ((CAMetalLayer*)self.layer).contentsScale = scale;
     S.winW = float(self.bounds.size.width); S.winH = float(self.bounds.size.height);
@@ -298,6 +304,14 @@ std::string clipboardText() {
     return s ? std::string(s.UTF8String) : std::string();
 }
 void setClipboardText(const std::string& s) { UIPasteboard.generalPasteboard.string = [NSString stringWithUTF8String:s.c_str()]; }
+#if !defined(NDEBUG)
+bool setClipboardPng(const std::vector<uint8_t>& png) {
+    if (png.empty() || png.size()>32u*1024u*1024u) return false;
+    NSData* data=[NSData dataWithBytes:png.data() length:png.size()];
+    [UIPasteboard.generalPasteboard setData:data forPasteboardType:@"public.png"];
+    return true; // UIKit setter has no status result.
+}
+#endif
 bool openUrl(const std::string& url) {
     if (!detail::urlAllowed(url)) return false;
     NSURL* u = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];

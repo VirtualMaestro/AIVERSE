@@ -86,7 +86,9 @@ if (!outcome.groundReady || !outcome.navigationReady) {
     // the new GPU/collider material has been published.
 }
 // WorldScene::update(...) + draw(...) occur in the regular app frame.
-// After worldScene.draw(...), terrain.draw(renderer,originCm).
+// Hosts with a committed native terrain frame submit world, terrain and all
+// other named draws together. The world manifest supplies the route and topology.
+auto result=worldScene.draw(renderer,renderOrigin,originCellSize,nativeTerrainFrame);
 ```
 
 On `Simulation` rollback or restoring a saved game, invoke `publishFrame` with `afterRollback=true` even when the ECS state revision equals the previous one. This invalidates cached terrain and grass meshes and restores the fallen-tree visibility set without interfering with separate harvested-tree removals. The host must keep native Box3D and other physics ownership synchronized on its own owner thread.
@@ -810,4 +812,4 @@ The optional native demo accepts `--portal` for authored shaft entry → chamber
 
 ## Stage59a — acceptance
 
-With desktop physics/tests enabled, `-DAIVERSE_BUILD_CAVERNS_PLANET_DEMO=ON -DAIVERSE_CAVERNS_PLANET_DEMO_SMOKE=ON` registers six native scenario tests. Run via `run-tests.sh --build-dir ... --filter caverns` with a live display (Xvfb on Linux). Each requires actual arrival and complete teardown, plus entry/exit, rebase and restore/replay markers where applicable. `--fixed-step` advances at most one intended tick per frame independent of rendering speed, with actual native movement and coverage gates. Mac: `bash tools/caverns-stage59-mac.sh` from the chosen checkout; outputs only to mounted KINGSTON. No runtime result claimed until the tests actually run.
+With desktop physics/tests enabled, `-DAIVERSE_BUILD_CAVERNS_PLANET_DEMO=ON -DAIVERSE_CAVERNS_PLANET_DEMO_SMOKE=ON` registers six native scenario tests. Run via `run-tests.sh --build-dir ... --filter caverns` with a live display (Xvfb on Linux). Each requires actual arrival and complete teardown, plus entry/exit, rebase and restore/replay markers where applicable. `--fixed-step` advances at most one intended tick per frame independent of rendering speed, with actual native movement and coverage gates. Mac: `bash tools/caverns-stage59-mac.sh` from the chosen checkout. No runtime result claimed until the tests actually run.

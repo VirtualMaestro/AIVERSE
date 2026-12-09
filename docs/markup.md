@@ -1,0 +1,162 @@
+# MARKUP — visual feedback for agents
+
+Development-only, genre-independent tooling; not a gameplay system and not a second ECS store. Intended for Studio Game, Scene, and native client windows. Release builds must exclude the host, overlay and transport; the standalone model is not yet linked to any target.
+
+## Stage 1A: native annotation contract
+
+`engine/markup/MarkupSession.h` owns the bounded draft model on one UI owner thread. A frame is identified by runtime epoch, nonzero render serial and actual image dimensions. Coordinates are normalized with top-left origin and refer to the displayed captured image, not the entire window. Letterbox areas are rejected. Pen records at most 1024 points per stroke; rectangle, ellipse and arrow retain two endpoints. Up to 128 strokes and 8192 comment bytes. Undo removes the last completed stroke. An immutable-by-ownership snapshot copies the data; submission requires a comment and a nonempty completed stroke. New frame or epoch discards the old draft, and stale events are rejected.
+
+## Stage 1B: mandatory gameplay pause
+
+Entering MARKUP requests the existing authoritative pause before the frame capture. If the game was already paused, retain that pause. The overlay must not accept drawing until pause is confirmed and the matching genuine frame arrives. While annotating or writing the comment, block gameplay input, simulation step/resume and conflicting edits; clear held input on entry and exit. UI and render processing remain responsive. Submit, cancel, or capture failure releases only the pause acquired by MARKUP. Copy alone does not exit the mode. Stop/restart invalidates the old epoch without resuming the new game. An uncontrolled remote match cannot enter this strict mode; do not pretend a frozen local image pauses the server. An authorized server pause adapter may be added later. Reuse StudioGameSurface::control and existing pause authority; the PauseGate models the lifecycle but is not yet attached to the host.
+
+## Stage 1C: clipboard handoff
+
+The primary button "Copy for agent" prepares portable plain text with the developer's comment, frame epoch/serial/resolution, matching tick and Git SHA if available, numbered normalized region bounds and arrow direction. Missing fields are explicit. `agentClipboardText` validates the annotation and matching capture context; it does not fabricate ECS or camera data. The adapter must preview/redact private information before calling existing `platform::setClipboardText` on an explicit user action. Verify OS clipboard support (Linux currently has a process-local fallback in PlatformCommon). The annotated PNG is a separate Copy image / Save image operation; where supported offer a combined clipboard representation, but do not assume the receiving chat accepts both representations. Never report a successful copy without host confirmation where available. Keep a selectable text fallback for unsupported clipboard hosts. Copy does not dispatch an agent, upload a screenshot, or resume the game. Later extend the payload with matching ECS, camera, scene and diagnostics evidence. No embedded base64 image in the text.
+
+## Stage 2A: standalone packaged Debug client
+
+The regular `AiverseGame` entry point now installs `MarkupDebugHost` only when NDEBUG is absent. The native packager already accepts `--config Debug` and `--config Release`; no Studio process, editor connection, GitHub token or network dependency is required to use the local annotation UI.
+
+- Desktop F9 enters/exits MARKUP. Touch devices display a small MARKUP activation button over the native game viewport; Escape or Close / resume exits. Normal Release configuration compiles out these callbacks and the adapter.
+- Local pause uses existing GameClient::setHostPaused and hostCanControl. Hosted/network/city authority without local control is rejected. Capture is requested after an ordinary paused game frame; unsupported tagged readback, excessive dimensions (4096 per side), or timeout exits without accepting a fake frame. Screenshot test harnesses are excluded from activation.
+- The captured RGBA8 image is uploaded once to an owned GPU texture and presented with the existing ImGui RHI layer. The game loop is not invoked while annotating; input routes to the overlay, and image coordinates exclude letterboxing. Pen/rectangle/ellipse/arrow, undo, comment, and text clipboard requests use the shared model. Existing pause is preserved. No repeated GPU readback while drawing.
+- Clipboard copies the text only in this stage. Native image clipboard, annotated PNG attachment, scene/entity/camera metadata, build SHA injection, cross-host integration, capture-slot arbitration and Studio bridge are still pending. Linux clipboard may be process-local. Device retirement requires the existing pre-render resource-idle barrier; failed retirement retains the texture and blocks another capture until retirement succeeds.
+- Actor, voxel, scene-only and hosted Studio entry points are not yet connected. The adapter is generic and is intended to be reused, with thin authority/frame adapters for those existing hosts; do not introduce genre-specific copies.
+
+Package a local test project using the existing packager (replace target with the desired supported platform):
+
+```sh
+aiversebuild --target macos --project "$PROJECT_ROOT" --config Debug
+```
+
+Open the actual packaged application, enter a local game, press F9, draw, type, copy, paste into a chat, then close; confirm the simulation tick does not advance in MARKUP and prior pause is restored. Repeat with a packaged Release and verify absence of the tool. Android/iOS touch activation and actual clipboard require device acceptance. These steps have NOT been run at this stage.
+
+## Stage 2B: marked image and local agent bundle
+
+The Debug overlay offers Copy for agent (plain text), Copy image (annotated PNG), and Save bundle. Paste the text and image separately into the receiving chat; no automatic upload. The original captured RGBA bytes are retained only during the annotation session. Attachment rasterization copies the image, draws all completed strokes in normalized coordinates, and limits the longer side to 1600 pixels by default. The original gameplay capture is not altered; both PNG attachments have the same scaled dimensions. Reuse the LENS CameraPng encoder. The actual local map index is included in the text when available.
+
+Save bundle writes task.txt, original.png and marked.png into a unique directory under the application's user-data markup folder, staging the directory before rename. This is local storage, not a transfer or a promise of externally accessible mobile files. The clipboard and filesystem writes happen only on explicit user action; no absolute private paths are inserted into the generated task. The comment and screenshot are user-authored/selected data and should be reviewed before sharing.
+
+Native PNG clipboard source adapters exist for macOS, Windows (registered PNG format), and iOS. Android, Linux and web return unsupported for image clipboard and offer Save bundle instead; text clipboard retains existing platform behavior. Receiving chat support and actual OS clipboard operations are unverified. Copy does not resume the simulation.
+
+No full application compile, CTest, hardware run or real screenshot performed. The existing session fixture includes raster bounds, source immutability, PNG signature, and map-index cases.
+
+## Stage 2C: Android PNG clipboard and scene provenance
+
+The packaged Android Debug variant includes a private, non-exported ContentProvider from app/src/debug and a Debug-only JNI bridge. The game passes only the generated PNG bytes; the provider writes a UUID-named file in the application cache, offers a content URI via ClipboardManager and accepts only read-only access to that exact token. Clipboard recipients depend on Android's URI grant and receiving-app image support. No broad storage permission, public gallery write or automatic upload. The provider attempts to bound retained cache files and their age on subsequent copies; failed cleanup is nonfatal. Release has neither the provider manifest nor its Java class through Gradle variant selection. Native NDEBUG exclusion remains. APK inspection and actual Android paste are not yet verified.
+
+The regular standalone client requests a one-shot scene snapshot during the ordinary paused game render preceding capture. GameClient records the renderer camera eye, target, FOV/projection and projected ECS-backed scene object origins (generational packed ID, type index, normalized image coordinates and render-view position). The snapshot is discarded unless its device serial matches the returned tagged capture. The agent text and saved bundle include only the candidates whose projected origins lie inside each mark's bounding rectangle, with explicit caveats and caps (65536 source objects scanned, 8192 retained, 32 per region, 128 entries per export). This is not exact visible-pixel picking, mesh overlap, material ownership or a persistent document ID; occluded entities can be candidates and large geometry with origins outside the mark can be absent. Scene-only geometry without a matching scene-object reference is not included. Camera render-view coordinates may differ from absolute planet coordinates. Components, depth/ID picking, build SHA and additional diagnostics remain pending. No scene scans while the tool is idle; no ECS mutations.
+
+New tests cover filtering, generation, camera context, stale serial and invalid projected points. No tests or APK/device verification run.
+
+## Stage 3A: GPU pixel ownership contract and region consumer
+
+`engine/markup/MarkupPixelPicking.h` defines a full-resolution, top-down linear RGBA8 token attachment with immutable owner table. Dense tokens map to world identity plus full generational ECS ID; zero denotes a renderer-proven non-ECS pixel, UINT32_MAX denotes unresolved coverage. Never encode a truncated entity ID or infer ownership from normal screenshot colors. Producer declares complete, opaque-only or partial coverage and must report unsupported geometry honestly. Optional hardware depth is device [0,1], not metres. The frame key must match epoch, serial and output dimensions exactly; no resampling of IDs or depth.
+
+Region queries aggregate actual pixel tokens by owner, deduplicate multiple draw tokens, rank by pixel count and report covered, non-ECS and unresolved pixels. Rectangle and ellipse query their interiors; closed freehand uses even-odd polygon coverage, open pen uses expanded bounds (explicitly labeled), arrows use a 5-pixel tip disk. Invalid owner tokens fail the affected region closed. Limits: 8388608 pixels, 65535 owner tokens, 64000000 estimated pixel/edge work per export; report capped at 32 owners per region / 128 total. Depth range and valid sample count are reported when present. Synthetic fixture checks token roundtrip, generation separation, duplicate tokens, depth, shape semantics, stale frame, malformed token and budget. No GPU execution is asserted.
+
+`engine/markup/MarkupPixelReadback.h` is an asynchronous RHI adapter for already-written renderer-owned ID/depth textures. It checks active device serial, matching dimensions, RGBA8/Depth format, single-sample, stored depth; reuses existing readTextureAsync (readColorTextureAsync fallback) and readDepthTextureAsync. Missing support, failed callbacks, stale results and cancelled results do not publish evidence. Caller must retain resources until all accepted callbacks complete, or a separately proven device teardown barrier; cancellation does not release an in-flight read. No new rendering backend, no blocking readback or screenshot substitution. Readback adapter is not yet invoked by the regular game renderer.
+
+`MarkupDebugHost::acceptPixelOwnership` accepts a matching map while drawing and appends the ownership report to Copy for agent and Save bundle text when present. Ownership bytes are dropped on close/shutdown. Current standalone game still supplies projected candidate metadata only, because the renderer producer is not connected. Do not represent Stage 3A as pixel-perfect runtime picking.
+
+Renderer integration next: reuse actual encoded main-color command provenance and depth/visibility ownership, not ModelDraw persistentId (attachment IDs are not necessarily entity IDs). Existing VIVID SculptGpuIdPass is selected-mesh/triangle-specific, not complete scene coverage. Preserve depth and alpha semantics, STRATA selected LOD/ICB and instanced owner identity, terrain and vegetation, deformed streams, and custom draws; unsupported surfaces must remain unresolved rather than exposing hidden owners. For a first bounded opaque producer, require genuine same-view proof and report incomplete coverage. Validate native screenshot/ID/depth parity, post-process resolution mapping and readback on actual backends. 
+
+## Stage 3B: renderer-owned native opaque replay
+
+The standalone Debug host requests a one-shot renderer result for the same paused primary frame as its tagged screenshot. GameView model packets carry explicit optional generational ECS identity; Renderer3D copies it into the current ModelItem (including static packet cache hits). Do not use persistentId as an ECS ID. A local world scope ID (1, qualified by capture epoch) is currently supplied by GameClient; multi-world/native hosts must provide their actual world identity later. Other model producers without a certified entity identity remain unresolved.
+
+Renderer3D reuses its sealed actual selected-opaque command inventory and native-centre metadata shader/binding from the MACRO replay architecture. It does not rerun GameView::draw or select another LOD. A bounded full-resolution offscreen pass with identity crop and independent depth replays the original selected commands, including supported ordinary model/mesh binders and compatible selected GPU arguments. Model owner tokens are dense, mesh/unbound tokens are unresolved. The original opaque color/depth pass resumes with LOAD; no ID data is composited into gameplay.
+
+The first producer is deliberately opt-in/Debug-only, Metal/Vulkan, single-sample stored HDR opaque targets at the exact screenshot resolution, maximum 2,304,000 pixels and 8192 replay draws. It refuses incompatible MACRO/temporal/HiZ/GPU LOD fade routes rather than changing them, and requires complete command inventory and compatible binders for every opaque occluder. Custom terrain, unsupported deformation, material/instance-palette routes, mirrors, analytic displacement and other unsupported sources may cause the entire replay to be unavailable. No claim of support for all STRATA/ICB modes, foliage, skinned characters, terrain or GLES. Ordinary screenshot and projected origin candidates remain usable when the optional producer declines.
+
+The native shader emits float32 depth and exact low/high token words. Asynchronous metadata and actual main opaque depth readback uses existing RHI; GPU targets retire through the renderer's existing fenced owner. CPU decoder assigns an owner only where depth agrees exactly and token/state is valid. Mismatches, background and unbound sources remain unresolved. Opaque-only results are explicitly not final presented-color ownership: transparency, HUD, postfx and equal-depth tie ownership are not certified. Full matching capture epoch, serial and dimensions are mandatory. The UI shows pending/available/unavailable; pending evidence is abandoned from UI after five seconds, without freeing callback-owned state. Copy and save append results if ready.
+
+CTest target `aiverse_markup_session_tests` / `markup_session` now registers the portable model, image and synthetic metadata/depth fixtures. It does not execute a real renderer. Native compile, Metal/Vulkan validation, visual parity, Android APK and external clipboard checks are NOT RUN. The producer is source implementation only.
+
+## Stage 4A: native Metal verification of the opaque replay
+
+`tests/markup/markup_opaque_native.cpp` (CTest `markup_opaque_metal` on macOS; `markup_opaque_vulkan` where the Vulkan RHI target exists) drives the production Renderer3D and PRISMA headlessly with a real device. The producer is Debug-only, so a Release (NDEBUG) build exits 77 (skipped); verification needs a Debug tree with tests enabled. The fixture renders a known rigid scene at 96x96: two overlapping opaque PBR quads with explicit generational ECS identity (same index, different generations) and one identity-free quad, all edges on exact pixel boundaries, and checks:
+
+- ID parity: exact visible pixel counts per owner (A 1728, B 1152), no hidden owner behind the nearer surface, background and the identity-free model unresolved, no fabricated non-ECS tokens; a rectangle mark inside B reports only B.
+- Depth parity: the decoded depth equals the actual main opaque depth bit-for-bit at every owned pixel.
+- Colour parity: every owned pixel has its owner's colour in the actual native HDR scene readback (same orientation as the screenshot).
+- Main pass restore: the native HDR scene and depth are byte-identical to frames without a request. The PRISMA display output varies between stationary frames even without MARKUP (frame-indexed post-processing), so it is reported, not compared.
+- Stale capture: a different serial or epoch and a second take never publish.
+- Cached static packets refresh the explicit identity (recycled generation).
+- Fallbacks: dimension mismatch, an uncertified custom opaque source and a scene without certified identity decline without changing the scene.
+- Lifetime: the metadata and replay depth targets retire through the fenced owner (no pending, orphaned or failed retirements; renderer live textures unchanged).
+
+Run on the Mac in a Debug tree: `ctest --test-dir "$BUILD_ROOT" -R '^(markup_session|markup_opaque_metal)$'`. Android/Vulkan device verification remains separate.
+
+## Stage 5A/5B: on-device developer edits and history thread
+
+Debug builds with the Agent Bridge identity (paired development session) show **Edit object (developer)** under the Agent Bridge panel while MARKUP is paused and no proposal is open.
+
+- **Use marked object** selects the generational ECS owner under the last completed mark: certified GPU pixel ownership (Stage 3B) first, otherwise the first projected scene candidate inside the mark. **Spawn in world** targets the world.
+- Fields come from the running simulation's registered LivePatch Object writers (`Simulation::liveEditFields`, the same source as `livepatch::objectPatchSchema`); spawn/delete appear only when the game registers those owners. The owner currently exposes writers only, so the inspector shows the values that will be written, not the current values (reader requested from the LivePatch owner).
+- **Preview edit** builds one all-or-nothing Object payload with `markup::ObjectEditBuilder` (engine/markup/MarkupEdits.h; same limits and format as engine/livepatch/ObjectPatch.h) and stages it through the existing `livepatch::Session` and the game's Object adapter with a local verifier that authenticates exactly the envelope and bytes the UI built on that button press. The same paused preview -> refreshed frame -> Accept / Rollback flow applies; accept records the edit in the replay at the paused tick, rollback restores the exact snapshot. Hosted, network and playback sessions are refused by the owner. Developer edits are not sent to the bridge; agent proposals still report receipts.
+- **Edit history** lists every developer and agent edit of this run: outcome, carry-over (live only -> project patch created -> C++ built and tested -> applied to project / in build id), and for logic edits the apply state (applied live module vN / hot relaunch required / next build only / failed, previous module kept), the offered forms (check in Lua now / rebuild and check from the same tick), the chosen one and the Lua-vs-C++ parity result. Logic edits are labelled "C++ takes effect in the next build". Gameplay Lua is preview-only and never persisted; UI Lua may persist. Carry-over and logic states are modelled and tested (`markup_edits`) but not yet fed by the bridge store (API requested from the LivePatch owner).
+- Status strings are kind-neutral (Object, Model, Sound and appearance proposals share the flow).
+
+Not yet: current field values, asset replace from local files, logic editing entry points (open/replace a script, graph or rules file), bridge-fed carry-over states, history persistence across runs.
+
+## Stage 6A: repro bundle
+
+When MARKUP captures the paused frame it records the marked point (tick, authoritative checksum, executed-command count) BEFORE any edit at that tick. **Save bundle** offers **Include repro (replay to this frame)**, off by default (explicit consent). When checked, the bundle also contains:
+
+- `repro.avreplay`: a replay slot in the existing client MatchFile format (map, match setup, content hash, seed and the executed command stream from match start up to the marked frame, including accepted LivePatch object edits recorded as player-0 system commands). `engine/markup/MarkupRepro.h` builds it from `Simulation::executedCommands()` with the existing `Replay` owner; no new serialization.
+- `repro.json`: module, logical rules/map content paths, map index, seed, tick rate, tick, checksum (hex), command count and the frame epoch/serial/size.
+
+Local authority only (no network, city or playback sessions). Paths are logical content paths (absolute, parent or drive paths refused). Bounded: 1,048,576 commands and 64 MiB encoded replay (MatchFiles also caps files at 256 MiB). To reproduce, copy `repro.avreplay` into the game's saved matches folder and open it as a replay in a Debug client: playback stops at the marked tick and fails with "Replay checksum mismatch" if the state differs. `markup_repro` proves the command stream reaches the marked tick and checksum on a fresh simulation, with edits authored by the MARKUP inspector and applied by the LivePatch Object owner. Headless reproduction (`aiverse_headless`) of client match setup is not yet supported.
+
+## Stage 7A: redaction before sending
+
+Everything that leaves the device (Copy for agent, Copy image, Save bundle, Send to Agent) passes through `engine/markup/MarkupRedact.h`:
+
+- **Redact** mode: drag on the image to add paint-over rectangles (up to 32, shown opaque black in the overlay exactly as exported; **Undo redaction**). Every exported image (original and marked) gets those pixels replaced with opaque black, conservatively covering partially touched pixels. The capture in memory is unchanged.
+- **Scrub words**: comma-separated names or project words (up to 16, 2..128 characters, case-insensitive) become `[redacted]`. Absolute local paths (POSIX home/volume/mount roots, Windows drive and UNC paths, `~/`) become `[path]`; e-mail addresses become `[email]`. Logical ids (`material:1:2:3`), project-relative content paths and URLs are kept.
+
+Text scrubbing is best effort and cannot recognise every secret; review the preview before sharing. Redactions reset with each MARKUP session.
+
+## Stage 8A: performance frame
+
+Each capture records a bounded performance snapshot of the same paused frame (`engine/markup/MarkupPerf.h`), appended to Copy for agent, Save bundle and Send to Agent:
+
+- Renderer3D CPU render sections (merged by label, 64 most expensive) and draw calls of the frame just rendered.
+- GPU: the device's opt-in pass timeline (`gfx::Device::enableGpuPassTimeline`/`takeGpuPassTimeline`, Metal stage-boundary timestamps) is switched on only for the captured frame and matched by device frame serial; per-label encoder time (overlap possible), frame span and encoder count. Other backends, or no result within 3 s: reported as unavailable.
+- Region contributors: the GPU pixel ownership report now lists, per entity, pixels, depth range and `opaqueDraws` (replayed opaque draw commands of that entity in the same frame).
+- Overdraw is not measured yet and is reported as such. The paused frame renders the same scene and view, not a gameplay-load sample.
+
+## Send to Agent over the local network (bridge e2e)
+
+With a paired Agent Bridge, **Send to Agent** is the primary MARKUP action: one full-width button sends the redacted original and marked PNGs, the comment and the scene/perf context; Copy text/image and Save bundle move under "More". The device then shows the send status ("Sent Ns ago. Waiting for the agent"), downloads a queued proposal by itself (download only; nothing is applied) and shows the agent's short note, the proposal and Preview / Accept / Rollback / Reject inline. Pairing uses an 8-character code typed on the device (QR not implemented); the bridge address is editable before pairing.
+
+Where it runs: on the user's own computer on the same Wi-Fi/LAN as the device. Limits: Debug builds only (never Release); the computer stays on and awake; no mobile data, guest Wi-Fi, client isolation, VPN or corporate firewall between them; TCP port 8443 by default; a one-time certificate trust (automatic for Android Debug builds made with `--markup`). When the bridge cannot be reached, refuses the pairing or the certificate, MARKUP shows a short hint with these causes. Setup, wake-up and troubleshooting: docs/agent-bridge.md "Run it on your computer"; agent workflow: skill `aiverse-markup-bridge`.
+
+Device acceptance driver: a Debug bridge build started with `AIVERSE_MARKUP_E2E=1` (and the pairing code in `AIVERSE_BRIDGE_PAIR_CODE`, removed from the environment on use and redacted in logcat) performs the same button actions in order and logs `[markup-e2e]` steps. It is off unless that variable is set.
+
+## Stage 9A: short clip
+
+Opt-in clip recording (F10 outside MARKUP, or **Record clip** in the panel; not in screenshot/exit-after-frames harnesses) keeps the last 4 seconds of presented frames in a ring (`engine/markup/MarkupClip.h`): sampled at most 15 fps through the existing tagged frame readback, box-downscaled on the CPU to at most 480 px on the longer side, each with device frame serial and simulation tick; at most 150 frames and 48 MiB, oldest evicted first. The clip readback never overlaps the MARKUP capture (single capture slot): MARKUP waits for an in-flight clip frame before requesting its own.
+
+Inside MARKUP the **Clip frame** slider shows any recorded frame (right end = live paused frame). Selecting a frame rebinds the annotation to that frame (marks on the previous frame are dropped) and exports carry its serial, tick and a "clip frame" note. Scene candidates, GPU ownership, repro and the performance frame belong to the live paused frame and are omitted for clip frames; LivePatch preview and paused refresh are only available on the live frame. Readback of every sampled frame costs GPU bandwidth; keep it off unless needed.
+
+## Next stages
+
+1. Bind to the existing native frame capture APIs (`StudioGameSurface::captureNextFrame`, `gfx::Device::captureNextFrameTagged`). Acquire a genuine frame and its matching epoch/serial on the render owner, reject unsupported readback and resize races. Capture arbitration must not overwrite an existing capture request. Use PauseGate and require confirmed authoritative pause before capture and throughout annotation. Remote sessions without pause authority are rejected. Use Studio's native surface occlusion/reflow mechanism when showing the interactive overlay. Do not invent a rendered frame.
+2. Add pointer/touch controls, undo, cancel and comment UI, use the actual image rectangle, and explicitly intercept gameplay input only while marking. Native client adapter uses the same model. Render the four stroke types and preserve the original capture.
+3. Attach ECS references with world and generation, camera, depth/ID picking and diagnostics tagged to the exact frame. When unavailable, mark fields unknown; no cross-frame inference. Keep diagnostic data bounded and redact private paths and secrets.
+4. Save versioned local feedback bundles with unique IDs, atomic persistence and explicit preview before external upload. Reuse existing agent assignment workflow; a task proposal is not an accepted agent assignment. Separate sending from local draft operations; no automatic execution of embedded text. Add typed Studio and MCP calls with native validation. No access tokens in the game client.
+5. Link task status and PR evidence; restore reproducible view for before/after when possible. Capture replay and history only by opt-in. Measure GPU readback, idle cost, CPU/memory, and platform parity. Register skill, examples, real screenshots and web demo before delivery.
+
+## Focused test
+
+From repository root, with an existing writable build directory:
+
+```sh
+c++ -std=c++20 -Wall -Wextra -Werror -I. tests/markup/markup_session.cpp -o "$BUILD_ROOT/markup_session"
+"$BUILD_ROOT/markup_session"
+```
+
+The portable fixture is registered in CMake/CTest as markup_session. No compilation or hardware test has been performed for Stage 3B.

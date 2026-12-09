@@ -2,7 +2,6 @@
 
 A reference for every part of the engine: layout, building, formats, subsystems, platforms and verification status.
 The short introduction — why the engine exists and what problems it solves — is in the [README](../README.md).
-Rules for agents that change the engine are in [AGENTS.md](../AGENTS.md).
 
 ## Layout
 
@@ -254,7 +253,7 @@ everything, in `game.json` (shared settings and per platform) or with `aiversebu
   "fillBase": false,             // true: fill the base up to baseSize (less to download)
   "base": ["maps/intro.json"],   // what must be in the base (besides the default: game.json, rules, lang, ui, atlases, first map)
   "order": ["maps/scena00*"],    // download order
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // mirrors in order
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // mirrors in order
   "autoDownload": true,          // download everything in the background right after start
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -602,7 +601,7 @@ map above the visible ground, and the shader takes light with a single texture s
 Tiers: `off`, `low` (128² map, updated every other frame), `medium` (256²), `high` (+ 8 per-pixel lights with
 specular). Chosen by GPU, like shadows; manually: `AIVERSE_LIGHTS=…`. If frames keep missing the budget during a match,
 the client lowers lights and shadows step by step (the most expensive and least noticeable first) and restores one step
-after a heavy battle; choosing shadows manually in the menu turns this off (`AIVERSE_ADAPTIVE=off`).
+after a heavy battle; choosing shadows manually in the menu turns this off (`AIVERSE_ADAPTIVE=off`). The material tier is part of the steps too (after the top shadow and light tiers, before low shadows and lights), and a frame slower than 30 fps (over 36.7 ms, 10 % allowed for display jitter) counts as over budget even on a device that was never faster, so a phone at 15–25 fps from its first frame steps down as well; a 30 fps display cap is left alone. Choosing materials in the menu also turns adaptation off.
 
 - **Type and combat lights** — `view.light` (campfires, forges, glowing mushrooms), flashes from shots, hits and
   explosions, projectile lights (`attackLight`, `projectileLight`, `hitLight`, `deathLight`), ability lights
@@ -639,7 +638,6 @@ An agent building a game without code checks mechanics precisely, not only with 
 - **`rules_schema`** — `part: "keys"`: every key the loader asks for in each block (`types.*.weapons[]`), collected
   across all games, and keys missing from `docs/game-format.md`; `part: "doc"` — the document itself.
 - The simulation event `kEvTriggerFired` (for tools and presentation only, not part of the checksum).
-- Branch `agent-mech-tools`.
 
 ## Post effects
 
@@ -747,7 +745,7 @@ The prebuilt editor and tools are published on the **`builds`** branch:
 `<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (currently `windows` x86_64 and `macos` arm64; `linux` x86_64
 when the integrator publishes it). Inside is an `AIVERSE/` folder with the engine sources at that commit (templates
 `templates/`, `engine/assets`, `docs/` — the MCP server reads them) and `AIVERSE/bin/` with the programs. Packaged by
-`tools/release/package_engine.py`, published by `tools/release/publish_builds.py` (AGENTS.md §8); the Linux package may
+`tools/release/package_engine.py`, published by `tools/release/publish_builds.py`; the Linux package may
 come without the editor — only `aiversemcp` and `aiverse_headless`.
 
 The MCP server from the unpacked folder (bot matches and `balance_*` run inside aiversemcp, it does not need a separate

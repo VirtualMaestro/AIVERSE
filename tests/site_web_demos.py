@@ -1,5 +1,7 @@
 """Verify first deployment and reuse of published binary and mixed-newline assets."""
 import hashlib
+import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -7,10 +9,25 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/site'))
-from web_demos import copy_web_demos, unversioned_index, versioned_index
+from web_demos import check_portable, portable_loader, copy_web_demos, unversioned_index, versioned_index
+from render import Ctx, SITE_LANGS, esc, roadmap_lines, sorted_roadmap
 
 
 class WebDemoPublication(unittest.TestCase):
+    def test_portable_preload(self):
+        folder = b'/' + b'Volumes' + b'/example/output/'
+        source = b'var PACKAGE_NAME="' + folder + b'index.data";add("datafile_' + folder + b'index.data");remove("datafile_' + folder + b'index.data")'
+        with self.assertRaisesRegex(ValueError, 'local build path'):
+            check_portable(b'\0asm\0' + folder, 'player.wasm')
+        for local in [rb'C:\Users\example\index.data', rb'C:\\Users\\example\\index.data', b'/home/example/index.data']:
+            with self.assertRaises(ValueError):
+                check_portable(local, 'index.js')
+        result = portable_loader(source)
+        self.assertEqual(result, b'var PACKAGE_NAME="index.data";add("datafile_index.data");remove("datafile_index.data")')
+        self.assertEqual(portable_loader(result), result)
+        check_portable(result, 'index.js')
+        check_portable(b'/home/web_user', 'index.js')
+
     def test_verified_local_and_published_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -44,6 +61,15 @@ class WebDemoPublication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'invalid demo asset'):
                 copy_web_demos({'range': {'../escape': '0' * 64, 'index.html': '0' * 64}}, out, root, repo)
 
+    def test_preflight_does_not_allocate_a_second_webgl_context(self):
+        page = (b'<script>document.createElement("canvas").getContext("webgl2")||fail();'
+                b'var Module={arguments:[]};</script><script async src=index.js></script>')
+        files = {'index.html': 'a' * 64, 'index.js': 'b' * 64}
+        published = versioned_index(page, files)
+        self.assertNotIn(b'createElement("canvas").getContext("webgl2")', published)
+        self.assertIn(b'aiv-webgl-interface', published)
+        self.assertEqual(unversioned_index(published), page)
+
     def test_index_pins_its_runtime_and_reports_errors(self):
         page = (b'<script>var Module={arguments:[]};'
                 b'window.onerror=function(){Module.setStatus("Error: see the browser console")}</script>'
@@ -56,6 +82,38 @@ class WebDemoPublication(unittest.TestCase):
         self.assertIn('Module.setStatus("Error: "+(m||', text)
         self.assertEqual(versioned_index(page, files), versioned_index(page, files))
         self.assertEqual(unversioned_index(versioned_index(page, files)), page)
+
+
+class RoadmapSummary(unittest.TestCase):
+    def test_all_locales_keep_every_station_and_independent_captions(self):
+        root = Path(__file__).resolve().parents[1]
+        registry = json.loads((root / 'docs/devlog/systems.json').read_text(encoding='utf-8'))
+        systems = [s for s in registry['systems'] if s.get('flagship') and s.get('roadmap')]
+        self.assertTrue(systems)
+        for lang in SITE_LANGS:
+            with self.subTest(lang=lang):
+                strings = json.loads((root / 'site/i18n' / (lang + '.json')).read_text(encoding='utf-8'))
+                ctx = Ctx(lang, strings, SITE_LANGS)
+                result = roadmap_lines(systems, ctx)
+                rows = re.findall(r'<a class="ln" .*?</a>', result, re.S)
+                self.assertEqual(len(rows), len(systems))
+                for system, row in zip(systems, rows):
+                    items = sorted_roadmap(system['roadmap'])
+                    self.assertIn(f'href="roadmap.html#{esc(system["id"])}"', row)
+                    self.assertIn(f'--intervals:{max(len(items) - 1, 1)}', row)
+                    self.assertEqual(row.count('class="ln-st ln-'), len(items))
+                    self.assertEqual(row.count('class="ln-st ln-done"'), sum(it['status'] == 'done' for it in items))
+                    self.assertNotIn('class="ln-l"', row)
+                    self.assertNotIn('ln-now-m', row)
+                    self.assertIn('class="ln-labels"', row)
+                    # No summary label is a child of a station.
+                    self.assertNotRegex(row, r'class="ln-st [^"]+"[^>]*><i></i><span')
+                    for item in items:
+                        self.assertIn(f'title="{esc(ctx.loc(item, "title"))}"', row)
+                    current = next((it for it in items if it['status'] != 'done'), None)
+                    if current:
+                        self.assertIn('class="ln-caption ln-caption-current"', row)
+                        self.assertIn(esc(ctx.loc(current, 'title')), row)
 
 
 if __name__ == '__main__':

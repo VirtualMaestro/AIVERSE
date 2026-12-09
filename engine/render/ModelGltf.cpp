@@ -12,15 +12,21 @@
 #include "Model.h"
 #include "LightmapUv.h"
 #include "Subsurface.h"
+#include "MacroNormalBake.h"
+#include "MacroSurfaceGraph.h"
 #include "../data/Json.h"
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
+#include <vector>
 #include <cmath>
 #include <cstring>
 #include <iterator>
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 
 namespace aiverse::render {
 
@@ -138,7 +144,7 @@ private:
             uint32_t len = u32(off), type = u32(off + 4);
             if (off + 8 + len > total) fail("truncated GLB chunk");
             if (type == 0x4E4F534Au) jsonText.assign(b.data() + off + 8, len);
-            else if (type == 0x004E4942u && glbBin_.empty()) glbBin_.assign(b.data() + off + 8, len);
+            else if (type == 0x004E4942u && glbBin_.empty()) glbBin_ = std::string_view(b.data() + off + 8, len);
             off += 8 + ((len + 3) & ~3u);
         }
         if (jsonText.empty()) fail("GLB has no JSON chunk");
@@ -161,22 +167,27 @@ private:
 
     void loadBuffers() {
         const auto& bufs = doc_["buffers"].items();
+        // Keep even short, inline strings stable when later buffers are read.
+        ownedBuffers_.reserve(bufs.size());
+        buffers_.reserve(bufs.size());
         for (size_t i = 0; i < bufs.size(); ++i) {
             const Json& b = bufs[i];
             std::string uri = b.getStr("uri");
-            std::string data;
             if (uri.empty()) {
                 if (glbBin_.empty()) fail("buffer " + std::to_string(i) + " has no uri and there is no GLB binary chunk");
-                data = glbBin_;
-            } else if (uri.rfind("data:", 0) == 0) {
-                size_t comma = uri.find(',');
-                if (comma == std::string::npos || uri.find(";base64") > comma || !base64(uri, comma + 1, data))
-                    fail("buffer " + std::to_string(i) + ": unsupported data URI");
-            } else if (!read_(dir_ + urlDecode(uri), data)) {
-                fail("buffer file '" + dir_ + urlDecode(uri) + "' not found");
+                buffers_.push_back(glbBin_);
+            } else {
+                auto& data = ownedBuffers_.emplace_back();
+                if (uri.rfind("data:", 0) == 0) {
+                    size_t comma = uri.find(',');
+                    if (comma == std::string::npos || uri.find(";base64") > comma || !base64(uri, comma + 1, data))
+                        fail("buffer " + std::to_string(i) + ": unsupported data URI");
+                } else if (!read_(dir_ + urlDecode(uri), data)) {
+                    fail("buffer file '" + dir_ + urlDecode(uri) + "' not found");
+                }
+                buffers_.push_back(data);
             }
-            if (data.size() < size_t(num(b["byteLength"], 0))) fail("buffer " + std::to_string(i) + " is shorter than its byteLength");
-            buffers_.push_back(std::move(data));
+            if (buffers_.back().size() < size_t(num(b["byteLength"], 0))) fail("buffer " + std::to_string(i) + " is shorter than its byteLength");
         }
     }
 
@@ -271,9 +282,45 @@ private:
     }
 
     // One Model image per glTF texture (image + sampler). Decoded images are cached.
+    // Embedded images (bufferView / data URI: no reader callback involved) decode in parallel on worker
+    // threads; the result is identical to the sequential path (same decoder, same bytes). External files
+    // keep the sequential path (the caller's reader need not be thread-safe).
+    void decodeEmbeddedParallel(std::map<int, Image>& decoded) {
+        std::vector<int> sources;
+        for (const auto& t : doc_["textures"].items()) {
+            const int src = inum(t["source"]);
+            if (src < 0 || std::find(sources.begin(), sources.end(), src) != sources.end()) continue;
+            const Json& im = doc_["images"][size_t(src)];
+            if (im.has("bufferView") || im.getStr("uri").rfind("data:", 0) == 0) sources.push_back(src);
+        }
+        if (sources.size() < 2) return;
+        struct Slot { Image img; std::string bytes; bool ok = false, bytesOk = false; };
+        std::vector<Slot> slots(sources.size());
+        for (size_t i = 0; i < sources.size(); ++i) {   // bytes on this thread (buffer views / base64)
+            const Json& im = doc_["images"][size_t(sources[i])];
+            const std::string uri = im.getStr("uri");
+            slots[i].img.name = uri.empty() ? "#" + std::to_string(sources[i]) : uri;
+            if (im.has("bufferView")) { View v = view(inum(im["bufferView"])); slots[i].bytes.assign(reinterpret_cast<const char*>(v.p), v.len); slots[i].bytesOk = true; }
+            else { const size_t comma = uri.find(','); slots[i].bytesOk = comma != std::string::npos && base64(uri, comma + 1, slots[i].bytes); }
+        }
+        std::atomic<size_t> next{0};
+        const unsigned workers = std::max(1u, std::min<unsigned>(unsigned(sources.size()), std::min(8u, std::thread::hardware_concurrency())));
+        auto run = [&] { for (size_t i; (i = next.fetch_add(1)) < slots.size();) if (slots[i].bytesOk) slots[i].ok = decodeImage(slots[i].bytes, slots[i].img); };
+        std::vector<std::thread> pool;
+        for (unsigned w = 1; w < workers; ++w) pool.emplace_back(run);
+        run();
+        for (auto& t : pool) t.join();
+        for (size_t i = 0; i < sources.size(); ++i) {
+            if (slots[i].ok) decoded.emplace(sources[i], std::move(slots[i].img));
+            // failures fall through to the sequential path, which reports them exactly as before
+        }
+    }
     void loadTextures() {
         const auto& texs = doc_["textures"].items();
         std::map<int, Image> decoded;
+        std::map<int, size_t> lastUse;
+        for (size_t i = 0; i < texs.size(); ++i) lastUse[inum(texs[i]["source"])] = i;
+        decodeEmbeddedParallel(decoded);
         for (size_t i = 0; i < texs.size(); ++i) {
             const Json& t = texs[i];
             int src = inum(t["source"]);
@@ -284,13 +331,15 @@ private:
                 if (!decodeImageIndex(src, img)) { texMap_.push_back(-1); continue; }
                 it = decoded.emplace(src, std::move(img)).first;
             }
-            Image img = it->second;
+            // Preserve independent mutable images for different samplers. The
+            // last binding can take the decoder's storage, including its name.
+            Image img = lastUse.at(src) == i ? std::move(it->second) : it->second;
             const Json& s = doc_["samplers"][size_t(std::max(0, inum(t["sampler"], -1)))];
             if (t.has("sampler") && s.isObject()) {
                 img.nearest = inum(s["magFilter"], 9729) == 9728;
                 img.repeat = inum(s["wrapS"], 10497) != 33071 || inum(s["wrapT"], 10497) != 33071;
             }
-            img.name = it->second.name + "#t" + std::to_string(i);
+            img.name += "#t" + std::to_string(i);
             const int index = int(model_->images.size());
             const Json& image = doc_["images"][size_t(src)];
             for (const auto& alias : {t.getStr("name"), image.getStr("name")})
@@ -402,6 +451,79 @@ private:
         m.subsurface = s;
     }
 
+    // Optional engine material extras. Bad metadata must preserve ordinary PBR.
+    void loadMacro(const Json& j,Material& m) {
+        const auto& extra=j["extras"]["aiverseMacro"];
+        if(extra.isNull())return;
+        if(extra.has("surfaceGraph")){
+            macro::MaterialProfile profile;std::string error;
+            if(extra.getStr("mode")!="normalHeight"||extra.has("heightTexture")||
+               j.has("normalTexture")){
+                warn("material '"+m.name+"': MACRO surfaceGraph requires normalHeight and no competing authored normal/height binding");
+                return;
+            }
+            // Index 0 is only a parser placeholder. The adapter publishes
+            // actual generated Model image indices after complete validation.
+            if(!macro::parseMaterialProfile(extra,0,profile,&error)||
+               !macro::prepareMacroSurfaceGraph(*model_,m,extra["surfaceGraph"],profile,&error))
+                warn("material '"+m.name+"': "+error+"; retaining ordinary material");
+            return;
+        }
+        int heightImage=-1;
+        if(extra.has("heightTexture")) {
+            const auto& info=extra["heightTexture"];
+            const double index=info["index"].toDouble(-1);
+            const auto& coord=info["texCoord"];
+            if(info.isObject()&&info["index"].isNumber()&&std::isfinite(index)&&
+               index>=0&&index<double(texMap_.size())&&index==std::floor(index)&&
+               (!info.has("texCoord")||(coord.isNumber()&&coord.toDouble(-1)==0))&&
+               !info.has("extensions"))
+                heightImage=texMap_[size_t(index)];
+        }
+        macro::MaterialProfile profile;
+        std::string error;
+        if(!macro::parseMaterialProfile(extra,heightImage,profile,&error)){
+            warn("material '"+m.name+"': "+error+"; retaining ordinary material");
+            return;
+        }
+        if(profile.mode!=macro::MaterialMode::Off&&m.normalTex<0){
+            warn("material '"+m.name+"': MACRO requires a normal texture; retaining ordinary material");
+            return;
+        }
+        m.macro=profile;
+        if((profile.mode==macro::MaterialMode::Normal||profile.mode==macro::MaterialMode::Granular)&&profile.heightTex<0&&profile.maxDetail>=2){
+            // The engine applies one common transformed UV chart to PBR
+            // maps. Reject independently transformed/nonperiodic normals.
+            const auto& normalInfo=j["normalTexture"];
+            const double index=normalInfo["index"].toDouble(-1);
+            const auto& textures=doc_["textures"].items();
+            const auto& coord=normalInfo["texCoord"];
+            bool periodic=normalInfo.isObject()&&normalInfo["index"].isNumber()&&
+                index>=0&&index<double(textures.size())&&index==std::floor(index)&&
+                (!normalInfo.has("texCoord")||(coord.isNumber()&&coord.toDouble(-1)==0))&&
+                !normalInfo.has("extensions");
+            if(periodic){
+                const auto& texture=textures[size_t(index)];
+                if(texture.has("sampler")){
+                    const auto& samplers=doc_["samplers"].items();
+                    const auto& sid=texture["sampler"];
+                    const double s=sid.toDouble(-1);
+                    periodic=sid.isNumber()&&s>=0&&s<double(samplers.size())&&s==std::floor(s);
+                    if(periodic){
+                        const auto& sampler=samplers[size_t(s)];
+                        periodic=sampler.isObject()&&
+                            (!sampler.has("wrapS")||(sampler["wrapS"].isNumber()&&sampler["wrapS"].toDouble()==10497))&&
+                            (!sampler.has("wrapT")||(sampler["wrapT"].isNumber()&&sampler["wrapT"].toDouble()==10497));
+                    }
+                }
+            }
+            if(!periodic)
+                warn("material '"+m.name+"': MACRO normal bake requires a common periodic TEXCOORD_0 chart");
+            else if(!macro::prepareNormalReliefImage(*model_,m,&error))
+                warn("material '"+m.name+"': "+error+"; retaining existing material fallback");
+        }
+    }
+
     void loadMaterials() {
         const auto& mats = doc_["materials"].items();
         for (size_t i = 0; i < mats.size(); ++i) {
@@ -434,6 +556,12 @@ private:
                 fail("aiverseBlend must be opaque, mask, alpha, additive or additive-unweighted");
             m.alphaCutoff = float(num(j["alphaCutoff"], 0.5));
             m.doubleSided = j.getBool("doubleSided");
+            if (j["extras"].has("aiverseShadowDiffusion")) {
+                const double radius = num(j["extras"]["aiverseShadowDiffusion"], -1);
+                if (!std::isfinite(radius) || radius < 0 || radius > 1)
+                    fail("aiverseShadowDiffusion must be a number in 0..1");
+                m.shadowDiffusion = float(radius);
+            }
             m.thinTransmission = float(num(j["extras"]["aiverseThinTransmission"],0));
             if (!std::isfinite(m.thinTransmission) || m.thinTransmission<0 || m.thinTransmission>1)
                 fail("aiverseThinTransmission must be 0..1");
@@ -464,7 +592,32 @@ private:
                 m.roughness = 1.0f - float(num(sg["glossinessFactor"], 1));
                 if (sg.has("specularGlossinessTexture")) warn("material '" + m.name + "': specular-glossiness texture approximated by factors");
             }
+            loadMacro(j,m);
             model_->materials.push_back(m);
+        }
+        // References may point forward. Validate both endpoints after importing all profiles.
+        for(size_t i=0;i<mats.size();++i){
+            const auto& j=mats[i]["extras"]["aiverseMacroParticleMix"];
+            if(j.isNull())continue;
+            auto& m=model_->materials[i];
+            const auto numeric=[&](const char* name,double fallback){
+                return j.has(name)?(j[name].isNumber()?j[name].toDouble():-1.):fallback;
+            };
+            const double index=numeric("material",-1),seed=numeric("seed",0);
+            const double fraction=numeric("fraction",1),cell=numeric("cellMetres",.00055);
+            const auto source=j.getStr("weightSource","constant");
+            const auto endpoint=[](const Material& v){return v.shading==ShadingModel::Pbr&&
+                v.alpha==AlphaMode::Opaque;};
+            if(!j.isObject()||numeric("version",-1)!=1||!(index>=0&&index<mats.size())||
+               index!=std::floor(index)||size_t(index)==i||!endpoint(m)||!endpoint(model_->materials[size_t(index)])||
+               mats[size_t(index)]["extras"].has("aiverseMacroParticleMix")||
+               !(seed>=0&&seed<=4294967295.0)||seed!=std::floor(seed)||!(fraction>=0&&fraction<=1)||
+               !(cell>=1e-6&&cell<=100.)||(source!="constant"&&source!="COLOR_0.a")||
+               (j.has("weightSource")&&!j["weightSource"].isString())){
+                warn("material '"+m.name+"': invalid MACRO particle mix; using primary material");
+                continue;
+            }
+            m.macroParticleMix={int(index),uint32_t(seed),float(fraction),float(cell),source=="COLOR_0.a"};
         }
     }
 
@@ -966,8 +1119,10 @@ private:
     std::vector<std::string>* warnings_;
     std::set<std::string> warned_;
     Json doc_;
-    std::string glbBin_;
-    std::vector<std::string> buffers_;
+    // No view leaves load(). The caller owns GLB bytes for that entire call.
+    std::string_view glbBin_;
+    std::vector<std::string> ownedBuffers_;
+    std::vector<std::string_view> buffers_;
     std::vector<int> texMap_;
     std::map<int, int> parentOf_;
     std::set<int> nodeWeights_;           // nodes with their own morph weights

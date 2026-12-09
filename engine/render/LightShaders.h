@@ -20,6 +20,11 @@ namespace aiverse::render::shaders {
     "#ifndef AIVERSE_LIGHT_SHADOW\n#define AIVERSE_LIGHT_SHADOW(p, l, d) 1.0\n#endif\n" \
     "layout(std140) uniform " BLOCK " { vec4 l_map; vec4 l_info; vec4 l_cloud; vec4 l_sky; vec4 l_env; vec4 l_pos[8]; vec4 l_col[8]; vec4 l_gridOrigin; vec4 l_gridSize; vec4 l_giPoint; vec4 l_giSun; vec4 l_giSky; vec4 l_spot[8]; vec4 l_interiorInfo; vec4 l_interior[48]; };\n" \
     "uniform highp sampler2D " TEX ";\n" \
+    "#ifdef AIVERSE_MOBILE_SINGLE_COMPARE\n" \
+    "bool useStaticLightGrid() { return false; }\n" \
+    "#else\n" \
+    "bool useStaticLightGrid() { return l_gridSize.x > 0.0; }\n" \
+    "#endif\n" \
     "vec4 gridFetch(int i) { return texelFetch(" TEX ", ivec2(i % int(l_gridSize.w), i / int(l_gridSize.w)), 0); }\n" \
     "// Baked cube shadows (StaticPointShadows.h): per texel the hit distance and the hit plane normal.\n" \
     "int gridCubeFace(vec3 v, out vec2 uv) {\n" \
@@ -88,12 +93,32 @@ namespace aiverse::render::shaders {
     "        // Smooth PCF: 6x6 compares, separable cubic B-spline weights over 1.5 texels around the exact\n" \
     "        // lookup point (C2 in the sub-texel position, no tent kinks): the staircase of a magnified\n" \
     "        // texel edge on a grazing wall blends into one soft gradient. Static, no noise.\n" \
+    "        // Area source (fract(meta.x) = source radius, StaticLightGrid.h): the filter widens with the\n" \
+    "        // penumbra radius * (receiver - blocker) / blocker from a 4x4 blocker search (PCSS), so a\n" \
+    "        // shadow is sharp at its contact and soft far from it instead of uniformly hard. The widening stops\n" \
+    "        // at 2: 6 taps 4 texels apart printed 4 stacked copies of the edge (museum hall 3, terra-8).\n" \
+    "        float spread = 1.0, sourceRadius = fract(meta.x);\n" \
+    "        if (sourceRadius > 0.0) {\n" \
+    "            float blockers = 0.0, count = 0.0;\n" \
+    "            for (int j=-1; j<3; ++j) for (int i=-1; i<3; ++i) {\n" \
+    "                int bf = face; ivec2 bp = base+ivec2(i,j); gridCubeWrap(resolution, bf, bp);\n" \
+    "                float d = gridFetch(offset+1+bf*resolution*resolution+bp.y*resolution+bp.x).x;\n" \
+    "                if (d < distance-bias) { blockers += d; count += 1.0; }\n" \
+    "            }\n" \
+    "            if (count > 0.0) { float blocker = blockers/count;\n" \
+    "                spread = clamp(sourceRadius*(distance-blocker)/max(blocker,1e-3)/max(texel*1.5,1e-6), 1.0, 2.0); }\n" \
+    "        }\n" \
     "        float wx[6], wy[6]; float sx = 0.0, sy = 0.0;\n" \
     "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
     "        for (int j=0; j<6; ++j) {\n" \
-    "            if (wy[j] <= 0.0) continue;\n" \
-    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0)\n" \
-    "                visible += wx[i]*wy[j]*gridShadowCompare(offset,resolution,face,base+ivec2(i-2,j-2),v,n,distance,bias);\n" \
+    "            // no continue in this outer loop: with it Chrome on Windows links every lit program for about 30 s\n" \
+    "            for (int i=0; i<6; ++i) if (!(wy[j] <= 0.0) && wx[i] > 0.0) {\n" \
+    "                if (spread <= 1.0) { visible += wx[i]*wy[j]*gridShadowCompare(offset,resolution,face,base+ivec2(i-2,j-2),v,n,distance,bias); continue; }\n" \
+    "                // widened taps fall between texels: bilinear PCF per tap (no blocky penumbra)\n" \
+    "                vec2 q = t+(vec2(float(i-2),float(j-2))-f)*spread; vec2 qb = floor(q), qf = q-qb; ivec2 qi = ivec2(qb);\n" \
+    "                visible += wx[i]*wy[j]*mix(mix(gridShadowCompare(offset,resolution,face,qi,v,n,distance,bias),gridShadowCompare(offset,resolution,face,qi+ivec2(1,0),v,n,distance,bias),qf.x),\n" \
+    "                                           mix(gridShadowCompare(offset,resolution,face,qi+ivec2(0,1),v,n,distance,bias),gridShadowCompare(offset,resolution,face,qi+ivec2(1,1),v,n,distance,bias),qf.x),qf.y);\n" \
+    "            }\n" \
     "        }\n" \
     "        return visible/max(sx*sy,1e-6);\n" \
     "    }\n" \
@@ -228,7 +253,12 @@ namespace aiverse::render::shaders {
     "    if(mod(floor(gridFetch(0).w*0.125),2.0)>=1.0 && all(greaterThanEqual(location,vec3(0.0))) && all(lessThan(location,l_gridSize.xyz)))ambientVisibility=ambient;\n" \
     "    return radiance;\n" \
     "}\n" \
+    "// AIVERSE_NO_LIGHT_GRID: hosts that never set a static light grid keep its code out of the program.\n" \
+    "// Mali-T880 spent 24 s building the lit program with it and 1.6 s without (LightSystem refuses a grid then).\n" \
     "void gridLight(vec3 wpos, vec3 n, vec3 V, float rough, out vec3 dd, out vec3 ds, out float ambientVisibility, float indirectOcclusion) {\n" \
+    "#ifdef AIVERSE_NO_LIGHT_GRID\n" \
+    "    dd = vec3(0.0); ds = vec3(0.0); ambientVisibility = 1.0;\n" \
+    "#else\n" \
     "    dd = gridIndirect(wpos,n,ambientVisibility)*indirectOcclusion; ds = vec3(0.0);\n" \
     "    vec3 cell = floor((wpos - l_gridOrigin.xyz) * l_gridOrigin.w);\n" \
     "    if (cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x >= l_gridSize.x || cell.y >= l_gridSize.y || cell.z >= l_gridSize.z) return;\n" \
@@ -259,6 +289,7 @@ namespace aiverse::render::shaders {
     "        dd += radiance * ndl;\n" \
     "        ds += radiance * (ndl * pow(max(dot(n,H),0.0),shin) * (shin+8.0)*0.04) * (1.0-diffuseOnly);\n" \
     "    }\n" \
+    "#endif\n" \
     "}\n" \
     "void gridLight(vec3 wpos, vec3 n, vec3 V, float rough, out vec3 dd, out vec3 ds, out float ambientVisibility){gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,1.0);}\n" \
     "void gridLight(vec3 wpos,vec3 n,vec3 V,float rough,out vec3 dd,out vec3 ds){float visibility;gridLight(wpos,n,V,rough,dd,ds,visibility);}\n" \
@@ -283,7 +314,7 @@ namespace aiverse::render::shaders {
     "    return 1.0 - smoothstep(1.0 - l_cloud.w, 1.25 - l_cloud.w, v) * l_sky.x;\n" \
     "}\n" \
     "vec3 dynamicLight(vec3 wpos, vec3 n, vec3 V, float specK) {\n" \
-    "    if (l_gridSize.x > 0.0) { vec3 dd, ds; gridLight(wpos,n,V,0.5,dd,ds); return dd + ds * specK; }\n" \
+    "    if (useStaticLightGrid()) { vec3 dd, ds; gridLight(wpos,n,V,0.5,dd,ds); return dd + ds * specK; }\n" \
     "    vec3 c = vec3(0.0);\n" \
     "    if (l_map.w > 0.5) { /* ground-level light: weaker than the 3D path so the tiers match */\n" \
     "        vec2 uv = (wpos.xz - l_map.xy) * l_map.z;\n" \
@@ -331,10 +362,10 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return vis;\n" \
     "}\n" \
-    "vec3 dynamicLightAmbient(vec3 wpos,vec3 n,vec3 V,float specK,out float visibility){visibility=interiorSky(wpos,n);if(l_gridSize.x>0.0){vec3 dd,ds;float v;gridLight(wpos,n,V,0.5,dd,ds,v);visibility*=v;return dd+ds*specK;}return dynamicLight(wpos,n,V,specK);}\n" \
+    "vec3 dynamicLightAmbient(vec3 wpos,vec3 n,vec3 V,float specK,out float visibility){visibility=interiorSky(wpos,n);if(useStaticLightGrid()){vec3 dd,ds;float v;gridLight(wpos,n,V,0.5,dd,ds,v);visibility*=v;return dd+ds*specK;}return dynamicLight(wpos,n,V,specK);}\n" \
     "/* PBR materials: diffuse and specular apart, so metals reflect light (F0 tints dd/ds outside). */\n" \
     "void dynLight(vec3 wpos, vec3 n, vec3 V, float rough, out vec3 dd, out vec3 ds, out float ambientVisibility, float indirectOcclusion) {\n" \
-    "    ambientVisibility=1.0; if (l_gridSize.x > 0.0) { gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility*=interiorSky(wpos,n); return; }\n" \
+    "    ambientVisibility=1.0; if (useStaticLightGrid()) { gridLight(wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility*=interiorSky(wpos,n); return; }\n" \
     "    ambientVisibility=interiorSky(wpos,n);\n" \
     "    dd = vec3(0.0); ds = vec3(0.0);\n" \
     "    float gloss = 1.0 - rough;\n" \
@@ -375,7 +406,7 @@ namespace aiverse::render::shaders {
     "/* light for transmission). Returns the summed radiance without the cosine; keyL = unit direction. */\n" \
     "vec3 keyLight(vec3 wpos, vec3 n, out vec3 keyL) {\n" \
     "    vec3 sum = vec3(0.0), dir = vec3(0.0); keyL = n;\n" \
-    "    if (l_gridSize.x > 0.0) {\n" \
+    "    if (useStaticLightGrid()) {\n" \
     "        vec3 cell = floor((wpos - l_gridOrigin.xyz) * l_gridOrigin.w);\n" \
     "        if (cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x >= l_gridSize.x || cell.y >= l_gridSize.y || cell.z >= l_gridSize.z) return sum;\n" \
     "        vec4 header = gridFetch(int(cell.x + l_gridSize.x * (cell.y + l_gridSize.y * cell.z)));\n" \
@@ -486,12 +517,27 @@ namespace aiverse::render::shaders {
     "    float visible = 0.0;\n" \
     "    if (taps >= 6) {\n" \
     "        // Smooth PCF (GLSL gridVisibility twin): 6x6 compares, separable cubic B-spline weights over 1.5 texels.\n" \
+    "        float spread = 1.0, sourceRadius = fract(meta.x);   // area source: PCSS width (GLSL twin)\n" \
+    "        if (sourceRadius > 0.0) {\n" \
+    "            float blockers = 0.0, count = 0.0;\n" \
+    "            for (int j=-1; j<3; ++j) for (int i=-1; i<3; ++i) {\n" \
+    "                int bf = face; int2 bp = base+int2(i,j); gridCubeWrap(resolution, bf, bp);\n" \
+    "                float d = gridFetch(lm,offset+1+bf*resolution*resolution+bp.y*resolution+bp.x,width).x;\n" \
+    "                if (d < distance-bias) { blockers += d; count += 1.0; }\n" \
+    "            }\n" \
+    "            if (count > 0.0) { float blocker = blockers/count;\n" \
+    "                spread = clamp(sourceRadius*(distance-blocker)/max(blocker,1e-3)/max(texel*1.5,1e-6), 1.0, 2.0); }\n" \
+    "        }\n" \
     "        float wx[6], wy[6]; float sx = 0.0, sy = 0.0;\n" \
     "        for (int k=0; k<6; ++k) { wx[k] = gridBspline((float(k-2)-f.x)/1.5); wy[k] = gridBspline((float(k-2)-f.y)/1.5); sx += wx[k]; sy += wy[k]; }\n" \
     "        for (int j=0; j<6; ++j) {\n" \
     "            if (wy[j] <= 0.0) continue;\n" \
-    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0)\n" \
-    "                visible += wx[i]*wy[j]*gridShadowCompare(lm,width,offset,resolution,face,base+int2(i-2,j-2),v,n,distance,bias);\n" \
+    "            for (int i=0; i<6; ++i) if (wx[i] > 0.0) {\n" \
+    "                if (spread <= 1.0) { visible += wx[i]*wy[j]*gridShadowCompare(lm,width,offset,resolution,face,base+int2(i-2,j-2),v,n,distance,bias); continue; }\n" \
+    "                float2 q = t+(float2(float(i-2),float(j-2))-f)*spread; float2 qb = floor(q), qf = q-qb; int2 qi = int2(qb);   // bilinear tap (GLSL twin)\n" \
+    "                visible += wx[i]*wy[j]*mix(mix(gridShadowCompare(lm,width,offset,resolution,face,qi,v,n,distance,bias),gridShadowCompare(lm,width,offset,resolution,face,qi+int2(1,0),v,n,distance,bias),qf.x),\n" \
+    "                                           mix(gridShadowCompare(lm,width,offset,resolution,face,qi+int2(0,1),v,n,distance,bias),gridShadowCompare(lm,width,offset,resolution,face,qi+int2(1,1),v,n,distance,bias),qf.x),qf.y);\n" \
+    "            }\n" \
     "        }\n" \
     "        return visible/max(sx*sy,1e-6);\n" \
     "    }\n" \
@@ -804,14 +850,21 @@ namespace aiverse::render::shaders {
 // in x, sampled at the fragment's screen position with a ripple wobble). c: scene colour (linear in HDR, display-space in LDR).
 #define AIVERSE_GLSL_WATER_REFLECT(REFL) \
     "uniform mediump sampler2D " REFL ";\n" \
+    "#ifdef AIVERSE_NEREID_DUAL_REFLECTION\n" \
+    "uniform mediump sampler2D tex7;\n" \
+    "#endif\n" \
     "vec3 waterReflect(vec3 c, vec3 wpos, vec3 n, vec3 V, float specK, bool resolvedNormal) {\n" \
     "    if (specK < 0.85 || l_sky.y <= 0.0) return c;\n" \
     "    vec2 uv = gl_FragCoord.xy * l_sky.zw;\n" \
     "    uv.x = 1.0 - uv.x;\n" \
     "    uv += resolvedNormal ? n.xz*0.012 : vec2(sin(wpos.z * 3.0 + l_cloud.x * 11.0), sin(wpos.x * 2.6 - l_cloud.y * 9.0)) * (wpos.y < 0.04 ? 0.0015 : 0.006) + n.xz * (wpos.y < 0.04 ? 0.012 : 0.0);\n" \
     "    vec3 r = texture(" REFL ", uv).rgb;\n" \
+    "#ifdef AIVERSE_NEREID_DUAL_REFLECTION\n" \
+    "    if(resolvedNormal && l_interiorInfo.z>0.0) r=mix(r,texture(tex7,uv).rgb,clamp(l_interiorInfo.z,0.0,1.0));\n" \
+    "#endif\n" \
     "    float fres = resolvedNormal ? 0.02+0.98*pow(1.0-max(dot(n,V),0.0),5.0) : (wpos.y < 0.04 ? 0.12 : 0.08) + 0.45 * pow(1.0 - max(dot(n, V), 0.0), 3.0);   /* stylised: RTS cameras look down */\n" \
-    "    return mix(c, r, fres * l_sky.y);\n" \
+    "    float planarWeight = resolvedNormal ? 1.0-clamp(l_interiorInfo.y,0.0,1.0) : 1.0;\n" \
+    "    return mix(c, r, fres * l_sky.y * planarWeight);\n" \
     "}\n" \
     "vec3 waterReflect(vec3 c, vec3 wpos, vec3 n, vec3 V, float specK) { return waterReflect(c,wpos,n,V,specK,false); }\n"
 #define AIVERSE_MSL_WATER_REFLECT \
@@ -822,7 +875,8 @@ namespace aiverse::render::shaders {
     "    uv += resolvedNormal ? n.xz*0.012 : float2(sin(wpos.z * 3.0 + l.cloud.x * 11.0), sin(wpos.x * 2.6 - l.cloud.y * 9.0)) * (wpos.y < 0.04 ? 0.0015 : 0.006) + n.xz * (wpos.y < 0.04 ? 0.012 : 0.0);\n" \
     "    float3 r = rt.sample(rs, uv).rgb;\n" \
     "    float fres = resolvedNormal ? 0.02+0.98*pow(1.0-max(dot(n,V),0.0),5.0) : (wpos.y < 0.04 ? 0.12 : 0.08) + 0.45 * pow(1.0 - max(dot(n, V), 0.0), 3.0);   /* stylised: RTS cameras look down */\n" \
-    "    return mix(c, r, fres * l.sky.y);\n" \
+    "    float planarWeight = resolvedNormal ? 1.0-clamp(l.interiorInfo.y,0.0,1.0) : 1.0;\n" \
+    "    return mix(c, r, fres * l.sky.y * planarWeight);\n" \
     "}\n" \
     "static float3 waterReflect(constant LightU& l, texture2d<float> rt, sampler rs, float2 fragCoord, float3 c, float3 wpos, float3 n, float3 V, float specK) { return waterReflect(l,rt,rs,fragCoord,c,wpos,n,V,specK,false); }\n"
 

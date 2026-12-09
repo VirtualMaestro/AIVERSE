@@ -7,7 +7,9 @@
 #undef NDEBUG
 #endif
 #include "engine/render/StrataCooked.h"
+#include "engine/render/ModelVertexPlanes.h"
 #include "engine/render/StrataModelAdapter.h"
+#include <bit>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -72,10 +74,79 @@ CookIo folderIo(const fs::path& dir, bool write) {
 }
 } // namespace
 
+static void vertexPlaneParity() {
+    constexpr auto planes = modelVertexPlanes;
+    constexpr size_t stride = sizeof(ModelVertex);
+    constexpr size_t offsets[] = {0, 12, 24, 32, 48, 52, 56, 60};
+    assert(!planes.valid(0) && !planes.valid(stride + 1));
+    auto invalid = planes;
+    invalid.offsets[2] = invalid.offsets[1];
+    assert(!invalid.valid(stride));
+    std::vector<unsigned char> source(stride * 1027), packed(source.size() + 2, 0xa5);
+    for (size_t i = 0; i < source.size(); ++i) source[i] = (i * 71 + i / 251) & 255;
+    assert(planes.valid(source.size()));
+    planes.pack(packed.data() + 1, source.data(), source.size());
+    assert(packed.front() == 0xa5 && packed.back() == 0xa5);
+    for (size_t a = 0; a < 7; ++a) {
+        const size_t width = offsets[a+1] - offsets[a];
+        for (size_t base : {0u, 1u, 513u, 1026u}) {
+            const size_t ptr = planes.address(source.size(), base * stride, offsets[a], width);
+            for (size_t i = base; i < source.size() / stride; ++i)
+                assert(!std::memcmp(packed.data() + 1 + ptr + (i-base)*width,
+                                    source.data() + i*stride + offsets[a], width));
+        }
+    }
+    Model model;
+    assert(!canSplitStaticVertices(model));
+    model.vertices.resize(18000);
+    assert(canSplitStaticVertices(model));
+    model.skins.resize(1);
+    assert(!canSplitStaticVertices(model));
+    model.skins.clear();
+    model.meshes.resize(1);
+    auto& prim = model.meshes.front().primitives.emplace_back();
+    prim.morphTargets = 1;
+    assert(!canSplitStaticVertices(model));
+    prim.morphTargets = 0;
+    prim.jointPalette.push_back(0);
+    assert(!canSplitStaticVertices(model));
+}
+
 int main(int argc, char** argv) {
+    vertexPlaneParity();
     // Same staging flags as GeometryScene's portable route.
     const auto key = cookKey(fixture(), {}, true, true);
     if (argc > 1 && !std::strcmp(argv[1], "--key")) { std::printf("%s\n", keyLine(key).c_str()); return 0; }
+
+    // The supplied normal gives different rounded lengths when the importer
+    // contracts the dot product. Exercise the loader, not just a hand-built Model.
+    {
+        const float data[] = {0,0,0, 1,0,0, 0,1,0,
+                              .345f,.854f,.205f, 0,1,0, 0,1,0};
+        const auto model = loadModel("rounding.gltf", [&](const std::string& path, std::string& out) {
+            if (path == "rounding.bin") {
+                out.assign(reinterpret_cast<const char*>(data), sizeof data);
+                return true;
+            }
+            if (path != "rounding.gltf") return false;
+            out = R"({"asset":{"version":"2.0"},
+                "buffers":[{"byteLength":72,"uri":"rounding.bin"}],
+                "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36}],
+                "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+                             {"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}],
+                "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1}}]}],
+                "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
+            return true;
+        });
+        assert(model && model->vertices.size() == 3);
+        const auto normal = model->vertices.front().nrm;
+        assert(std::bit_cast<uint32_t>(normal.x) == 0x3ebb3315u);
+        assert(std::bit_cast<uint32_t>(normal.y) == 0x3f67b17eu);
+        assert(std::bit_cast<uint32_t>(normal.z) == 0x3e5e7811u);
+        const auto original = cookKey(*model, {}, true, true);
+        model->vertices.front().nrm.z = std::bit_cast<float>(0x3e5e7812u);
+        assert(cookKey(*model, {}, true, true).vertices != original.vertices);
+    }
 
     // 1. Pure function of the geometry: copies, other flags, other processes.
     assert(keyLine(cookKey(fixture(), {}, true, true)) == keyLine(key));
@@ -156,6 +227,7 @@ int main(int argc, char** argv) {
         load.setTolerateSourceSeamDefects(true);
         std::vector<std::string> log;
         auto io = folderIo(dir, false);
+        io.cookedOnly = true;
         io.log = [&](const std::string& line) { log.push_back(line); };
         load.setCookIo(io);
         for (const auto& [name, model] : models) assert(load.stage(name, model));
@@ -167,6 +239,27 @@ int main(int argc, char** argv) {
         assert(rebuilt == 0);
         for (const auto& [name, model] : models) assert(load.find(name)->primitives.at(0).geometry.indices == builtIndices[name]);
         assert(log.size() == 3 && log[0].find(": loaded cooked/") != std::string::npos);
+    }
+    // Runtime never repairs a missing, stale or corrupt archive, even if
+    // the underlying filesystem is writable.
+    for (int mode=0; mode<4; ++mode) {
+        SceneStaging runtime;
+        runtime.setAllowPreparedRootLods(true);
+        runtime.setTolerateSourceSeamDefects(true);
+        auto io=folderIo(dir,false);
+        io.cookedOnly=true;
+        auto model=models.at("strata/a.gltf");
+        if (mode==0) io.read={};
+        if (mode==1) io.read=[](const auto&,std::string&){return false;};
+        if (mode==2) io.read=[](const auto&,std::string& s){s="bad";return true;};
+        if (mode==3) model.vertices[5].nrm={0,0.8f,0.6f};
+        runtime.setCookIo(io);
+        assert(!runtime.stage("strata/a.gltf",model));
+        assert(!runtime.find("strata/a.gltf"));
+        assert(runtime.stats().buildMs==0 && runtime.stats().cookedWrittenSources==0);
+        assert(runtime.cookRecords().size()==1);
+        assert(runtime.cookRecords()[0].status==(mode==3 ? CookRecord::Status::Stale :
+            mode==2 ? CookRecord::Status::Rejected : CookRecord::Status::Missing));
     }
     // 3. A changed source is stale with the reason and the last build time; a refresh rewrites it.
     {
@@ -213,7 +306,27 @@ int main(int argc, char** argv) {
         assert(why.find("version 9") != std::string::npos);
         assert(!decodeCookedAsset(std::string(64, 'x'), bkey, out, &why, &reject) && reject == CookReject::Format);
         // Format 1 (no key components): still loads when the signature matches.
-        std::string v1 = good;
+        uint64_t tail=0;
+        std::memcpy(&tail,good.data()+good.size()-16,8);
+        const size_t start=good.size()-16-tail;
+        std::string v1=good;
+        v1.erase(start,tail+8);
+        v1[8]=2;
+        assert(decodeCookedAsset(v1,bkey,out,&why,&reject) && out.primitives[0].meshWords.empty());
+        std::string bad=good;
+        uint64_t spans=0;
+        std::memcpy(&spans,bad.data()+start,8);
+        const size_t words=start+16+8*spans;
+        uint32_t triangles=0;
+        std::memcpy(&triangles,bad.data()+words+4,4);
+        bad.at(words+4*triangles)=char(255);
+        assert(!decodeCookedAsset(bad,bkey,out,&why,&reject) && reject==CookReject::Corrupt);
+        bad=good;
+        bad.at(words+8)=65;
+        assert(!decodeCookedAsset(bad,bkey,out,&why,&reject));
+        bad=good;
+        bad.at(words)^=1;
+        assert(!decodeCookedAsset(bad,bkey,out,&why,&reject));
         const size_t header = 8 + 4 + 8, extra = 8 * 8 + 4 + 8;
         v1.erase(header, extra);
         const uint32_t one = 1; std::memcpy(&v1[8], &one, 4);

@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "id": "site-brandbook",
+  "owner": "build",
+  "changed_paths": [
+    "AGENTS.md",
+    "docs/agent-handoffs/site-brandbook-plugins.md",
+    "docs/agents/contracts/build-testing.md",
+    "docs/agents/contracts/workflow-parallel.md",
+    "docs/devlog/systems.json",
+    "docs/evidence/site-brandbook-public-20261204.json",
+    "docs/evidence/site-brandbook-public-20261204.log.txt",
+    "docs/features/site-brandbook.json",
+    "docs/packages.md",
+    "docs/plugins.md",
+    "site/brand/AIVERSE-EN.pdf",
+    "site/brand/AIVERSE-RU.pdf",
+    "site/brand/AIVERSE.zip",
+    "site/i18n/de.json",
+    "site/i18n/en.json",
+    "site/i18n/es.json",
+    "site/i18n/fr.json",
+    "site/i18n/ja.json",
+    "site/i18n/ko.json",
+    "site/i18n/pt-BR.json",
+    "site/i18n/ru.json",
+    "site/i18n/zh-CN.json",
+    "skills/workflow/aiverse-packages/SKILL.md",
+    "tests/site_brandbook.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Plugin logo variants in both guides, editable assets and localized download copy.",
+      "evidence": [
+        "site/brand/AIVERSE.zip",
+        "site/i18n/ru.json"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One shared template rendered through the existing localization and publishing pipeline.",
+      "evidence": [
+        "tools/site/build.py"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Static web content has no native calls.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Plugin authors must use the brand guide and ship all supported README languages.",
+      "evidence": [
+        "skills/workflow/aiverse-packages/SKILL.md",
+        "AGENTS.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No engine operation to register.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Public site only, no editor view.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No editable objects.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Static asset links require no stored state.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph authoring.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "The 709 KiB ZIP and two PDFs are only downloaded on request.",
+      "evidence": [
+        "site/_brand.html"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Static downloads tested across nine locales on Mac. PDF pages rendered with Poppler.",
+      "evidence": [
+        "docs/agent-handoffs/site-brandbook-plugins.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Unbounded with OFL is bundled in the archive. No runtime dependency.",
+      "evidence": [
+        "docs/agent-handoffs/site-brandbook-plugins.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No simulation or server changes.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Six SVGs with editable names for light and dark backgrounds.",
+      "evidence": [
+        "site/brand/AIVERSE.zip"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Nine locales, archive contents and downloads checked.",
+      "evidence": [
+        "docs/evidence/site-brandbook-public-20261204.json",
+        "tests/site_brandbook.py"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Implementation SHA, authoring paths and verified tests.",
+      "evidence": [
+        "docs/agent-handoffs/site-brandbook-plugins.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Pages 6 and 7 in both languages include scale, spacing, templates and standalone plugin branding.",
+      "evidence": [
+        "site/brand/AIVERSE-EN.pdf",
+        "site/brand/AIVERSE-RU.pdf",
+        "docs/plugins.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "729 pages generated and verified with pinned demos.",
+      "evidence": [
+        "docs/evidence/site-brandbook-public-20261204.json",
+        "docs/agent-handoffs/site-brandbook-plugins.md"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-packages"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/site-brandbook-public-20261204.json"
+  ]
+}

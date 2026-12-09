@@ -1,8 +1,7 @@
 # TerraWeave — procedural terrain, biomes and vegetation (AIVERSE)
 
-Status (2026-11-19): **Core + Arbor/Flora, Horizon HLOD, async forest/terrain scene adapters, authored near/far Q16 stitching and Stage 22 diagnostics implemented in source**. GPU, editor, integration and performance verification remain pending; see the Draft PR and handoff for exact test status.
+Status (2026-11-19): **Core + Arbor/Flora, Horizon HLOD, async forest/terrain scene adapters, authored near/far Q16 stitching and Stage 22 diagnostics implemented in source**. <!-- internal:start -->GPU, editor, integration and performance verification remain pending; see the Draft PR and handoff for exact test status.<!-- internal:end -->
 Implementation: `engine/world/TerraWeave.h`. Test: `tests/terraweave_test.cpp`.
-Handoff: `docs/terrain/AGENT_HANDOFF.md`.
 
 ## Relationship to existing terrain
 
@@ -116,8 +115,8 @@ The test covers adjacent tile edges, negative tile coordinates, stable seed,
 partition-independent foliage, prototype input reordering, world exclusions,
 invalid configs and worker-thread purity.
 
-When terrain is mapped into the sim, also run the existing full determinism,
-headless, replay and editor view suites per `AGENTS.md`.
+<!-- internal:start -->When terrain is mapped into the sim, also run the existing full determinism,
+headless, replay and editor view suites per `AGENTS.md`.<!-- internal:end -->
 
 ## Future subsystem names
 
@@ -130,7 +129,7 @@ headless, replay and editor view suites per `AGENTS.md`.
 - **TerraWeave Eco**: growth, wind, seasons, harvesting and gameplay systems.
 - **TerraWeave Stream**: bounded streaming residency, chunk jobs and persistence.
 
-See the handoff file for exact priorities and integration hazards.
+<!-- internal:start -->See the handoff file for exact priorities and integration hazards.<!-- internal:end -->
 
 ## Stage 2a: Arbor procedural tree geometry
 
@@ -176,8 +175,8 @@ renderer adapter and not in lockstep ECS simulation.
 Test source: `tests/terraweave_arbor_test.cpp`. CTest name:
 `terraweave_arbor`. Check seeded determinism, all crown archetypes, branch
 parent validity, LOD topology, independent parallel evaluation, render geometry
-index validity, and invalid profiles. Compilation/CTest results are tracked
-in `docs/terrain/AGENT_HANDOFF.md`.
+index validity, and invalid profiles. <!-- internal:start -->Compilation/CTest results are tracked
+in `docs/terrain/AGENT_HANDOFF.md`.<!-- internal:end -->
 
 
 ## Stage 2b: Flora CPU visibility and instancing prep
@@ -354,8 +353,8 @@ The adapter **does not register with WorldScene or the editor** yet. It
 does not provide per-tree geometry variation, guaranteed indirect draw
 counts, actual impostors, material cutout textures, scene screenshots,
 GPU validation, or an opt-in manifest format. Existing projects remain
-untouched. Validation is added to `tests/terraweave_model_test.cpp`;
-see `AGENT_HANDOFF.md` for observed test results and next task.
+untouched. <!-- internal:start -->Validation is added to `tests/terraweave_model_test.cpp`;
+see `AGENT_HANDOFF.md` for observed test results and next task.<!-- internal:end -->
 
 
 ## Hierarchical BranchLOD — independent tree parts (Stage 2g)
@@ -485,8 +484,8 @@ visual quality on actual GPUs before claiming production readiness.
 graph, three independent geometry tiers, index bounds, deterministic
 mesh and silhouette image, material cutout, transparent/bark/leaf pixels,
 model switching, camera orientation and stable identity. Isolated CI
-contains this target. See `docs/terrain/AGENT_HANDOFF.md` for commands
-and exact verification status.
+contains this target. <!-- internal:start -->See `docs/terrain/AGENT_HANDOFF.md` for commands
+and exact verification status.<!-- internal:end -->
 
 ## Stage 3a — editor and MCP integration (opt-in heightfield baking)
 
@@ -750,8 +749,8 @@ production world streaming are not part of this editor-only feature.
 **Testing:** `tests/terraweave_preview_test.cpp` smoke-compiles the
 preview header, checks opt-in toggle and authored placement masks.
 The isolated GCC/Clang workflow also builds `terraweave_preview`.
-No evidence of a passing editor build, renderer screenshot or measured
-GPU performance exists at this stage; maintain PR #24 as Draft.
+<!-- internal:start -->No evidence of a passing editor build, renderer screenshot or measured
+GPU performance exists at this stage; maintain PR #24 as Draft.<!-- internal:end -->
 
 ## Stage 5 — authored terrain and placement providers for generic forests
 
@@ -864,9 +863,9 @@ actual game save/load, authoritative harvesting, inventory,
 network replication and collision/navmesh updates. This visual
 filter alone does not implement those gameplay systems.
 
-**Verification:** this stage was committed through the repository
+<!-- internal:start -->**Verification:** this stage was committed through the repository
 connector; source inspection only. Builds, CTest, live GPU launch and
-screenshots remain explicitly **not run**, per user request.
+screenshots remain explicitly **not run**, per user request.<!-- internal:end -->
 
 ## TerraWeave Horizon — kilometre-scale landscape and forest HLOD
 
@@ -980,7 +979,7 @@ Tests added: `tests/terraweave_horizon_test.cpp`
 Tests cover deterministic baking, atlas contents, card/terrain mesh
 bounds, topology and budget, invalid settings, and constructing the
 async host without an initialized GPU. **Tests are authored but not
-confirmed passing**. See `docs/terrain/AGENT_HANDOFF.md`.
+confirmed passing**.
 
 ## Stage 8 — layered cluster crowns, stable transition bands and atlas quality tiers
 
@@ -1648,7 +1647,7 @@ The skirt hides small outer-edge cracks, not abrupt skyline
 changes or inner near-terrain cutout mismatches. GPU
 screenshots, builds, CTest and platform performance have
 **not been run by this agent**; testing belongs to the
-dedicated validation agent. See Stage 16 handoff.
+dedicated validation agent. <!-- internal:start -->See Stage 16 handoff.<!-- internal:end -->
 
 ### Public world-lattice helper
 
@@ -1750,7 +1749,7 @@ near-terrain masks.
 seamless mountain skyline, TWH4 decode
 or GPU performance. Real builds/CTest
 and captures are assigned to the separate
-test agent. See Stage 17 of the handoff.
+test agent. <!-- internal:start -->See Stage 17 of the handoff.<!-- internal:end -->
 
 ## Stage 18 — precise partial near-ground tile clipping (TWH5)
 
@@ -1958,8 +1957,8 @@ true normal-field matching. Captured GPU images and geometry
 regression tests are REQUIRED before claiming the terrain
 is visually seamless.
 
-Implementation stages and exact commit hashes are in
-`docs/terrain/AGENT_HANDOFF.md` Stage 20a/b. No CMake,
+<!-- internal:start -->Implementation stages and exact commit hashes are in
+`docs/terrain/AGENT_HANDOFF.md` Stage 20a/b.<!-- internal:end --> No CMake,
 CTest, platform screenshots or CPU/GPU performance tests
 were executed by the feature agent; a separate agent owns
 those validations.
@@ -2040,9 +2039,9 @@ has been committed but testing is **NOT RUN**.
 
 ## Stage 22 — neighbor-aware seam normals and live Horizon diagnostics
 
-This section describes the **current** source contract for
+<!-- internal:start -->This section describes the **current** source contract for
 `feature/terraweave` (PR #24); earlier TWH6/TWH7 descriptions in this
-file are historical. The current `.twh` archive version is **TWH8**.
+file are historical.<!-- internal:end --> The current `.twh` archive version is **TWH8**.
 All Stage 22 fields below are CPU/runtime metadata; no new RHI buffers,
 draw submissions, shader variants, ECS components or archive fields were
 added. Builds/CTest and Metal/GL/Vulkan screenshots have **NOT RUN**
@@ -2196,11 +2195,11 @@ if (auto* forest = worldScene.forestScene()) {
 }
 ```
 
-**Ownership and limitations:** this is *cosmetic presentation* only. An authoritative game layer is responsible for deciding when harvests occur and for modifying collision/navmesh/resources, save versioning, replay/network replication and any wider ecosystem simulation. Harvesting a single tree does not yet punch an individual hole in the **far Horizon HLOD cluster silhouettes**; coordinate harvested-area masks with Horizon in a later stage to avoid near/far inconsistencies. The implementation has not been built or visually tested in this feature-first phase.
+**Ownership and limitations:** this is *cosmetic presentation* only. An authoritative game layer is responsible for deciding when harvests occur and for modifying collision/navmesh/resources, save versioning, replay/network replication and any wider ecosystem simulation. Harvesting a single tree does not yet punch an individual hole in the **far Horizon HLOD cluster silhouettes**; coordinate harvested-area masks with Horizon in a later stage to avoid near/far inconsistencies. <!-- internal:start -->The implementation has not been built or visually tested in this feature-first phase.<!-- internal:end -->
 
 ## Stage 25 — runtime forest clearings shared by near Flora and Horizon HLOD
 
-**Source implemented, tests deferred** at user request. A native `world::WorldScene` now exposes:
+<!-- internal:start -->**Source implemented, tests deferred** at user request.<!-- internal:end --> A native `world::WorldScene` now exposes:
 
 ```cpp
 void setVegetationClearings(std::vector<terraweave::RectCm> clearings);
@@ -2252,7 +2251,7 @@ The coordinates above are game-provided signed **world centimetres**.
 - Both use the exact same `presentationInstance` lifecycle filter as `visibleBatches()`; harvested trees are invisible to queries; a scheduled tree is hidden until its `regrowAtTick`, and returned growing trees carry the current visual scale. Queries never re-scatter terrain, modify the GPU, sample external game physics or use a platform clock.
 - Results cover only **loaded forest patches**. An unloaded tree or a tree outside the configured residency area cannot be found through this presentation-only API; collision, harvesting at long range and persistent jobs remain responsibilities of the authoritative gameplay/world systems.
 
-The generic `WorldScene::forestScene()` accessor from Stage 24 gives native projects access to these methods for opt-in worlds. For huge worlds, if frequent queries become hot, consider an optional per-chunk spatial index after profiling; no claimed performance benchmarks or compiler/CTest/GPU validation have been performed in this features-first stage.
+The generic `WorldScene::forestScene()` accessor from Stage 24 gives native projects access to these methods for opt-in worlds. For huge worlds, if frequent queries become hot, consider an optional per-chunk spatial index after profiling.
 
 ## Stage 27 — shared canopy phenology for Flora and Horizon
 
@@ -2281,7 +2280,7 @@ Far Horizon uses the same immutable `CanopyPhenology` captured in `HorizonSurfac
 
 **TWH8 cache safety:** the current static archive format/fingerprint does *not* serialize the season. The Horizon worker therefore deliberately **disables static disk atlas read/write while a non-default phenology is active**, avoiding false summer archive hits. Default state retains the existing TWH8 path. No archive version/layout migration occurs. Native projects wanting prebaked multiple seasons would need an explicit future archive key and asset naming policy.
 
-**Remaining limitations:** Per-tree `ForestRegrowthSchedule` still controls individual growth scale, independent from seasonal leaf cover. Spring/autumn transitions are immediate material/atlas policy changes rather than continuous blended dual-atlas animations; near impostor cards fade trunk as well as canopy; distant HLOD crown types are procedural/bio-climate approximations, not identities of actual nearby species. Individual harvested trees remain near-only until far HLOD supports individual tree metadata, while rectangular clearings are already shared across near/far. This stage is **features first** — no compiler, CTest, GPU screenshot or performance pass was observed.
+**Remaining limitations:** Per-tree `ForestRegrowthSchedule` still controls individual growth scale, independent from seasonal leaf cover. Spring/autumn transitions are immediate material/atlas policy changes rather than continuous blended dual-atlas animations; near impostor cards fade trunk as well as canopy; distant HLOD crown types are procedural/bio-climate approximations, not identities of actual nearby species. Individual harvested trees remain near-only until far HLOD supports individual tree metadata, while rectangular clearings are already shared across near/far. <!-- internal:start -->This stage is **features first** — no compiler, CTest, GPU screenshot or performance pass was observed.<!-- internal:end -->
 
 ## Stage 28 — genre-neutral wind presentation for Arbor forest
 
@@ -2314,11 +2313,11 @@ worldScene.setVegetationPresentationTick(gameplayTick);
 
 **Important limitations:** this is a low-cost root/whole-tree sway approximation, not branch/leaf skinning or vertex-shader wind deformation. Distant Horizon HLOD remains static (moving 12km forest atlases per tick would be excessive); the very far treeline therefore does not individually sway. Billboard impostors lean as one quad. The final float transform is cosmetic and not guaranteed bit-for-bit identical between rendering backends; authoritative physics or harvest logic must never use it. PHYSIS can map its velocity field into this POD from the owning game host without linking the TerraWeave engine to PHYSIS.
 
-**Performance and correctness:** no new model geometry or draw calls are introduced; however CPU transform math is performed per submitted tree when wind is nonzero, so actual frame cost and visual quality still require the separately scheduled benchmarking and GPU test phase. A future optional vertex deformation shader could preserve stable roots while bending crowns more naturally. Neither compiler nor GPU/CTest has been run during this features-first stage.
+**Performance and correctness:** no new model geometry or draw calls are introduced; however CPU transform math is performed per submitted tree when wind is nonzero, so actual frame cost and visual quality still require the separately scheduled benchmarking and GPU test phase. A future optional vertex deformation shader could preserve stable roots while bending crowns more naturally. <!-- internal:start -->Neither compiler nor GPU/CTest has been run during this features-first stage.<!-- internal:end -->
 
 ## Stage 29 — bark/foliage-separated multi-azimuth impostor atlas
 
-**Code committed; no build/CTest/GPU validation yet** per the feature-first instruction. This stage replaces the combined all-season RGBA impostor image produced by `makeArborImpostorAtlas`. A near Arbor tree and its billboard can now lose leaves while retaining an intact bark silhouette.
+<!-- internal:start -->**Code committed; no build/CTest/GPU validation yet** per the feature-first instruction.<!-- internal:end --> This stage replaces the combined all-season RGBA impostor image produced by `makeArborImpostorAtlas`. A near Arbor tree and its billboard can now lose leaves while retaining an intact bark silhouette.
 
 ### Atlas and render layout
 
@@ -2337,7 +2336,7 @@ The common `render::Model` contains one node, one mesh, **8 vertices, 12 indices
 
 **Cost/quality caveats:** full-canopy impostors now have two primitives instead of one, so draw submissions/material batching and texture bandwidth can increase. Cutout bark and blended foliage may differ slightly in ordering/coverage from the previous single-layer approximation. Far Horizon still uses its separate aggregated silhouette atlas and is unaffected by this near-impostor format. Partial transparency is a simplified seasonal representation, not deterministic individual leaf shedding; GPU/backend captures are needed to confirm blend order, shadow behavior, LOD transition quality and precise visual parity.
 
-**Backward compatibility:** `makeArborBillboardModel` (the standalone *single-view* utility) retains its original one-quad format. Only the multi-azimuth `makeArborImpostorAtlas` output changes shape; any native consumer assuming 4 vertices, 6 indices, single material or original atlas width must migrate. Existing `tests/terraweave_model_test.cpp` has expectations for that old layout and is intentionally **not updated or executed** in this features-first phase. The later testing agent must revise these assertions to the two-layer contract, then run GCC/Clang CTest, GPU screenshot and benchmark checks. No TWH8 distant-Horizon disk archive version change is needed because its format is unrelated to this near-impostor atlas.
+**Backward compatibility:** `makeArborBillboardModel` (the standalone *single-view* utility) retains its original one-quad format. Only the multi-azimuth `makeArborImpostorAtlas` output changes shape; any native consumer assuming 4 vertices, 6 indices, single material or original atlas width must migrate. <!-- internal:start -->Existing `tests/terraweave_model_test.cpp` has expectations for that old layout and is intentionally **not updated or executed** in this features-first phase.<!-- internal:end --> The later testing agent must revise these assertions to the two-layer contract, then run GCC/Clang CTest, GPU screenshot and benchmark checks. No TWH8 distant-Horizon disk archive version change is needed because its format is unrelated to this near-impostor atlas.
 
 ## Stage 30 — bounded hierarchical BranchLOD wind motion
 
@@ -2408,7 +2407,7 @@ worldScene.setVegetationPresentationTick(gameplayTick);
 
 ## Stage 32 — spatial wind grid and near-to-Horizon transition
 
-**Feature source committed, build and tests deferred** per the project owner's feature-first priority.
+<!-- internal:start -->**Feature source committed, build and tests deferred** per the project owner's feature-first priority.<!-- internal:end -->
 
 Native games/PHYSIS can publish one bounded, **immutable spatial wind snapshot** for near Arbor trees and far Horizon, without linking PHYSIS to the forest renderer. The new `engine/world/TerraWeaveWindField.h` defines `ForestWindField` as a regular X/Z lattice of `ForestWindSample {xCmPerSec,zCmPerSec,gustPermille}`, all in signed **world centimetres** and cm/sec. The caller owns sampling from its actual PHYSIS wind/weather field; TerraWeave performs only the render-side interpolation:
 
@@ -2512,15 +2511,15 @@ worldScene.setVegetationWindField({});
 - The GPU update checks `canUpdateSharedBuffers()`, requires an unpooled independent model VB/IB, and preserves old colours when updates cannot safely be issued. An incomplete refresh does not switch to an exact-field shader: it uses the existing safe macro wind presentation until a full consistent region update completes. Per-region `appliedRevision` survives LRU/crossfade ownership changes, and stale cached regions refresh on their next render-owner update after adoption. Disabling exact mode or clearing the spatial field **restores Stage 33 procedural RGB** through the same bounded GPU patch path.
 - `HorizonRuntimeStats` appends cumulative `windOverlayPatchWrites`, `windOverlayPatchBytes`, and live `windOverlayPending` / `exactWindFieldActive` indicators. A skipped update is not reported as successful.
 
-The vertex shader's existing local displacement limit is still `kCanopyGpuWindMaxOffsetMetres=0.65f`, conservative for validated field wind, 30% distant-forest strength and <=1.25 sine/gust multiplier. The *near* Flora continues sampling the immutable field at every local tree and smoothly blends toward the observer macro wind before the HLOD handoff, while *far* Horizon can now sample at each statistical distant cluster centre. That near-to-far blend is approximate rather than mathematically identical at the LOD boundary, because Horizon card centroids are not actual near tree identities. Region transitions may briefly render one region with the old macro graph until its deferred patch is safe.
+The vertex shader's existing local displacement limit is still `kCanopyGpuWindMaxOffsetMetres=0.65f`, conservative for validated field wind, 30% distant-forest strength and <=1.25 sine/gust multiplier. <!-- internal:start -->The *near* Flora continues sampling the immutable field at every local tree and smoothly blends toward the observer macro wind before the HLOD handoff, while *far* Horizon can now sample at each statistical distant cluster centre.<!-- internal:end --> That near-to-far blend is approximate rather than mathematically identical at the LOD boundary, because Horizon card centroids are not actual near tree identities. Region transitions may briefly render one region with the old macro graph until its deferred patch is safe.
 
 **Limitations:** 8-bit packing introduces quantization, and field values are sampled at cluster centres (one sample for the two crossing cards), not at every leaf. Shader phase still uses presentation float math and is not bitwise cross-backend deterministic. The CPU shadow adds up to 2 MiB per resident GPU model and requires an RHI-compatible dynamic VB update; mobile backends that cannot update shared buffers stay in safe fallback. Cached models are only patched after activation, not while dormant. `gfx::Device::updateBuffer` has a void return and cannot report device loss at the callsite. Changing PHYSIS field *data* requires publishing a fresh immutable `shared_ptr<const ForestWindField>`; mutating a published shared field is unsupported. No built-in seasonal weather inference, game-network replication or exact turbulence is included.
 
-**Testing explicitly deferred at user request:** C++ compilation, GLSL+Metal shader compilation, CTest, GPU screenshots, direct PHYSIS/WorldScene run, frame-time measurements, device-loss handling and near/far switching have NOT been executed. Later QA must also migrate Stage29's old single-primitive impostor test assumptions and validate signed-grid samples at negative coordinates, empty/null field, exact zero velocity, quantization bounds, RHI update budget and cached-region restoration before shipping.
+<!-- internal:start -->**Testing explicitly deferred at user request:** C++ compilation, GLSL+Metal shader compilation, CTest, GPU screenshots, direct PHYSIS/WorldScene run, frame-time measurements, device-loss handling and near/far switching have NOT been executed. Later QA must also migrate Stage29's old single-primitive impostor test assumptions and validate signed-grid samples at negative coordinates, empty/null field, exact zero velocity, quantization bounds, RHI update budget and cached-region restoration before shipping.<!-- internal:end -->
 
 ## Stage 35 — sparse dirty-cluster GPU wind range updates
 
-**Functional source committed; compilation, CTest and GPU execution deferred by request.** Stage 34 introduced exact per-cluster spatial wind samples from the host's immutable PHYSIS/game `ForestWindField`, but transmitted the **entire** forest-card vertex range to the RHI whenever even one sampled cluster changed. Stage 35 keeps the same public world and Horizon APIs and GPU format, while replacing that coarse update with a bounded *sparse dirty-run* planner.
+<!-- internal:start -->**Functional source committed; compilation, CTest and GPU execution deferred by request.**<!-- internal:end --> Stage 34 introduced exact per-cluster spatial wind samples from the host's immutable PHYSIS/game `ForestWindField`, but transmitted the **entire** forest-card vertex range to the RHI whenever even one sampled cluster changed. Stage 35 keeps the same public world and Horizon APIs and GPU format, while replacing that coarse update with a bounded *sparse dirty-run* planner.
 
 ### Dirty cluster selection and updates
 
@@ -2599,7 +2598,7 @@ thresholds and actual RHI cost must be tuned after GPU measurement;
 writes have no device-loss atomicity guarantee. Static source inspection
 and GitHub writes only — CMake, GCC/Clang, CTest, shader compilation and
 Metal/Vulkan/GL device validation are **NOT RUN** at the owner's request.
-PR #24 stays Draft. The tester must exercise default parity,
+<!-- internal:start -->PR #24 stays Draft.<!-- internal:end --> The tester must exercise default parity,
 invalid policies, zero budget, pause/retry, sparse-vs-dense switching,
 and the shared budget with both crossfade models.
 
@@ -2677,9 +2676,9 @@ independent compression/reconstruction of a detached CPU shadow, by
 design: the latter would require a trustworthy GPU readback or full suffix
 reconstruction that Stage35 does not provide. A zero budget can force a
 new model/atlas GPU upload on every revisit, and the general CPU bake
-cache may still consume memory. Compilation, CTest, shader pipelines,
+cache may still consume memory. <!-- internal:start -->Compilation, CTest, shader pipelines,
 Metal/Vulkan/OpenGL reentry screenshots, upload timing and memory
-measurements are **NOT RUN** in this feature-first stage. Test LRU
+measurements are **NOT RUN** in this feature-first stage.<!-- internal:end --> Test LRU
 oldest-first, zero/small/max budget, no-forest model, transition
 completion/reversal, source revision invalidation, cold region reentry,
 active + outgoing preservation and exact/procedural PHYSIS consistency.
@@ -2874,13 +2873,13 @@ For tools/inspectors, `HorizonRuntimeStats` reports effective
 traffic counters and `exactWindFieldActive`. These are settings and
 bookkeeping, not measured frame times or certified memory savings.
 
-**Feature-first status:** source + docs committed, but native C++ build,
+<!-- internal:start -->**Feature-first status:** source + docs committed, but native C++ build,
 CTest, GLSL/MSL compilation, Metal/Vulkan/GL rendering, visual LOD
-handoff and device-memory profiling **NOT RUN**. Independent QA
+handoff and device-memory profiling **NOT RUN**.<!-- internal:end --> Independent QA
 must verify manifest parsing and no-field defaults, each preset's
 values, malformed enum/policies, switching during an exact field
 revision, manual override/getter coherence, low-budget fallback and
-GPU cache/crossfade preservation. Do not merge PR #24 until verified.
+GPU cache/crossfade preservation. <!-- internal:start -->Do not merge PR #24 until verified.<!-- internal:end -->
 
 ## Stage 40 — opt-in host-fed adaptive Horizon presentation quality
 
@@ -3023,14 +3022,14 @@ and safely show the macro field until later; automatic quality selection
 does not bypass Stage36 safety checks. Configure appropriate frame
 sampling and GPU completion handling for each native platform.
 
-**Feature-first verification:** code committed and source re-read via
-GitHub only. Native C++ compilation, CMake/CTest, frame time instrumentation,
+<!-- internal:start -->**Feature-first verification:** code committed and source re-read via
+GitHub only.<!-- internal:end --> Native C++ compilation, CMake/CTest, frame time instrumentation,
 Metal/Vulkan/OpenGL visual parity and actual FPS gains **NOT RUN**.
-The separate QA agent must test reset-on-gap, duplicates and malformed
+<!-- internal:start -->The separate QA agent must test reset-on-gap, duplicates and malformed
 samples, exact threshold boundaries, 30/240 sample streaks, cooldown,
 min/max clamp, manifest precedence, enable/disable/manual override,
 missing GPU data, stale field revisions, crossfade GPU residency, and
-renderer safety before PR #24 may merge.
+renderer safety before PR #24 may merge.<!-- internal:end -->
 
 ## Stage 41 — automatic native RTS/FPS frame timing bridge for Horizon adaptive quality
 
@@ -3068,7 +3067,7 @@ Once the relevant native client loads such a streamed world, it supplies actual 
 
 **Limitations/QA:** The bridge measures CPU **callback** duration, which may exclude platform event pump, swap/present wait, vsync and unrelated work outside the callback; GPU query timing covers backend-defined intervals and can be delayed, invalid or unsupported. For GL a timer started at the streamed world phase is not necessarily a whole-frame GPU cost. A consistently overloaded non-TerraWeave subsystem can still cause a global-quality downgrade. There is no proof that altering Horizon presentation quality improves that bottleneck until native profiling. The bridge intentionally falls back to CPU-only after eight frames rather than blocking the render thread. Device timing tags still belong to the device, not this world, so avoid competing consumers.
 
-**Verification performed:** GitHub inspection of `GameClient` streamed-world lifecycle, FPS native frame ownership, existing gfx device tagged timer APIs, GL and Metal backend timing behavior, and new code placement. Source commits exist, but CMake configure/build, C++ compilers, CTest, real Metal/GL/Vulkan runtime, GPU frame tag timing results, FPS/RTS native smoke tests and measured GPU/CPU frame improvements are **NOT RUN** (feature-first owner request). Later QA must validate CPU-only fallback, asynchronous paired GPU frames, out-of-order/missing/invalid device timing results, 8-frame timeout, map changes, match shutdown, unsupported GPU backend, 60 FPS threshold behavior, as well as conflicts with any other runtime device timer consumers. Keep PR #24 Draft.
+**Verification performed:** GitHub inspection of `GameClient` streamed-world lifecycle, FPS native frame ownership, existing gfx device tagged timer APIs, GL and Metal backend timing behavior, and new code placement. <!-- internal:start -->Source commits exist, but CMake configure/build, C++ compilers, CTest, real Metal/GL/Vulkan runtime, GPU frame tag timing results, FPS/RTS native smoke tests and measured GPU/CPU frame improvements are **NOT RUN** (feature-first owner request).<!-- internal:end --> Later QA must validate CPU-only fallback, asynchronous paired GPU frames, out-of-order/missing/invalid device timing results, 8-frame timeout, map changes, match shutdown, unsupported GPU backend, 60 FPS threshold behavior, as well as conflicts with any other runtime device timer consumers. <!-- internal:start -->Keep PR #24 Draft.<!-- internal:end -->
 
 ## Stage 42 — generic per-device GPU timing fan-out
 
@@ -3120,13 +3119,13 @@ rendering features or promise performance gains. Use actual
 backend device measurements and diagnostics before drawing
 conclusions.
 
-**Feature-first validation:** GitHub source read/writes verified;
+<!-- internal:start -->**Feature-first validation:** GitHub source read/writes verified;
 Clang/GCC, CTest, native editor/RTS/FPS/bench runs, Metal/GL/Vulkan
-concurrency and GPU timings **NOT RUN**. The independent testing agent
+concurrency and GPU timings **NOT RUN**.<!-- internal:end --> The independent testing agent
 must verify interleaved same-device subscribers, tag ownership,
 cancel/unsubscribe, queue overflow/rejection, GL busy fallback,
 Metal completion ordering, device recreation, and teardown.
-Keep PR #24 Draft. See Stage42 handoff.
+<!-- internal:start -->Keep PR #24 Draft.<!-- internal:end --> <!-- internal:start -->See Stage42 handoff.<!-- internal:end -->
 
 
 ## Stage 45–46 — bank erosion, excavation, visible roots, plant health and grass patches
@@ -3252,3 +3251,125 @@ QA and numbers: [qa-2026-11-22-terra-next.md](qa-2026-11-22-terra-next.md).
   after harvest/regrowth.
 * Map forest recipe `extra.terraweaveForest` (`terraweave_forest_get/set`) drives the editor overlay;
   the Studio "TerraWeave Generator" panel edits it and runs `terraweave_preview/generate`.
+
+### Stage 20I1 — PHYSIS authoritative snow columns and terrain/MACRO adapters
+
+Native opt-in: `physis::InstallOptions::enableSnowpack=true`, with `SnowpackConfig` rates in integer mm/hour (snowfall SWE at normalized intensity 1, melt SWE per positive Celsius degree, geometrical compaction depth, mobile SWE drift), density in permille relative to water, wind thresholds in m/s. Native install binds the actual Simulation tick rate; standalone World users call `initializeSnowpack(world,config)` before the first tick and use the existing PHYSIS advance path once per committed tick. A map opts in via `physis.snowpack` with explicit `topology:"plane"`:
+
+```json
+{"topology":"plane","snowfallMmPerHour":8,"meltMmPerHourPerC":2,
+ "compactMmPerHour":1,"driftMmPerHour":15,"freshDensityPermille":120,
+ "packedDensityPermille":600,"windStartMps":5,"windFullMps":20}
+```
+
+`Surface::snowpack` remains the single authoritative SWE value. Optional `SnowpackLayer` stores physical depth, four rational sub-quantum rate carries, accepted/rejected snowfall, actual melt SWE, completed layer tick. Separate version-1 component/resource schemas are registered only when enabled; the existing Surface codec and default manifest stay unchanged. Restore validator checks configured tick rate/parameters, layer ownership, depth/mass/carry/tick consistency. The old per-material accumulation/melt rates are replaced only in the opt-in model; material freezing point, legacy wetness/ice and atmosphere remain. Local mass ledger is exact in Q47.16: after = before + accepted snowfall - melted SWE; wind redistributes that mass between equal-area cells, using the dominant local atmospheric wind component, cold/density mobility and one cardinal outgoing edge per donor. No same-tick cascading; inactive/destroyed/boundary edges closed. Deterministic row-major capacity contention; maximum 10 m SWE/cell, 262,144 cells; transient per-grid work is allocated for the serial snow pass. Compaction changes depth without adding/removing SWE. This is a bounded degree-day and density proxy, not a thermodynamic or avalanche solver. No local wind-zone/shelter gust, slope/footstep/vehicle compaction, sublimation or NEREID water-body modification; melt is tick-stamped input available to a later water-owner adapter.
+
+`physis::snowSurfaceAt` returns committed SWE, physical depth, density and current-tick melt, distinguishing stale dormant layers. `terraweave::sampleSnowTerrainSurface` composes actual owner-provided substrate height (signed cm) + depth (Fixed m); no write to soil/terrain, no replacement of authored height, no automatic mesh/collider update. `render::macro::applySnowpackCoating` copies an explicitly active authored compatible material and replaces its single optical layer with a snow coating when present; defaults full nominal coverage at 2 cm physical depth, patch scale 5 cm, optical thickness capped at 5 cm, zero snow restores immutable authored base. Does not enable Off or change active slab transmission; no physical snow depth is written into MACRO displacement. Host must explicitly consume the adapters; live terrain mesh/collider/renderer material publication and per-surface masks remain pending. The native adapter is planar-only (planet maps rejected); pure column/transfer policy is coordinate-neutral but unequal-area planet flux and seam/body-aware topology require the next integration. No render time, particle count or camera-dependent physics.
+
+Verification: exact repository Fixed.h, PhysisSnowpack.h and retained standalone oracle compiled in Linux Clang C++20 with warnings-as-errors and UBSan, both native and portable Fixed multiplication PASS. One simulated hour at 20/60 Hz identical (SWE raw 524, depth raw 4367); 160,000 random column updates per variant, exact integer mass conservation. 15 source/identity checks PASS. Authored native `physis_snowpack` fixture for ECS COW/replay, save/load validation, closed streaming, parser and read-only adapters; full engine/CMake CTest, native Mac, Studio, catalog, geometry/visual acceptance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i1-2026-12-01.md`.<!-- internal:end -->
+
+### Stage 20I2 — canonical planetary snow columns
+
+Planetary hosts explicitly install `physis::installPlanetSnowpack` (`engine/world/PhysisPlanetSnowIntegration.h`) with immutable sparse `PlanetSnowSeed` coverage (body ID, face, x, y), a canonical Surface provider and a deterministic weather provider. Native scheduling uses the Simulation tick rate and completed tick. `initializePlanetSnowpack` / `advancePlanetSnowpack` are also available at serialized World barriers. No automatic map opt-in; the old planar map snowpack block continues to reject planet maps. Existing planar PHYSIS and its save schema are unchanged. `readMappedPlanetSnowWeather` can consume a committed, active PHYSIS atmosphere cell explicitly associated with the requested planet site by its host; the host supplies body-local 3D wind. No automatic XZ projection, new atmosphere solver or implicit body association.
+
+`PlanetSnowCell` owns exact integer water-equivalent volume and geometric bulk volume, in units of cm² × Q47.16 metres (one unit = 1/(10000 × 65536) m³). Area comes from two canonical CubeSphere reference-shell chord triangles, vertices quantized to mm and area rounded to cm². It is an approximate reference footprint, not exact curved or terrain-slope area; stable under terrain edits. Bounded coverage: 1..4096 sparse cells, reference radius <=1500 simulation metres, positive area <=100000000000 cm² per cell, total <=1000000000000 cm², 10 m SWE capacity. Existing local snow rate/temperature/density policies and rational carries operate on exact volumes, retaining incoming fractions smaller than one SWE depth quantum. Bulk compaction changes volume/height, not mass. Portable overflow-safe proportional transfer and exact water ledger (after = before + accepted - melted); one frozen donor budget and deterministic ordering; canonical cardinal seam neighbors and body-local tangent wind, no cross-body transfer or same-tick cascading. Missing sparse cells are closed. Bulk is normalized to authored density bounds after transport; exact mass conservation is for the quantized water volume, not bulk or analytic sphere area.
+
+Separate opt-in component/resource schemas `physis.planet_snow_cell` / `physis.planet_snowpack_state` v1 persist columns, rates, coverage and tick. Staged load validates authored keys, config, reference radius/resolution/area and bounds; scheduler rejects mismatched completed ticks. A rejected snow batch publishes no snow writes (not a rollback of unrelated earlier systems). World staging/copy, transient planning arrays and sparse lookup require performance profiling. `samplePlanetSnowpack` exposes committed rounded SWE/depth, exact water/melt volume and radial snow top at the cell centre. `terraweave::samplePlanetSnowTerrain` samples the existing canonical ground at a supplied grounded point in the same body/cell and adds snow along radial up. MACRO's existing `applySnowpackCoating` consumes the returned snow sample without becoming simulation authority. Terrain corners/colliders remain unchanged. No live geometry/collision update, seam-blended mesh, automatic Studio authoring, contact compaction or NEREID meltwater delivery yet.
+
+Verification: exact area kernel and standalone oracle Git blobs built with Linux Clang C++20, warnings-as-errors and UBSan, default and portable Fixed multiplication PASS. Each variant: 100000 full-width proportional transfer comparisons to a 128-bit reference, 160000 randomized unequal-area columns with exact water conservation, sub-quantum melt, compaction, 20/60 Hz hour parity (water=646913108, bulk=5390942567). 15 source/identity checks PASS, legacy planar core files unchanged. Native `physis_planet_snowpack` fixture authored for all six faces, reciprocal seams, unequal area, two bodies, stale/wrong-site weather rejection, no cascade, radial sampling, edited substrate, COW/replay/save/restore; full engine/CMake CTest, native topology fixture, Metal/Vulkan, Studio, catalog, geometry/visual/performance acceptance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i2-2026-12-01.md` / `docs/handoffs/macro-stage20i2-planet-snow-2026-12-01.md`.<!-- internal:end -->
+
+### Stage 20I3 — dynamic planar and planetary snow-top publication
+
+PHYSIS remains the only snow authority. No snowfall/rate/SWE/planet volume schema or canonical Earthworks/Surface mutation was added. `TerraWeaveSnowLattice.h` is a standalone centimetre-depth, Q16 cell-centre bilinear sampler with zero outside coverage. `freezeSnowHeightField` captures validated committed PHYSIS physical depth (not SWE or optical thickness), including dormant depth, into a compact immutable grid. `SnowTerrainBinding::reconcile` compares quantized content (not camera, wall time or tick alone); unchanged geometry skips reuploads. Changed row runs include the full interpolation halo; changed topology, restore-force or >4096 runs conservatively invalidate all resident tiles.
+
+Opt-in native host: pass a persistent `SnowTerrainBinding*` and a long-lived reader-exclusion proof to `publishNativeTerraWeaveFrame` / Auto. `TerrainMutationCoordinator::setHeightOverlay` queues only affected resident tiles after initial activation, then `composeTerrainHeightOverlay` adds offsets to the existing full-resolution substrate patch and recreates its matching visible and SpatialWorld triangle geometry, preserving soil revision. A separate monotonic surface epoch tags dirty notifications, collision and existing GI/Box3D listeners. Derived collision publication uses the existing checked SpatialWorld copy/commit path; GPU replacements require the existing real idle barrier. No readers/steps/draws during partially published batches, and downstream Box3D/GI owners must independently confirm readiness. Existing NavMesh source samples the same frozen height offset at column centres (not exact triangle contacts). Existing adaptive visual LOD is disabled while this full-height owner is active; a cut/cavern owner cannot be combined implicitly. Zero snow restores exact substrate heights, not the disabled/adaptive mode. No automatic foliage/grass/Horizon snow geometry or dynamic MACRO material publication. Native caller must explicitly install/use this path; the default driver is unchanged.
+
+Planet: `freezePlanetSnowSurface` derives a separate immutable Surface from the committed sparse PHYSIS planet columns and current substrate. Each canonical CubeSphere corner averages the incident cell depths (zero for unregistered cells); all 2/3 seam aliases get the same 1/16m radial offset. The derived mesh is geometric smoothing, not exact mass-volume reconstruction. Source Surface and its corners remain untouched; topology tables shared, identical offsets + substrate reuse geometry identity, complete melt returns the original substrate pointer. Copy bounded to 8,000,000 source corners. `GameView::bindPlanetSnowSurface` uses existing height/chunk invalidation and retains the bound snapshot through ordinary draw sync; stale substrate/failed publication quarantines drawing. Changed bodies require coarse corner terrain (no independently synthesized/authored detail or cave cuts). Collision uses the host's EXISTING body-local `PlanetTerrainCollision` publishers via `PlanetSnowTerrainPublication` with monotonic owner epoch and complete pin sets (including previously snowy bodies on melt). Exclusive readers must stay stopped until ready; per-owner publication reuses existing transactional creation, multi-body/render failures are retry/quarantine, not global rollback. GameCore movement, authoritative terrain queries and soil are unchanged; coarse LOD and vegetation are not contact-exact. No implicit weather/host setup or second overlapping physics scene.
+
+Verification: exact standalone lattice header and retained oracle compiled on Linux Clang and GCC C++20 with warnings-as-errors and UBSan. Each PASS: 400000 randomized points, 90349 changed points covered by dirty halo, negative seams, melt, extreme extents, fragmentation. Total 800000 samples. 20 source/identity checks PASS; PHYSIS and canonical Surface source files absent from diff. Native mock-RHI/SpatialWorld regression added to `terraweave_review_fixes`, corner seam/melt fixture added to `physis_planet_snowpack`, optional real Box3D raycast/retry fixture `terraweave_planet_snow_collision` authored (renderer callback is a test oracle only). Full engine build, CMake CTest, actual Mac/Metal/Vulkan/Box3D/GameView/Studio, skill catalog and live visual/performance acceptance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i3-2026-12-01.md`.<!-- internal:end --> Next: pressure/contact-driven compaction and footprints, live snow materials/vegetation/LOD, NEREID meltwater delivery.
+
+### Stage 20I4 — pressure contacts and sparse fine snow imprints
+
+PHYSIS still owns the water-equivalent mass; snow contact changes geometric bulk/depth only. Opt-in native host calls `installPlanarSnowContacts` or `installPlanetSnowContacts` after existing snow/climate and actual contact producers, before persistence seals; explicit standalone initialize/advance APIs are also available. One shared `SnowLoadContact` ECS input per preallocated sample entity, with canonical snow-column Entity generation, local sub-bin u/v, completed tick, actual normal load in mN, covered area in cm² and active flag. No automatic contacts from actor Transform, camera, wheel visuals or particles. The producer owns real support/contact geometry, distributes load among feet/wheels/pads and splits footprints at coarse-cell/planet chart boundaries. `locatePlanarSnowContact` and `locatePlanetSnowContact` map actual supplied positions, the planet path also requires expected stable body ID. `rasterizeSnowContactRectangle` resolves a bounded half-open Q16 local rectangle to <=256 occupied bins, quantizes covered area to cm² and preserves its integer normal load exactly via prefix differences. `publishSnowContactSamples` writes existing sample slots and disables unused ones. Repeated real contacts form tracks; no guessed path across an airborne gap. Arbitrary rotated/mesh contact rasterization and automatic physics producers are not included.
+
+`SnowContactConfig`: default 64 subdivisions per side (2..1024, sparse), yield 5 kPa, full response 120 kPa, indentation rate 150 mm/s, cap 250 mm, fillPermille 1000; native fixed tick rate bound to snow owner. These are authored response coefficients, not a measured constitutive snow model. Pressure = normalLoadMilliN * 10 / coveredAreaCm2 in Pa, scaled by fraction of bin covered. Multiple same-bin samples combine loads once per tick with capped covered area (approximate union for overlap). Sub-bin integer areas partition each parent area exactly; planet uses uniform parametric subareas of the existing approximate reference footprint. Limits: 4096 sample entities, 32768 sparse track records, 4096 touched parent columns, parent area <=1e11 cm² with >=1 cm² per bin. No dense per-cell fine allocation. The fixed-point indentation kernel retains fractional rate carries and caps bulk loss by existing packed-density floor; actual SWE/water volume is unchanged. Planet writes exact existing AreaSnowColumn.bulk only; plane writes ceil Q16 SnowpackLayer.depth and persists a bounded fractional geometric-loss remainder (not a second water ledger). Climate still operates on rounded planar depth; exact conservation is water mass, not a full physical fine-volume reconstruction. Local shape recovery uses actual accepted fresh snowfall, clamps on shrinking/fully melted snow and does not restore physical bulk. Inactive planar chunks retain their traces without new contact compaction. Stale input ignored; future/bad current samples reject the batch; stable sorted planning and staged World publication. No automatic eviction at caps.
+
+Separate opt-in schemas `physis.snow_load_contact` / `physis.snow_contact_state` v1 serialize bounded track/remainder state, configuration and tick; staged load validates owner identity, sites and area bounds. Existing PHYSIS climate/plane/planet snow schemas are unchanged when disabled. Planar immutable `SnowHeightField` now captures same-tick sparse fine residual. Global cell-centre bilinear interpolation across negative coordinates, climate and tile boundaries, approximate area-weighted mean correction (coarse depth already includes compaction) and nonnegative clamp. Fine and mean changes/removals enter existing dirty halos even when coarse centimetre samples are unchanged. Existing mesh/SpatialWorld collision publication consumes identical offset samples; actual track visibility/contact resolution depends on terrain tessellation (not automatic adaptive subdivision). Planet exact bulk compaction reaches existing coarse snow-top geometry; `samplePlanetSnowTrackRelief` exposes fine residual inside canonical cell with a zero-at-edge taper. Fine planetary mesh/collision and continuous across-face footprint reconstruction are still pending. IMPRINT gameplay traces remain a separate mechanic, no duplicate snow authority.
+
+Verification: exact standalone pressure kernel, sparse track lattice and retained oracle compiled on Linux Clang C++20 with UBSan and GCC C++20/portable Fixed multiply with UBSan, warnings-as-errors. Both PASS with identical output: 20/60 Hz indentation=9830 Q16 raw, 100000 randomized bounded bulk updates (94497 compacted), unchanged SWE, 400000 relief samples (201115 changed covered by dirty halo) per variant. 19 source/identity checks PASS; canonical snow/Surface files unchanged. Native `physis_snow_contacts` and extended `terraweave_review_fixes` fixtures authored for ECS sample/rectangle, replay/save, stale/future guard, fill/melt, same-body planet compaction and actual mock-RHI/SpatialWorld fine-only invalidation. Full engine/CMake CTest, real native contacts/Box3D, GPU, Studio, catalog, visual/performance acceptance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i4-2026-12-01.md` / `docs/handoffs/macro-stage20i4-snow-contacts-2026-12-01.md`.<!-- internal:end -->
+
+### Stage 20I5A — native contact loads, snow materials and grass burial
+
+Opt-in single-authority `engine/physics/PhysisSnowBox3D.h` reads real touching Box3D manifolds after the existing Scene step and before collider replacement. It uses `totalNormalImpulse` across substeps, projects the ground-to-body normal onto local up, quantizes impulse once and combines points into canonical snow bins. Explicit live ground-owner filter, scene and climate/contact tick guards, awake dynamic sources, sensor and unsupported normal rejection. Native handles stay outside ECS. The host supplies per-source effective contact area; integer allocation distributes it once across occupied bins by load with capacity bounds and reports actual versus requested area. No measured pressure footprint, no cached sleeping impulse, no inferred gait or automatic native installation. Planar and expected-body planetary site resolvers use existing PHYSIS columns; motor proxies can submit an explicitly supplied normal load only from their actual grounded state. Record quantized samples for replay; do not treat float physics as deterministic lockstep. Publish through existing persistent SnowLoadContact slots before compaction.
+
+The planar native SnowTerrainBinding now enables snow optics and grass burial using the same immutable height offset. TerrainPatch retains optional centimetre depths at its existing physical vertices; classify each original triangle into six buckets (0..5 cm), emit it once into a bounded material group. Compatible active normal-mapped opaque MACRO materials use shared `applySnowDepthCoating` on a copy of the authored profile; no invented SWE or new shader. Ordinary opaque PBR can use an explicitly approximate untextured factor proxy, unsupported graph/transparent/slab/team materials remain unchanged. Dry restores the authored material, and uniform flat quads remain indexed. Native frame/auto driver accepts an optional authored material provider. Grass samples the same frozen snow offset, keeps roots at original substrate, omits conservatively fully buried blades/heads at existing LODs, preserves fire/wind and authoritative coverage, dirties only intersecting patches. Partial burial relies on terrain occlusion; no plant mortality/canopy snow or new fine tessellation. Existing PHYSIS SWE and planetary water/bulk owners unchanged.
+
+Exact standalone C++20 policies compiled and run on Linux Clang and GCC (portable Fixed on GCC), warnings-as-errors and UBSan: both PASS, identical 100000 area allocations, 1649666 bins, 91785 clipped requests, 2848500 triangle buckets per variant; load unit and burial checks. 20 source/identity checks PASS. Authored optional real `physis_snow_box3d` fixture and extended `terraweave_review_fixes` material/burial regressions; native CTest, full build, actual renderer/Box3D, Metal/Vulkan, Studio, catalog, visual/performance NOT RUN. Fine planar tessellation, planet fine seam tracks/material rendering, sleeping/load policy and automatic native app wiring remain. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5a-2026-12-02.md` / `docs/handoffs/macro-stage20i5a-snow-native-2026-12-02.md`.<!-- internal:end -->
+
+### Stage 20I5B1 — physically triggered nested snow terrain
+
+Opt-in `SnowTerrainBinding(SnowRefinementConfig)` derives a complete immutable `SnowRefinementPlan` from the committed, centimetre-quantized sparse snow-track depressions and their conservative interpolation support. No camera, distance, visual LOD, or current pin set participates in the physical resolution decision. Default factor=1 retains the previous uniform geometry. Explicit factor=2..8 uses nested resolution (base-1)*factor+1 <=129, maxMarkedTiles <=4096, and a caller-reserved stable disjoint collider-ID block per tile at least 2*(fine-1)^2 and <=65534. Example: 16m tile, base 33, factor 4 -> fine 129 and reserve >=32768 IDs per tile. Reject incompatible base/factor or coverage budget overflow rather than silently choose view-dependent precision.
+
+Fine tiles whose track support touches a common edge request identical fine segments on both sides; a fine/coarse edge retains precisely the coarse vertices/segments. `visitSnowNestedTriangles` collapses unused fine boundary vertices to canonical coarse indices and omits zero-area triangles, preserving +Y winding and complete projected coverage. Compose physical heights from existing Earthworks and snow offset, emit one actual triangle list for model, SpatialWorld, existing Box3D publisher and LumaWeave GI. MACRO material buckets use the same stitched vertex indices, not a second tessellator. Existing uniform/non-snow/cave paths remain unchanged; no implicit cave composition. Coarse vs refined geometry remains an approximation of the continuous depth field. Fine geometry is whole marked tiles, not per-blade or arbitrary sub-tile tessellation; actual resolution is capped by configured base/factor and may still undersample very narrow marks. Existing NavMesh samples the continuous frozen height offset; it is not exact triangle contacts.
+
+Runtime preflights all physical pin reservations, retained leases, unused reserved ID space and old/new triangle high-water (<=4M) before publishing any tile in this call. Reservation and nested grid policy remain immutable for coordinator lifetime; host must hold reader exclusion across partial publication, allocate unique stable blocks for gameplay pins and keep original terrain owner disabled. Changes to track halo or edge mask queue affected resident replacements; no track means base resolution; restore-force rehydrates. Native frame driver uses the existing binding argument. Per-tile copy/commit and RHI idle gates remain correctness-first; no measured performance claim or automatic app enablement. No new authoritative snow mass/state.
+
+Exact standalone C++20 topology kernel and oracle compiled with Linux Clang and GCC -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all; both PASS: 736 stitched meshes, 3709504 triangles, 2000 randomized plans each, exact boundary segment multiplicity, +Y projected winding, projected area and symmetric seam flags. 17 source/identity checks PASS. Native review fixture authored for real PHYSIS pressure contacts, 3D fine/fine and fine/coarse edges, reserved range refusal, matching mesh/GI triangle counts and rollback. Full native/CTest, Box3D, Metal/Vulkan, Studio, catalog, actual visual/performance NOT RUN. Planet fine seam tracks/material rendering, tree/canopy cover, sleeping support and meltwater owner routing remain. <!-- internal:start -->See docs/agent-handoffs/physis-snowpack-stage20i5b1-2026-12-02.md.<!-- internal:end -->
+
+
+### Stage 20I5B2a — seam-continuous planetary contact relief
+Opt-in `engine/world/TerraWeavePlanetSnowTrackField.h` freezes the same-tick committed planetary snow/contact ECS into immutable sparse per-body depressions and area-weighted mean corrections in Q16 metres. `PlanetTrackChart` uses the actual `game::kSphereFaces` basis, integer half-grid nodes averaging incident physical bins (two at an edge midpoint, three at a cube vertex, four at an ordinary bin corner), and bilinear interpolation; exact shared chart coordinates match across rotated/reversed face seams. No dense fine sphere, invented diagonal through a cube corner, new persisted state, or camera/genre-dependent physics. Missing bins are zero. `PlanetSnowTrackField::snowDepth` applies a bounded residual to owner-supplied coarse depth; positive correction is limited by existing depth, so dry surfaces remain dry. Derived geometric smoothing is not exact fine-volume reconstruction. `PlanetTrackChart::plan` marks all parent cells touched by depression or mean support including face seams, returns reciprocal fine-edge masks, and rejects invalid input or more than 4096 marked cells across the entire field. Existing tapered PHYSIS query is unchanged for compatibility. Live fine mesh, collision, GI and MACRO material publication remain pending in 20I5B2b; this source does not install a runtime owner. Standalone exact C++20 kernel and test blobs: Linux Clang/GCC UBSan both PASS, each 144961 seam alias comparisons, 41760 boundary nodes, 4814 exact representable bin centres and 20 plans. Native PHYSIS contact regression and CTest target authored, full native/engine/GPU/Studio/catalog/performance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5b2a-2026-12-02.md`.<!-- internal:end -->
+
+
+### Stage 20I5B2b1 — shared physical planetary snow triangles and Box3D source
+Opt-in `freezePlanetSnowFineSurface(world,substrate,PlanetSnowFineConfig,previous)` captures the existing committed coarse snow and contact field at the same tick. Default physical factor 16; explicit powers of two 2..128, maximum 4096 marked cells and 4M fine triangles across bodies. No camera dependence. The shared nested chart kernel keeps the old planar ratio limit of 8. Fine vertices interpolate the actual existing coarse chord triangles with the original diagonal, apply the bounded radial contact residual and retain Q16 physical depth and cell UV; unrefined edges collapse to coarse vertices. Exact rational CubeSphere alias selection and all shared sampled boundary positions/depths checked before returning a snapshot; corners shared with unmarked cells must stay coarse. Reject inverted/degenerate geometry and out-of-range vertices. Immutable per-cell meshes are reused when identical. The existing coarse 1/16m snow corner quantization remains the baseline, so very shallow or undersampled tracks may not affect geometry; this is not exact fine mass reconstruction or a curved replacement terrain authority.
+`PlanetTerrainCollision::publish` optionally consumes the snapshot's `PlanetSnowFineMeshSet`. Replace (not overlay) existing cell triangles within the same tile owner, weld exact body-local positions, keep untouched tile handles and reject over 65536 vertices/131072 triangles per tile or float-degenerate triangles before native writes. Existing per-body transactional creation and old handle retirement preserved; no overlapping second physics scene. `PlanetSnowTerrainPublication::publish` requires explicit fine-consumer opt-in, tracks fine identity with the monotonic epoch, requires affected and previously affected body pins, and passes the same immutable snapshot to the render callback. **GameView currently rejects/quarantines fine snapshots**: actual renderer/GI/MACRO material binding must consume this geometry in 20I5B2b2 before a game enables fine publication. No claim of live rendering or complete cross-system acceptance.
+Exact standalone Linux Clang and GCC C++20 with warnings-as-errors and UBSan: both mesh oracles PASS, each 672 stitched meshes, 4146624 triangles, 3132 shared synthetic cube edge segments. Both original planar topology oracles rerun PASS after refactor, each 736 meshes, 3709504 triangles, 2000 randomized plans. Authored optional real Box3D contact-seam/raycast/rollback fixture; full native/engine/CMake, actual CubeSphere+ECS adapter, GameView, GPU, Studio, catalog, visual/performance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5b2b1-2026-12-02.md`.<!-- internal:end -->
+
+
+### Stage 20I5B2b2a — exact planetary snow leaf render publication
+`PlanetSnowRegionMesh.h` / `buildPlanetSnowSurfaceRegion` project the immutable fine set and existing coarse Surface into bounded chart regions (up to 16x16 cells). Fine cells replace coarse triangles, exact Q16 positions/depth are welded by chart coordinate; mismatched samples, invalid triangles and region caps (65536 vertices, 131072 triangles) reject. Complete six-face coverage is checked, including rejection of missing odd-size quadtree strips. `PlanetRenderer::bindFineSnowMesh(fine,substrate,exclusive)` stages all physical leaves of each affected body, compares actual boundary segments and depth/position across canonical CubeSphere aliases, converts the exact body-local positions to float as Box3D does, preserves the existing terrain color/splat/fog attributes, computes area-weighted normals from the actual triangles, and uploads indices without skirts or geomorph. Explicit aggregate 4096 leaves, 4M total triangles, 256 MiB candidate GPU buffers and 262144 unmatched boundary-segment cap; old+candidate fine buffers may coexist until commit. On any failure discard staged allocations, keep old leases; on success replace after exclusive resource-idle proof. No reuse across changed complete fine identity yet. Same immutable identity/substrate avoids reuploads; physical edits mark stale, shutdown/world reset retire buffers, cave selection/capture/cut and authored/synthesized detail composition refused. Affected body draw uses only its physical leaf buffers with conservative frustum bounds and no parent/far-sphere/horizon fallback, ocean projection consumes the same buffers. Ordinary bodies retain old CDLOD. `GameView::bindPlanetSnowSurface` now accepts the fine snapshot through the existing barrier, validates geometry/substrate identity, invalidates pending frame leases, and quarantines failure/stale bindings; clearing fine restores ordinary render. Host still must opt in to fine collision publication with exclusive readers. Whole-body leaf rendering is correctness-first and can be costly or refused on large/odd topologies. Existing material shading is unchanged; normals may differ between leaves, and camera/picking/vegetation queries still use coarse PlanetSurface. Actual MACRO optical shader/material buckets and LumaWeave geometry publication remain pending 20I5B2b2b. No actual native draw/visual or end-to-end physics/render proof yet.
+Exact standalone region helper/test built and run on Linux Clang and GCC C++20 with -O2 warnings-as-errors and UBSan: both PASS, each 600 mixed regions, 1692484 exact source triangle comparisons and 851642 welded vertices, coverage holes/duplicates and malformed/budget refusal. Previous nested grid and cell mesh dependency hashes matched. Authored `planet_snow_leaf_publication` recording-RHI native fixture for actual upload bytes, identity reuse, failed allocation rollback, stale geometry/idle refusal and clearing. Native fixture and full engine compile, CMake/CTest, real GameView/Box3D/Metal/Vulkan, Studio, catalog, visual/performance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5b2b2a-2026-12-02.md`.<!-- internal:end -->
+
+
+### Stage 20I5B2b2b1 — physical planetary snow GI and optical proxy
+`engine/world/PlanetSnowGiPublication.h` replaces explicit existing host-owned terrain GI chunk IDs through the existing GiGeometryScene and CPU/GPU target publication API. The host supplies complete six-face region covers, ownership/no-overlap proof, frozen body-local -> GI projection, actual linear substrate albedo per triangle, and reader/target/frame proof. Uses the identical fixed physical region triangles (fine replaces coarse), caps aggregate work (default 1M triangles, max 4M, 4096 regions), rejects malformed geometry/IDs, conflicting epoch and foreign chunk identity, and stages the existing scene before target acknowledgement. Unrelated chunks retain identities; target refusal leaves the live GI scene unchanged. Frame revision changes require explicit host reprojection of unrelated sources and full probe invalidation. Dry/current snapshots rebuild existing slots rather than restoring stale baseline. Scope is fixed for adapter lifetime; host owns initial baseline and retirement. `PlanetSnowTerrainPublication::publish` adds optional GI callback receiving the same snapshot and epoch after collision/renderer. Once opted in it cannot be omitted, including melt; readers must remain excluded until global readiness (no multi-owner rollback).
+`MacroSnowOpticalWeight.h` shares the existing bounded far-opacity approximation from MACRO coating depth. Fine planet vertices carry quantized opacity in the existing color alpha byte; existing GLSL/MSL planet shading blends a linear snow tint after authored triplanar shading, only on exact fine bodies and never on ocean/ordinary terrain. No vertex/uniform size change. GI uses the mean of the three exact alpha bytes for diffuse color with the same tint and supplied substrate albedo. Planar PBR fallback reuses the helper. This is an optical proxy, NOT real MACRO grain replay or BRDF; coarse-only planetary appearance remains legacy. Exact picking/ground queries still pending. Native host must explicitly bind GI; no automatic application wiring or live probe proof. Existing `CavePlanetGiViewFrame::capture(...).projector()` can supply the actual LENS/body transform without another projection implementation.
+Actual isolated Linux Clang/GCC C++20 UBSan both PASS: each 200001 depth samples and all 16777216 alpha triplets, monotonicity, quantization bound, mean/permutation, invalid input and dry preservation. Exact Git blobs verified. Authored native GI scene/BVH target-refusal/rebase/melt/lease fixture, recording-RHI alpha check and optional Box3D multi-owner GI acknowledgement regression, **NOT RUN**. Full engine, native CTest, actual GI/Metal/Vulkan shaders, Studio, catalog, visual/performance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5b2b2b1-2026-12-02.md`.<!-- internal:end -->
+
+### Native botanical shoot layout
+
+The botanical growth review compares scaffold position, crown taper and the direction of terminal axes at three life stages.
+
+The Arbor shoot-layout stage adds stable woody shoot and leaf attachments to the existing native species presets. The near-field consumer uses the same structural tree and branch curves as the canopy. Layout positions are centimetres in tree-local Y-up coordinates.
+
+Include `engine/world/TerraWeaveArborShoots.h` and call
+`buildArborShootLayout(tree, preset, botanicalArborMeshSettings(preset), 3)`.
+The budget bounds primary shoots per owner. The return holds ordered woody axes,
+attached lateral growth and per-leaf measurements. parentShoot < 0 denotes the
+original wood at ownerBranch/branchT. Otherwise use parentShoot/parentStation.
+The two-segment centreline passes through baseCm, midCm at 0.5, and tipCm.
+arborShootPoint agrees exactly with both lateral and petiole insertion points.
+The stable leaf ID is independent of the output-array indices. Senescence reuses
+the ordinary Arbor skeleton cutback and zero seasonal foliage retains the wood.
+Apple mixes short rosettes with extension shoots. Maple pairs opposite leaves
+at a node; pine bears paired needles, larch short-shoot tufts, spruce radial
+needles and fir two-ranked needles. Birch mixes paired short shoots and alternate
+long shoots, oak crowds leaves toward shoot ends, willow droops, and poplar
+retains a longer petiole. The generated detail is cosmetic.
+
+### Metric bark for the native Arbor gallery
+
+The ten tree presets export separate `terra_<species>_bark_{basecolor,normal,height,orm}.png` files through `tools/renderbench/macro_sand_grass.py OUT --tree SPECIES`. The registered vegetation-pbr bark scans supply the pigment, roughness and height structure. Fir, larch, maple, apple, willow and poplar adapt those four source scans with species-specific coarse plate proportions, pigment and physical displacement. Every woody surface uses a 0.24 × 0.36 m chart with V along growth.
+
+Base color is sRGB at 4096². The 2048² R8 height map is linear. Decode height in metres as `(2*R/255-1)*maxDisplacementMetres` from the generated material. Its 2048² tangent-space normal contains the metric central derivatives of that exact quantized surface, including wraparound boundaries. Packed 1024² ORM carries ambient occlusion, roughness and zero metallic. The raster height-ray path admits explicit normalHeight textures up to 2048² and walks at most 64 cells per ray. Integration from normals, granular substrate admission and the optional GI upload cache retain their previous 512² limits. Four native scan periods span each chart, giving 0.059 mm pigment and 0.117 mm relief spacing across the grain. Broader plate variation comes from a filtered version of the same captured topography. The chart remains periodic.
+
+Conifer whole-branch review tracks metric lateral boughs, physically attached spruce, fir and pine needles, the static crown triangle budget and paired Metal views.
+
+### Native conifer seed cones
+
+`buildArborSeedCones(layout, preset, environment)` selects deterministic terminal woody shoot IDs and stations from the native Arbor layout, returning tree-local centimetres. Young seedlings and broadleaf species yield empty output. Scots pine uses a short down-curving axis and thick shield-shaped scales, Norway spruce bears longer hanging cones, silver fir has upright cylindrical cones high in the crown, and European larch produces small upright ovoid cones on short shoots. All organs have their own axis, physical length, diameter and scale population. The renderer combines the cones of a crown in one opaque primitive; the procedural material and deterministic counts depict intact woody cones rather than simulating seed production.
+
+The exporter flag `tools/renderbench/terra_apple_export.cpp --cones SPECIES` writes the native records accompanying the normal age-55 demonstration bake. `macro_sand_grass.py OUT --tree SPECIES` emits the full model and `scene-cone-review.json` with a side and a branch view. Reference descriptions and images are available for [Norway spruce](https://landscapeplants.oregonstate.edu/plants/picea-abies), [Scots pine](https://landscapeplants.oregonstate.edu/plants/pinus-sylvestris), [silver fir](https://landscapeplants.oregonstate.edu/plants/abies-alba), and [European larch](https://www.treesandshrubsonline.org/articles/larix/larix-decidua/).
+
+Each near seed scale has an exposed projecting free edge, a middle rib and a sheltered base, using eight triangles. All cones of one species share a 16 × 16 mm procedural wood chart, with a different fibre phase on each scale. A 1024² sRGB pigment map, 1024² physical height and tangent-space normal share longitudinal bundles, discontinuous pores and shorter fibres. The normal is the periodic metric derivative of the quantized height. Species profiles vary pigment, ridge frequency and the 63–110 μm relief bound. Vertex pigment separately follows the scale from base to free edge. The ordinary PBR path samples the pigment and normal. The shared normalHeight MACRO path samples the height at close range. The whole-crown LOD retains its lightweight vertex-colour material. Camera 2 of `scene-cone-review.json` looks obliquely at an exposed scale from 4 mm.

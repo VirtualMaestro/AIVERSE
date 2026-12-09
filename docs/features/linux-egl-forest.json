@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "id": "linux-egl-forest",
+  "owner": "build",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "tests/render/rt_deform_visibility_vulkan.cpp",
+    "tests/vivid/vulkan_vertex_override.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Hosted GLES forest CTest sets surfaceless EGL. Vulkan visibility and VIVID compile through aiverseMain.",
+      "evidence": [
+        "CMakeLists.txt",
+        "tests/render/rt_deform_visibility_vulkan.cpp",
+        "tests/vivid/vulkan_vertex_override.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Uses the existing platform or test owner with no new subsystem.",
+      "evidence": [
+        "docs/agent-handoffs/linux-egl-forest-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Existing public interfaces and callers remain compatible.",
+      "evidence": [
+        "docs/agent-handoffs/linux-egl-forest-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring skill integration.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring mcp integration.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring studio integration.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring inspector integration.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "No change to serialization or file formats.",
+      "evidence": [
+        "docs/agent-handoffs/linux-egl-forest-initial.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring graphs integration.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring performance integration.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Linux x64 Clang and Linux ARM64 GCC on the integrated source passed the individual checks. Both jobs failed on unrelated MACRO tests.",
+      "evidence": [
+        "docs/evidence/linux-egl-forest-20261204.json",
+        "docs/agent-handoffs/linux-egl-forest-2026-12-04.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party libraries or packages.",
+      "evidence": [
+        "docs/agent-handoffs/linux-egl-forest-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring headless integration.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring examples integration.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Matched four passing CTest results on both runners and checked unchanged platform sources against the tested SHA.",
+      "evidence": [
+        "docs/evidence/linux-egl-forest-20261204.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Linux integration evidence and scope.",
+      "evidence": [
+        "docs/agent-handoffs/linux-egl-forest-2026-12-04.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The integration record describes the failure and platform scope.",
+      "evidence": [
+        "docs/agent-handoffs/linux-egl-forest-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "This platform correction has no editable content, simulation, new authoring surface or steady-state rendering workload requiring publishing integration.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/linux-egl-forest-20261204.json"
+  ]
+}

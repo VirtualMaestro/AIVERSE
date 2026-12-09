@@ -108,6 +108,7 @@ in the client; every change prints a `catalogview-info: {...}` line, the same JS
 | `vegetation-pbr` (materials, bark + leaf atlases, bark projection, winter) | `engine/assets/materials/vegetation` | — |
 | `terrain-pbr-sources` (textures) | `tools/terrain/pbr_sources` | — |
 | `vegetation-pbr-sources` (textures) | `tools/vegetation/pbr_sources` | — |
+| `fire-smoke-flipbooks` (vfx, 2026-12-05: full-resolution CC0 fire/smoke flipbooks, mount `fx/flipbooks`) | `engine/assets/fx/physis/*_full_*` | the reduced sheets the built-in PHYSIS effects name |
 
 The tools that used those folders now take them from the catalog: `tools/terrain/install_pbr_pack.py`
 (= `add terrain-pbr`), `bake_pbr_pack.py --root <payload copy>` (sources from the catalog),
@@ -140,6 +141,7 @@ a real engine frame or the asset itself as a preview, and a GitHub account.
 1. **Fork** [AIVERSE-PACKAGES](https://github.com/chromealex/AIVERSE-PACKAGES) and create the folder
    `<category>/<id>/` — category one of `templates`, `materials`, `textures`, `models`, `audio`, `vfx`,
    `ui`, `scripts`, `plugins`, `tools`; id of lowercase letters, digits and `-`, unique in the catalog.
+   For plugins, follow the [plugin branding guide](plugins.md#writing-a-plugin) and include [all supported README translations](plugins.md#plugin-readme-languages) in the same commit.
 2. **Write `aiverse.package.json`.** Texts are English; translations are optional `<key>-<lang>`
    fields (`ru`, `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`):
 

@@ -30,9 +30,11 @@ ShaderHandle VulkanDevice::createShader(const ShaderDesc& d) {
     struct Count { PipelineBuildStats& s; std::chrono::steady_clock::time_point t0;
                    ~Count() { ++s.shaders; s.shaderMs += msSince(t0); } } count{buildStats_, t0};
     SpirvProgram prog;
-    if (!compileProgram(d.glslVertex, d.glslFragment, d.linearTarget, prog)) { error_ = prog.error; return {}; }
+    // The host prelude is part of the stored source, so the HDR / UByte4 variants built later keep it.
+    const std::string vsrc = glslPrelude_ + d.glslVertex, fsrc = glslPrelude_ + d.glslFragment;
+    if (!compileProgram(vsrc, fsrc, d.linearTarget, prog)) { error_ = prog.error; return {}; }
     VShader s;
-    s.vs = d.glslVertex; s.fs = d.glslFragment; s.linear = d.linearTarget; s.shadowSlots = prog.shadowSlots;
+    s.vs = vsrc; s.fs = fsrc; s.linear = d.linearTarget; s.shadowSlots = prog.shadowSlots;
     s.vert = createModule(prog.vertex);
     s.frag = createModule(prog.fragment);
     if (!s.vert || !s.frag) {
@@ -54,7 +56,7 @@ Device::ShaderJob VulkanDevice::createShaderAsync(const ShaderDesc& d) {
         ShaderHandle handle;
     };
     auto job = std::make_shared<Job>();
-    job->vs = d.glslVertex; job->fs = d.glslFragment; job->linear = d.linearTarget;
+    job->vs = glslPrelude_ + d.glslVertex; job->fs = glslPrelude_ + d.glslFragment; job->linear = d.linearTarget;
     try {
         job->program = std::async(std::launch::async, [vs = job->vs, fs = job->fs, linear = job->linear] {
             SpirvProgram prog;
@@ -395,7 +397,9 @@ bool VulkanDevice::beginRenderTargets(const RenderTargetPassDesc& desc) {
             t->dimension == TextureDimension::Texture3D) return false;
         if (!wantDepth && t->format != PixelFormat::RGBA8 &&
             t->format != PixelFormat::RGBA8_sRGB &&
-            t->format != PixelFormat::RGBA16F) return false;
+            t->format != PixelFormat::RGBA16F &&
+            t->format != PixelFormat::RGBA32F) return false;
+        if(!wantDepth&&t->format==PixelFormat::RGBA32F&&t->samples!=1)return false;
         w = std::max(1, t->width >> a.mipLevel);
         h = std::max(1, t->height >> a.mipLevel);
         return true;
@@ -581,7 +585,8 @@ void VulkanDevice::endPass() {
         vkCmdEndRenderPass(slots_[size_t(slot_)].main);
         if (gpuTiming_) {
             char label[64];
-            std::snprintf(label, sizeof label, "pass%dx%d%s%s%s", passW_, passH_, passColors_ > 1 ? "-mrt" : "",
+            // Ordinal within the frame (p0, p1, ...): two passes of one size are reported separately.
+            std::snprintf(label, sizeof label, "p%d:%dx%d%s%s%s", timingPassIndex_++, passW_, passH_, passColors_ > 1 ? "-mrt" : "",
                           passDepth_ != VK_FORMAT_UNDEFINED ? "-d" : "", hdrPass_ ? "-hdr" : "");
             timestamp(label, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         }
@@ -887,7 +892,18 @@ void VulkanDevice::setPipeline(PipelineHandle h) {
     pipelineId_ = h.id;
     boundPipeline_ = vp;
     vkCmdBindPipeline(slots_[size_t(slot_)].main, VK_PIPELINE_BIND_POINT_GRAPHICS, vp);
-    descriptorsDirty_ = true;   // rebinding the set after a pipeline change keeps validation quiet on layout-compatible drivers
+    // Every graphics pipeline shares pipelineLayout_, so the current set stays valid across a pipeline
+    // change (prepareDraw rebinds it with fresh dynamic offsets). Only the dummies written for unbound
+    // slots depend on the shader (depth dummy for its shadow samplers): rewrite when that mask differs.
+    // A05s Vulkan: a new set + 8 UBO + 32 image descriptors on every pipeline change before.
+    const VShader* sh = shaders_.get(p->desc.shader.id);
+    if (!currentSet_ || (sh ? sh->shadowSlots : 0u) != currentSetShadowSlots_) descriptorsDirty_ = true;
+}
+
+bool VulkanDevice::setPipelineChecked(PipelineHandle h) {
+    if(!inPass_||passSkipped_||!pipelines_.get(h.id))return false;
+    setPipeline(h);
+    return healthy_&&pipelineId_==h.id&&boundPipeline_!=VK_NULL_HANDLE;
 }
 
 void VulkanDevice::setVertexBuffer(BufferHandle b, size_t offset) { vbId_ = b.id; vbOffset_ = offset; }
@@ -973,6 +989,7 @@ bool VulkanDevice::prepareDraw() {
         for (int i = 0; i < kUniformSlots; ++i) bufs[i] = {s.uniforms, 0, kUniformRange};
         uint32_t shadow = 0;
         if (const VPipeline* p = pipelines_.get(pipelineId_)) if (const VShader* sh = shaders_.get(p->desc.shader.id)) shadow = sh->shadowSlots;
+        currentSetShadowSlots_ = shadow;
         for (int i = 0; i < textureSlots_; ++i) {
             const VTexture* t = textures_.get(textures_bound_[size_t(i)]);
             const VTexture& use = t ? *t : (shadow >> i) & 1u ? dummyDepth_ : dummy_;
@@ -1052,6 +1069,30 @@ void VulkanDevice::drawIndexedCanonical(uint32_t indexCount, uint32_t firstIndex
     const bool u32 = p->desc.indexType == IndexType::UInt32;
     vkCmdBindIndexBuffer(cb, ib, ibOffset_, u32 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
     vkCmdDrawIndexed(cb, indexCount, instances, firstIndex, baseVertex, 0);
+}
+
+bool VulkanDevice::drawIndexedChecked(uint32_t count,uint32_t firstIndex,int32_t baseVertex,
+                                      uint32_t instances,bool canonical) {
+    if(!healthy_||!count||!instances||!prepareDraw())return false;
+    const auto* p=pipelines_.get(pipelineId_);
+    const auto* index=buffers_.get(ibId_);
+    if(!p||!index||p->desc.indexType==IndexType::None)return false;
+    const size_t stride=p->desc.indexType==IndexType::UInt32?4u:2u;
+    if(ibOffset_>index->size||(uint64_t(firstIndex)+count)*stride>index->size-ibOffset_)return false;
+    const VkBuffer ib=resolveBuffer(ibId_,serial_);
+    if(!ib)return false;
+    VkCommandBuffer cb=slots_[size_t(slot_)].main;
+    if(p->desc.attrCount>0){
+        const auto* vertex=buffers_.get(vbId_);
+        const VkBuffer vb=resolveBuffer(vbId_,serial_);
+        const int64_t offset=int64_t(vbOffset_)+(canonical?0:int64_t(baseVertex)*p->desc.stride);
+        if(!vertex||!vb||offset<0||uint64_t(offset)>=vertex->size)return false;
+        const VkDeviceSize physical=VkDeviceSize(offset);
+        vkCmdBindVertexBuffers(cb,0,1,&vb,&physical);
+    }
+    vkCmdBindIndexBuffer(cb,ib,ibOffset_,p->desc.indexType==IndexType::UInt32?VK_INDEX_TYPE_UINT32:VK_INDEX_TYPE_UINT16);
+    vkCmdDrawIndexed(cb,count,instances,firstIndex,canonical?baseVertex:0,0);
+    return healthy_;
 }
 
 bool VulkanDevice::drawIndexedIndirect(BufferHandle commands, size_t offset,

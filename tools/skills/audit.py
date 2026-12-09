@@ -21,9 +21,14 @@ TOP = ('apps', 'engine', 'modules', 'tools', 'docs', 'libraries', 'tests', 'temp
 MCP_PROTOCOL_METHODS = {'tools/list', 'tools/call'}
 ROOT_FILES = ('AGENTS.md', 'README.md', 'CMakeLists.txt', 'CLAUDE.md', 'CMakePresets.json')
 TICK = re.compile(r'`([^`\n]+)`')
-REG = re.compile(r'(?:registerOp\(\s*\{\s*|\badd\(\s*|\baddForest\(\s*|\baddLinked\(\s*|\bregisterNativeSimulationCheck\([^,()]+,\s*\{\s*)"([a-z][a-z0-9_]+)"')
+# C++ permits whitespace/newlines between the call, aggregate and name.
+# Keep the registration function and first quoted argument requirements.
+REG = re.compile(
+    r'(?:\bregisterOp\s*\(\s*\{\s*|\b(?:add|addForest|addLinked)\s*\(\s*|'
+    r'\bregisterNativeSimulationCheck\s*\([^,()]+,\s*\{\s*)"([a-z][a-z0-9_]+)"'
+)
 # snake_case words that are CMake targets or test names, not MCP tools
-NOT_TOOLS = {'game_meta', 'game_meta_rpc', 'game_client', 'road_network_geometry_and_decks', 'traffic_drives_spline_roads', 'animation_assets', 'animation_budget_policy', 'animation_ecs_presentation', 'animation_generic_retarget', 'animation_graphs', 'animation_inertialization', 'animation_montage', 'animation_motion_warp', 'animation_physical_pose', 'animation_playback', 'simulation_profiler', 'world_explorer', 'world_persistence', 'world_processes'}
+NOT_TOOLS = {'game_meta', 'game_meta_rpc', 'game_client', 'road_network_geometry_and_decks', 'traffic_drives_spline_roads', 'animation_assets', 'animation_budget_policy', 'animation_ecs_presentation', 'animation_generic_retarget', 'animation_graphs', 'animation_inertialization', 'animation_montage', 'animation_motion_warp', 'animation_physical_pose', 'animation_playback', 'simulation_profiler', 'studio_metal_lighting', 'world_explorer', 'world_persistence', 'world_processes'}
 TOOL = re.compile(r'^([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?:\s*\{.*\})?$')
 
 
@@ -67,8 +72,12 @@ def audit(root=ROOT, only=None, strict=False):
     tools = mcp_tools(root)
     prefixes = {n.split('_')[0] for n in tools}
     # CTest identifiers in validation instructions are not MCP operations.
-    cmake = (root / 'CMakeLists.txt').read_text(encoding='utf-8')
-    test_names = set(re.findall(r'add_test\s*\(\s*NAME\s+([a-z][a-z0-9_]+)', cmake))
+    test_names = set()
+    for cmake in [root / 'CMakeLists.txt', *sorted((root / 'apps').rglob('CMakeLists.txt'))]:
+        test_names.update(re.findall(r'add_test\s*\(\s*NAME\s+([a-z][a-z0-9_]+)', cmake.read_text(encoding='utf-8')))
+    # Named cases inside the registry-based suites (TEST(name) in tests/tests.cpp and friends).
+    for suite in (root / 'tests').glob('*.cpp'):
+        test_names.update(re.findall(r'^TEST\(([a-z][a-z0-9_]+)\)', suite.read_text(encoding='utf-8', errors='replace'), re.M))
     # Skills also name standalone fixture sources compiled by parameterized CMake loops.
     test_names.update(p.stem for p in (root / 'tests').rglob('*_test.cpp'))
     errors, warnings = [], []

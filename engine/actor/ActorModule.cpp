@@ -1,4 +1,6 @@
 #include "ActorModule.h"
+#include "engine/world/RegionResidencyConfig.h"
+#include "engine/world/LocomotionMap.h"
 #include "engine/mechanics/EcsWeaponLaunchSystems.h"
 #include <algorithm>
 #include <set>
@@ -183,6 +185,17 @@ Config readConfig(const Json& root) {
         c.vehicleTypes=lib::mechanics::readVehicleDefinitions(j["vehicleTypes"]);
         for(const auto& [id,d]:c.vehicleTypes->vehicles)if(d.seats.seats.empty())throw JsonError("actor.vehicleTypes: vehicle "+std::to_string(id)+" needs seats");
     }
+    if(j.has("vehicleCollisions")){
+        const auto& v=j["vehicleCollisions"];
+        if(!c.vehicleTypes)throw JsonError("actor.vehicleCollisions: requires vehicleTypes");
+        if(v.type()==Json::Type::Bool){if(v.boolean())c.vehicleCollisions=Fixed::fromRatio(2,10);}
+        else if(v.isObject()){
+            for(const auto& [key,value]:v.members()){(void)value;if(key!="restitution")throw JsonError("actor.vehicleCollisions: unknown key '"+key+"'");}
+            auto r=v.getFx("restitution",Fixed::fromRatio(2,10));
+            if(r<Fixed{}||r>1_fx)throw JsonError("actor.vehicleCollisions.restitution: 0..1");
+            c.vehicleCollisions=r;
+        }else throw JsonError("actor.vehicleCollisions: expected true/false or {\"restitution\": 0..1}");
+    }
     const auto& melee=j["melee"];auto& mel=c.melee;
     if(!melee.isNull()&&!melee.isObject())throw JsonError("actor.melee: expected object");
     mel.enabled=melee.getBool("enabled",false);
@@ -341,6 +354,7 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
         auto id=integer(b,"id",0,1,UINT32_MAX);
         if(collision_.colliders().contains(uint32_t(id))||!collision_.add({uint32_t(id),{vector(b["min"]),vector(b["max"])}}))throw JsonError("actor.collider: invalid or duplicate box");
     }
+    locomotionMap_=config_.locomotion ? world::LocomotionMap::read(map,collision_) : nullptr;
     auto buildingLoot=buildMapBuildings(map);
     const auto& spawns=map["spawns"];
     if(!spawns.isArray()||spawns.size()<sim.players().size())throw JsonError("actor.spawns: one spawn per player required");
@@ -375,17 +389,24 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     // World-space characters and vehicles retain their canonical positions
     // in CharacterBody/Vehicle rather than duplicating them in Transform.
     if(rules.has("regionOwnership")) {
-        if(!rules["regionOwnership"].isObject() ||
-           !rules["regionOwnership"].members().empty())
-            throw JsonError("regionOwnership: expected an empty object");
-        world::registerRegionEntityLedger(sim);
-        world::registerRegionStableIdentity(sim);
+        const Json& ownership=rules["regionOwnership"];
+        if(!ownership.isObject())
+            throw JsonError("regionOwnership: expected an object");
+        (void)world::readRegionResidency(ownership);   // shared key/range validation
+        // residency installs the ledger, identity and cold state through the
+        // shared RegionLifecycleRuntime; the plain block keeps its old schema.
+        if(ownership.has("residency"))setupResidency(sim,ownership["residency"]);
+        else {
+            world::registerRegionEntityLedger(sim);
+            world::registerRegionStableIdentity(sim);
+        }
         world::registerRegionMoveRequests(sim);
         world::registerRegionDirtyQueue(sim);
         sim.world().setResource<world::RegionDirtyQueue>(
             world::RegionDirtyQueue{});
-        sim.world().setResource<world::RegionEntityLedger>(
-            world::RegionEntityLedger{});
+        if(!residencyRadius_)
+            sim.world().setResource<world::RegionEntityLedger>(
+                world::RegionEntityLedger{});
         sim.world().setResource<world::RegionMoveRequests>(
             world::RegionMoveRequests{});
     }
@@ -528,7 +549,7 @@ void ActorHost::tick(Simulation& sim) {
         if(sim.tick()-a.lastInputTick>config_.inputTimeout){input.forward=input.right=0;input.buttons=0;input.action=Action::None;}
         if(config_.systems.enabled)actorSystems(sim,a,input);
         if(!a.vehicle){
-            if(config_.locomotion)moveActorModes(a,*sim.world().tryGet<LocomotionBody>(a.entity),input,config_.motor,*config_.locomotion,collision_,sim.dt(),config_.worldLimit);
+            if(config_.locomotion)moveActorModes(a,*sim.world().tryGet<LocomotionBody>(a.entity),input,config_.motor,*config_.locomotion,collision_,sim.dt(),config_.worldLimit,locomotionMap_.get());
             else moveActor(a,input,config_.motor,collision_,sim.dt(),config_.worldLimit);
             // Both motor and generic locomotion write CharacterBody directly.
             // Emit only an actual boundary change; the ledger is updated

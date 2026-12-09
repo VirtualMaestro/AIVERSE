@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>NEREID | Planetary swell</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#07121c;color:#f1f6fa;font:16px system-ui,sans-serif;display:grid;min-height:100svh;place-items:center}main{width:min(1080px,100%);padding:clamp(14px,4vw,42px)}header,section,.controls,label,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}header{color:#8bded6;letter-spacing:.16em;font:bold 12px monospace}h1{font-size:clamp(26px,5vw,52px);letter-spacing:-.045em;margin:22px 0 8px;line-height:1.06}p{margin:0;color:#a8bbcb;max-width:70ch;font-size:15px;line-height:1.5}
+figure{margin:24px 0 14px;position:relative;overflow:hidden;border-radius:18px;background:radial-gradient(ellipse at 52% 60%,#21405b,#0b1a2b 80%);border:1px solid #2a4357}
+canvas{width:100%;height:clamp(270px,38vw,414px);display:block}
+section{position:absolute;inset:16px 18px auto;font:13px monospace;color:white;text-shadow:0 1px 4px #001427,0 0 8px #001427}
+b{font:600 clamp(17px,3vw,25px) monospace;display:block;margin-top:4px;color:#ffbf76}section div:last-child{text-align:right}section div:last-child b{color:#73e8dd}
+.controls{padding:16px 0;gap:24px}button{background:#87eddb;color:#092427;border:none;border-radius:9px;min-height:44px;min-width:110px;font:600 15px system-ui;cursor:pointer}label{flex:1;flex-wrap:wrap;font-size:14px}input{width:100%;margin:0;accent-color:#79dbd0;cursor:pointer}output{font:14px monospace;color:#a9c3d5}footer{border-top:1px solid #233644;color:#91aaba;padding-top:14px;font:12px monospace;flex-wrap:wrap}
+@media(max-width:640px){.controls{flex-direction:column;align-items:stretch;gap:18px}section{inset:14px 12px auto;font-size:11px}figure{margin:18px 0 2px}header{font-size:11px}p{font-size:14px}}
+</style></head><body><main>
+<header><span>AIVERSE / NEREID</span><span>WEBGL 2</span></header>
+<h1 id="title">Planetary swell</h1>
+<p id="intro">Pause and scrub through six seconds of ocean swell. Compare the buoy’s height with the wave height sent to the renderer.</p>
+<figure><canvas id="canvas"></canvas>
+<section><div><span id="phys">Buoy</span><b id="sample">…</b></div><div><span id="gpu">Wave</span><b id="surface">…</b></div></section></figure>
+<div class="controls"><button id="toggle" disabled>Pause</button>
+<label><span id="timeTitle">Time</span><output id="timeValue"></output><input id="time" type="range" min="0" max="360" value="0"></label>
+<label><span id="ampTitle">Amplitude</span><output id="ampValue"></output><input id="amp" type="range" min="0" max="200" step="5" value="130"></label></div>
+<footer><span id="state" role="status">Loading…</span><span id="radius">Radius 32 m</span></footer>
+</main><script src="viewer.js"></script><script src="index.js"></script></body></html>

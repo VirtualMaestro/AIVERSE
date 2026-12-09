@@ -120,7 +120,9 @@ gfx::PassDesc PrismaScreenLighting::scenePass(const gfx::PassDesc& out,int w,int
     const bool highHdr=enabled_&&post_->linearScene()&&post_->quality()==PostFxQuality::High;
     const bool canonical=highHdr&&post_->canonicalTemporalRequested();
     const bool wasLegacy=legacyTemporal_;
-    legacyTemporal_=highHdr&&!canonical;
+    // Integer MACRO raster samples are already independent current-frame
+    // visibility. Do not mix the legacy history into their exact box resolve.
+    legacyTemporal_=highHdr&&!canonical&&!post_->macroRasterSamplingActive();
     if(wasLegacy!=legacyTemporal_)reset();
     const bool needBounce=highHdr&&diffuseBounce_;
     const bool needScatter=highHdr&&volume_.enabled&&volume_.density>0;
@@ -193,8 +195,11 @@ void PrismaScreenLighting::resolve(gfx::Device& d,const gfx::PassDesc& out,const
         };
         gfx::TextureHandle source=scene_.colorTarget;
         bool contributed=false;
+        d.setGpuPassLabel("post.screenBounce");
         if(diffuseBounce_){draw(0,bounce_,source);source=bounce_;contributed=true;}
+        d.setGpuPassLabel("post.volumetric");
         if(volumeRan_){draw(3,scatter_,source);source=scatter_;contributed=true;}
+        d.setGpuPassLabel("post.screenTemporal");
         if(legacyTemporal_){
             draw(1,history_[current_],source);
             // The temporal history stores receiver distance in alpha:

@@ -47,7 +47,7 @@ author NEREID water by hand afterwards; the converter does not do that by itself
 Captured by `tools/editor/nereid_legacy_water_shots.py` (same camera framing the water
 cells; legacy = `AIVERSE_WATER_RENDERER=legacy`, NEREID = `=nereid`), then re-captured
 with **no override** after switching the template to confirm the config path.
-Images: KINGSTON `AIVERSE-builds/nereid-next/migration-shots-v2/` (`<template>-{legacy,nereid}-{near,wide}.png`,
+Images (`<template>-{legacy,nereid}-{near,wide}.png`,
 `sheet-near-*.jpg` side by side) and `migration-config/`.
 
 | template | map | water cells | legacy | NEREID surfaces / draws / tris | status |
@@ -90,3 +90,5 @@ repeated (`migration-postmerge/`).
 - Secondary LENS cameras (`drawPreparedTerrainFog`) do not draw the converted water yet.
 - Underwater PRISMA for RTS cameras is not wired (RTS cameras stay above water).
 - The legacy path stays the default; remove it only after external projects are verified.
+
+Flat maps can select `"terrainWaterSource": "nereidWater"` to render their saved `nereidWater.surfaces` instead of inferring heights from cells. The game keeps the same traversal flags. Maps without the selector retain their original renderer. Invalid surfaces fall back to the cell layout.

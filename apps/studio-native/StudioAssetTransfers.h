@@ -55,7 +55,13 @@ private:
     std::vector<StudioTransferEntry> entries_;
 };
 // Prepared relocation operations are project-relative, never browser input.
-struct StudioBatchRelocation {std::string from,to,digest;bool directory=false;};
+struct StudioBatchRelocation {
+    std::string from,to,digest;
+    bool directory=false;
+    // Nested version swaps change the whole tree identity twice, including
+    // the intermediate state where the model is in its recovery slot.
+    std::string parent{},parentBefore{},parentAfter{};
+};
 struct StudioBatchResourceEdit {
     editor::ProjectFileEdit edit; // original project-relative physical path
     std::string destination;      // final project-relative physical path
@@ -97,6 +103,14 @@ editor::ProjectHistory::MovePlan studioQuarantineAsset(const std::filesystem::pa
     StudioBatchAssetPlan* staged=nullptr);
 void studioReplayAssetQuarantine(const std::filesystem::path& project,
     const editor::ProjectHistory::MovePlan& plan,bool deleted,const std::function<void()>& validateReferences={},StudioBatchAssetPlan* staged=nullptr);
+// Validate an AI document replacement or reversible first creation as a native history entry.
+// Returns false for non-AI paths; throws on unsafe AI path/invalid bytes.
+bool studioValidateAiGraphHistoryEdit(const std::filesystem::path& project,const editor::ProjectFileEdit& edit);
+// Shared AI-only boundary view and navigation. The caller supplies its
+// already-owned timeline and current version (native or standalone).
+Json studioAiGraphHistoryStatus(const std::filesystem::path& project,const editor::ProjectHistory& history,
+    const std::string& version,uint64_t lifetime);
+void studioAiGraphHistoryStep(const std::filesystem::path& project,editor::ProjectHistory& history,bool redo);
 // Persistent asset timeline, separate from the recovery payload store.
 // A durable dirty marker fences interrupted publication; restore only exact
 // verified content/material/recovery-slot state, never infer missing history.

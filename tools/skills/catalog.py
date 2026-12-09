@@ -138,6 +138,7 @@ WORKFLOWS=[
  ('aiverse-view','Genre-independent scene View: appearance, layers, visibility, packets and rendering adapters','docs/view.md'),
  ('aiverse-game-screens','Game screens and HUD with RmlUi and Lua, validation, phone previews','docs/ui-scripting.md'),
  ('aiverse-release-build','Platform packaging: branding, toolchains, size estimate, build and status','docs/overview.md'),
+ ('aiverse-markup-bridge','MARKUP Send to Agent from a Debug build via the Agent Bridge on the user\'s computer: network limits, start, pairing, feedback, LivePatch proposals, accept/rollback, wake-up, troubleshooting','docs/agent-bridge.md'),
  ('aiverse-port-game','Port Unity or Godot projects: scan, import, resolve report items, verify','docs/engine-import.md'),
  ('aiverse-agent-branch','Agent branch and worktree workflow: merge main, area, builds, commits','AGENTS.md'),
  ('aiverse-main-merge','MAIN merge of agent branches with full test and checksum gates','AGENTS.md'),
@@ -179,11 +180,12 @@ WORKFLOWS=[
  ('aiverse-paint-layers','View Lua render-texture canvases and ground paint layers','docs/render-texture.md'),
  ('aiverse-script-hud','Data-only HUD bindings: scriptHud panels, world counters, entity actions','docs/script-hud.md'),
  ('aiverse-controls','Client gamepad and region swipe controls in game.json','docs/gamepad.md'),
- ('aiverse-editor-extension','Dockable HTML5 Studio panels, project Lua extensions and Hierarchy grouping','apps/studio-web/src/panels/StudioPanelRenderer.tsx'),
+ ('aiverse-editor-extension','Dockable HTML5 Studio panels, project Lua extensions, independent native preview viewports and Hierarchy grouping','apps/studio-web/src/panels/StudioPanelRenderer.tsx'),
  ('aiverse-modeling','In-engine model, rig and animation authoring through MCP and editor windows','docs/modeling.md'),
  ('aiverse-bunkerwars-skills','Convert Bunker Wars energy skills into rules player abilities','docs/bunkerwars-skills.md'),
  ('aiverse-flow-economy-warfare','Flow-economy wars: radar, jammers, reclaim, stockpiles and interceptors, wind, attack runs, TA import','docs/game-format.md'),
  ('aiverse-voxel-game','Minecraft-like game from the voxel packages and existing libraries: loop order, data, checks, gaps','docs/voxel.md'),
+ ('aiverse-macro','MACRO custom surface graphs, metric relief, MCP authoring, procedural grains, per-view LOD and budgets','docs/macro.md'),
  ('aiverse-strata','STRATA virtual geometry CPU authoring, MCP analysis, native routing and GPU verification','docs/strata.md'),
  ('aiverse-texture-rhi','Native texture dimensions, virtual pages, mip streaming, backend sampling and GPU acceptance','docs/texture-rhi.md'),
  ('aiverse-skill-authoring','Add or change a repository skill with its code, registration, catalog and audit','tools/skills/audit.py'),
@@ -212,6 +214,7 @@ WORKFLOW_ALIASES={
  'aiverse-lens':'lens camera cameras capture offscreen minimap камер захват линз',
  'aiverse-lens-native':'lens native camera replay snapshot gpu capture натив камер захват',
 
+ 'aiverse-macro':'custom surface texture graph пользовательская поверхность свой материал macro microgeometry grains sand snow soil gravel surfel splat virtual material bark cone scale physical height MCP макро кора шишки микрогеометрия песок песчинки снег грунт гравий',
  'aiverse-strata':'strata страта virtual geometry meshlet streaming lod batching батчинг геометрия',
  'aiverse-physis-authoring':'physis authoring mcp map config validate weather wind gravity настройка погода карта',
  'aiverse-physis':'physis nature weather wind gust storms tornado hurricane gravity force physical fields ecs climate environment box3d diagnostics terra water природ природные явления ветер смерч ураган гравитац климат',
@@ -255,7 +258,7 @@ WORKFLOW_ALIASES={
  'aiverse-paint-layers':'render texture canvas paint trail mask decal холст рисован след маск',
  'aiverse-script-hud':'hud panel counter label binding entity action худ панел счётчик подпис кнопк',
  'aiverse-controls':'gamepad controller joystick swipe region controls геймпад джойстик свайп управлен',
- 'aiverse-editor-extension':'editor window html5 studio dock panel lua hierarchy inspector details редактор окно иерарх инспектор',
+ 'aiverse-editor-extension':'editor window html5 studio dock panel lua hierarchy inspector details редактор окно иерарх инспектор preview viewport preview3d independent offscreen picking native camera sdk MCP session превью вьюпорт независимая камера выбор объект',
  'aiverse-modeling':'modeling mesh model rig weights animation lod моделирован меш модел риг анимац',
  'aiverse-bunkerwars-skills':'bunker wars mushroom energy skills converter бункер скилл энерг конвертер',
  'aiverse-flow-economy-warfare':'total annihilation ta flow radar sonar jammer stealth submarine reclaim repair assist patrol nuke anti-nuke stockpile intercept wind tidal geothermal bomber self-destruct hpi радар сонар глушилк стелс подлодк разбор ремонт помощь патрул ядерк противоракет накоплен перехват ветер прилив геотерм бомбардировщ самоуничтож',
@@ -283,6 +286,7 @@ WORKFLOW_ALIASES={
  'aiverse-view':'view scene appearance packet visibility frustum layers universal genre independent отображение сцена видимость',
  'aiverse-game-screens':'ui screen menu hud shop rml интерфейс экран меню худ магазин',
  'aiverse-release-build':'build release platform android ios web windows macos linux package сборк релиз платформ',
+ 'aiverse-markup-bridge':'markup bug report screenshot send agent bridge pairing livepatch proposal debug lan wifi feedback разметк баг отчёт скриншот агент мост сопряжен отладк',
  'aiverse-port-game':'port import unity godot перенос импорт порт',
  'aiverse-agent-branch':'agent branch worktree commit merge агент ветк коммит',
  'aiverse-main-merge':'main merge integrate checksums мердж слияни интеграц',
@@ -324,7 +328,9 @@ SHARED_RECIPES = [
     ("aiverse-building-solarpunk", "Solarpunk procedural architectural forms, 128x128 PBR surface textures, material palettes and decorations", "engine/assets/building-styles/solarpunk.json", "presentation", ["aiverse-building-style"], ["building","solarpunk","architecture","style","PBR","surface","texture","decor","здание","сеттинг"]),
     ("aiverse-building-steampunk", "Steampunk building architecture grammar, deterministic PBR maps, materials, decorations and neutral structural silhouettes", "engine/assets/building-styles/steampunk.json", "presentation", ["aiverse-building-style"], ["buildings","architecture","steampunk","procedural","materials","PBR","textures","decor","здания","архитектура"]),
     ("aiverse-building-underwater", "Underwater procedural architectural forms, 128x128 PBR surface textures, material palettes and decorations", "engine/assets/building-styles/underwater.json", "presentation", ["aiverse-building-style"], ["building","underwater","architecture","style","PBR","surface","texture","decor","здание","сеттинг"]),
+    ("aiverse-building-modules", "Runtime open/close/toggle with speed of building doors, gates, operable windows and sliding roof as deterministic ECS state with collision, navigation, saves, replay and gameplay/AI events", "engine/buildings/BuildingModuleRuntime.h", "simulation", ["aiverse-building-style"], ["building","door","gate","window","roof","open","close","toggle","runtime","дверь","ворота","окно","крыша","открыть","закрыть"]),
     ("aiverse-persistent-world", "Durable world ledger WAL, checkpoints, recovery, retention and backup forks", "engine/world/PersistentWorldSession.h", "simulation", [], ["persistence","wal","checkpoint","recovery","backup","world fork","сохранение","восстановление"]),
+    ("aiverse-haptics", "Haptic feedback: gamepad rumble, phone and web vibration from physics contacts, vehicle telemetry, PHYSIS quakes, damage, shots and sim events; game.json haptics effects and rules, player strength/off in the InputFlow profile", "engine/platform/Haptics.h", "presentation", [], ["haptic","haptics","vibration","rumble","force feedback","vibrate","gamepad","controller","phone","taptic","вибрация","тактильные","отдача"]),
     ("aiverse-region-lifecycle", "Shared deterministic region identity, atomic vehicle groups, ECS change journals, sparse undo transactions, admission and ownership diagnostics; authoritative decision LOD", "engine/world/RegionEntityLedger.h", "simulation", [], ["region","world","streaming","ledger","ecs","tombstone","journal","change tracking","undo log","dirty-only","ownership diagnostics","delta","revision","rollback","hot","cold","регион","стриминг","сущность","журнал","simulation LOD","decision cadence","hot warm cold","simulation budget","LOD симуляции"]),
 ]
 
@@ -370,23 +376,23 @@ def generate():
     # Gameplay recipes have runtime=none: do NOT invent a CMake library per
     # skill or pull Box3D/PHYSIS/TerraWeave into unrelated games.
     world_process_skills=[
-        ('aiverse-world-processes','Route ten genre-neutral ECS world mechanics to existing owners','WorldProcesses.h',[]),
-        ('aiverse-echo','ECHO hearing zones, portals and gameplay acoustic perception','EchoEcs.h',['aiverse-world-processes']),
-        ('aiverse-fracture','FRACTURE support bonds, collapse events and PHYSIS bridge','FractureEcs.h',['aiverse-world-processes']),
-        ('aiverse-aether','AETHER gas diffusion, smoke, ventilation and PHYSIS fire coupling','AetherEcs.h',['aiverse-world-processes']),
-        ('aiverse-morph','MORPH deformable nodes, springs and Box3D/Renderer3D adapters','MorphEcs.h',['aiverse-world-processes']),
-        ('aiverse-crowd','CROWD slot assignment, local avoidance and native NavMesh routes','CrowdEcs.h',['aiverse-world-processes']),
-        ('aiverse-imprint','IMPRINT persistent trails, scent and movement-driven trace cells','ImprintEcs.h',['aiverse-world-processes']),
-        ('aiverse-circuit','CIRCUIT powered logic gates, switches and real game devices','CircuitEcs.h',['aiverse-world-processes']),
-        ('aiverse-granular','GRANULAR loose solids, Studio grid authoring and TerraWeave transfer','GranularEcs.h',['aiverse-world-processes']),
-        ('aiverse-evolve','EVOLVE long-term regions, PHYSIS climate and TerraWeave ecology','EvolveEcs.h',['aiverse-world-processes']),
-        ('aiverse-society','SOCIETY trusted NPC knowledge, rumors and quest event triggers','SocietyEcs.h',['aiverse-world-processes']),
+        ('aiverse-world-processes','Route ten genre-neutral ECS world mechanics to existing owners','engine/world/WorldProcesses.h',[]),
+        ('aiverse-echo','ECHO hearing zones, portals and gameplay acoustic perception','libraries/include/aiverselib/world/EchoEcs.h',['aiverse-world-processes']),
+        ('aiverse-fracture','FRACTURE support bonds, collapse events and PHYSIS bridge','engine/world/FractureEcs.h',['aiverse-world-processes']),
+        ('aiverse-aether','AETHER gas diffusion, smoke, ventilation and PHYSIS fire coupling','libraries/include/aiverselib/world/AetherEcs.h',['aiverse-world-processes']),
+        ('aiverse-morph','MORPH deformable nodes, springs and Box3D/Renderer3D adapters','engine/world/MorphEcs.h',['aiverse-world-processes']),
+        ('aiverse-crowd','CROWD slot assignment, local avoidance and native NavMesh routes','libraries/include/aiverselib/world/CrowdEcs.h',['aiverse-world-processes']),
+        ('aiverse-imprint','IMPRINT persistent trails, scent and movement-driven trace cells','libraries/include/aiverselib/world/ImprintEcs.h',['aiverse-world-processes']),
+        ('aiverse-circuit','CIRCUIT powered logic gates, switches and real game devices','libraries/include/aiverselib/world/CircuitEcs.h',['aiverse-world-processes']),
+        ('aiverse-granular','GRANULAR loose solids, Studio grid authoring and TerraWeave transfer','libraries/include/aiverselib/world/GranularEcs.h',['aiverse-world-processes']),
+        ('aiverse-evolve','EVOLVE long-term regions, PHYSIS climate and TerraWeave ecology','libraries/include/aiverselib/world/EvolveEcs.h',['aiverse-world-processes']),
+        ('aiverse-society','SOCIETY trusted NPC knowledge, rumors and quest event triggers','libraries/include/aiverselib/world/SocietyEcs.h',['aiverse-world-processes']),
     ]
     for name,summary,source,deps in world_process_skills:
         entries.append(dict(id=name,package=None,path=skill_path(name),domain='gameplay',
             summary=summary,side='tools',runtime='none',target=None,
             dependencies=deps,backendDependencies=[],
-            source='libraries/include/aiverselib/world/'+source))
+            source=source))
     for name,summary,source in WORKFLOWS:
         entries.append(dict(id=name,package=None,path=skill_path(name),domain='workflow',summary=summary,
             side='tools',runtime='none',target=None,dependencies=[],backendDependencies=[],source=source))

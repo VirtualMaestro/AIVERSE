@@ -133,11 +133,15 @@ int main() {
         std::string fs = std::string(defines) + shaders::kModelFS;
         const bool injected = gbuffer::injectModelGlsl(fs);
         if (!injected) { std::printf("FAIL %s: GLSL injection\n", label.c_str()); ++failures; continue; }
-        if (count(fs, "o_gbuffer = aiverseGbufferEncode(n, rough, metallic)") != 1 || count(fs, "o_gbuffer = vec4(0.0);") != 1) {
+        if (count(fs, "o_gbuffer = aiverseGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough, metallic)") != 1 || count(fs, "o_gbuffer = vec4(0.0);") != 1) {
             std::printf("FAIL %s: G-buffer writes\n", label.c_str()); ++failures;
         }
         check(label, std::string(defines) + shaders::kModelVS, fs);
         // rt/reflections: + specular G-buffer (MRT 2/3: split-sum weight W, environment specular E).
+        std::string indirect = fs;
+        if (!gbuffer::injectIndirectDiffuseGlsl(indirect, true)) {
+            std::printf("FAIL %s: indirect diffuse injection\n", label.c_str()); ++failures;
+        } else check("indirect diffuse " + label, std::string(defines) + shaders::kModelVS, indirect);
         std::string spec = fs;
         const bool specOk = gbuffer::injectSpecularGlsl(spec);
         if (!specOk || count(spec, "o_rtSpecular = vec4(0.0);") != 1 || count(spec, "o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);") != 1) {
@@ -149,7 +153,7 @@ int main() {
         std::string fs = std::string("#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n") + shaders::kModelFS;
         const size_t at = fs.find("// SG_SURFACE");
         fs.replace(at, 13, "rough = 0.25; n = normalize(n + vec3(0.0, 0.1, 0.0));");
-        const bool ok = gbuffer::injectModelGlsl(fs) && fs.find("rough = 0.25") < fs.find("aiverseGbufferEncode(n, rough");
+        const bool ok = gbuffer::injectModelGlsl(fs) && fs.find("rough = 0.25") < fs.find("aiverseGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough");
         require(ok, "G-buffer encodes the Shader Graph surface outputs");
         check("model G-buffer MRT + graph surface", std::string("#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n") + shaders::kModelVS, fs, false);
     }
@@ -175,9 +179,14 @@ int main() {
         require(ok, "MSL fs_main G-buffer rewrite");
         require(returns > 5 && count(msl, "return aiverseOut_;") == returns, "MSL: every fs_main return carries the G-buffer");
         require(msl.find("fragment float4 fs_main(") == std::string::npos && count(msl, "fragment AiverseGbufferOut fs_main(") == 1 &&
-                count(msl, "struct AiverseGbufferOut") == 1 && count(msl, "aiverseGbuf_ = aiverseGbufferEncode(n, rough, metallic)") == 1 &&
+                count(msl, "struct AiverseGbufferOut") == 1 && count(msl, "aiverseGbuf_ = aiverseGbufferEncode(n, m.uv1.y > 1.5 ? 1.0 : rough, metallic)") == 1 &&
                 msl.find("vertex ") != std::string::npos && msl.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos,
                 "MSL: entry point, output struct and encode placement");
+        std::string indirect = msl;
+        require(gbuffer::injectIndirectDiffuseMsl(indirect, true) &&
+                indirect.find("aiverseLitDiffuse_ = float4(diff * amb, thin)") < indirect.find("} // lit material") &&
+                indirect.find("} // lit material") < indirect.find("lobe = aiverseLitDiffuse_.xyz") &&
+                count(indirect, "lobe = aiverseLitDiffuse_.xyz") == 1, "MSL lit branch exports indirect diffuse before fog");
         std::string spec = msl;
         const bool specOk = gbuffer::injectSpecularMsl(spec);
         require(specOk && count(spec, "aiverseOut_.rtEnvSpecular = aiverseEnvSpec_; return aiverseOut_;") == returns &&

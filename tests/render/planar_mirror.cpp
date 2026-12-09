@@ -122,7 +122,7 @@ int aiverseMain(int argc, char** argv) {
     mirror.halfWidth = 2.5f; mirror.halfHeight = 1.4f; mirror.tint = {0.9f, 0.9f, 0.9f}; mirror.resolutionScale = 0.5f;
     const float3 redPos{1.0f, 0.6f, 2.0f}, greenPos{-0.8f, 1.6f, -1.2f};
     int frame = 0; bool failed = false, finished = false;
-    std::vector<uint8_t> withMirror;
+    int disableAt = -1;
     float2 redPixel{}, greenPixel{};
     platform::AppConfig cfg; cfg.title = "Planar mirror"; cfg.width = W; cfg.height = H; cfg.highDpi = false;
     platform::AppCallbacks cb;
@@ -146,15 +146,34 @@ int aiverseMain(int argc, char** argv) {
     };
     cb.frame = [&](gfx::Device& d, double) {
         if (failed || finished || frame > 30) { platform::requestQuit(); return; }
-        if (frame == 12) renderer.setPlanarMirrors({});
+        // Metal may acquire a readable drawable after the request. Keep the
+        // recovered phase stable until the capture callback has consumed it.
+        if (frame == disableAt) renderer.setPlanarMirrors({});
         Camera cam; cam.target = {0, 1.4f, 0}; cam.distance = 6; cam.pitch = 0.05f; cam.yaw = 0.15f; cam.zNear = 0.05f; cam.zFar = 100;
         renderer.beginScene(cam, W, H);
+        const mat4 mainVP=renderer.viewProj();
+        if(frame==6||frame==7){
+            const auto plane=planar_mirror::plane(mirror);
+            const auto expectedVP=planar_mirror::obliqueNearPlane(
+                mat4::scale({-1,1,1})*mainVP*planar_mirror::reflection(plane),
+                plane,d.info().clipDepthZeroToOne);
+            renderer.drawCustomPlanarMirror([&,expectedVP](gfx::Device& active,gfx::PixelFormat format){
+                failed|=&active!=&d||format!=gfx::PixelFormat::RGBA8;
+                for(int i=0;i<16;++i)failed|=!near(renderer.viewProj().m[i],expectedVP.m[i]);
+                return frame!=7; // failure must not publish the mirror target
+            });
+        }
         renderer.drawMesh(floor, {}, {0.55f, 0.55f, 0.55f, 1});
         renderer.drawMesh(panel, {}, {0.08f, 0.08f, 0.09f, 1}, kDrawUnlit);
         renderer.drawMesh(red, {}, {0.9f, 0.1f, 0.08f, 1}, kDrawUnlit);
         renderer.drawMesh(green, {}, {0.1f, 0.9f, 0.1f, 1}, kDrawUnlit);
         gfx::PassDesc pass; renderer.render(pass);
         const auto& st = renderer.planarMirrorStats();
+        const auto& auxiliary=renderer.customAuxiliaryStats();
+        for(int i=0;i<16;++i)failed|=!near(renderer.viewProj().m[i],mainVP.m[i]);
+        if(frame==6)failed|=auxiliary.mirrorAttempted!=1||auxiliary.mirrorFailed!=0;
+        if(frame==7)failed|=st.active!=-1||auxiliary.mirrorAttempted!=1||auxiliary.mirrorFailed!=1;
+        if(frame==8)failed|=st.active!=0||auxiliary.mirrorAttempted!=0||auxiliary.mirrorFailed!=0;
         if (frame == 6) {
             std::printf("mirror active=%d candidates=%d target=%dx%d fraction=%.3f cpu=%.3f ms draws=%u\n",
                         st.active, st.candidates, st.width, st.height, st.screenFraction, st.ms, renderer.drawCalls());
@@ -162,8 +181,9 @@ int aiverseMain(int argc, char** argv) {
             redPixel = pixelOf(float3{redPos.x, redPos.y, -redPos.z});        // the red box's mirror image
             greenPixel = pixelOf(float3{greenPos.x, greenPos.y, -greenPos.z});   // where it would show if not clipped
         }
-        if (frame == 6 || frame == 18) {
-            const bool on = frame == 6;
+        // Frame 7 deliberately rejects publication. Sample only after recovery.
+        if (frame == 8 || (disableAt >= 0 && frame == disableAt + 2)) {
+            const bool on = frame == 8;
             d.captureNextFrame([&, on](int w, int h, std::vector<uint8_t> px) {
                 if (w != W || h != H || px.size() != size_t(w * h * 4)) { failed = true; return; }
                 std::ofstream f(prefix + (on ? "-mirror.ppm" : "-off.ppm"), std::ios::binary);
@@ -175,7 +195,7 @@ int aiverseMain(int argc, char** argv) {
                 if (on) {
                     failed |= !(r.x > 0.45f && r.x > r.y + 0.3f && r.x > r.z + 0.3f);   // red box seen in the mirror
                     failed |= g.y > g.x + 0.25f && g.y > g.z + 0.25f;                   // green box behind it is clipped
-                    withMirror = std::move(px);
+                    disableAt = frame + 1;
                 } else {
                     failed |= r.x > r.y + 0.3f;                                         // backing panel, no reflection
                     finished = true;
@@ -187,8 +207,10 @@ int aiverseMain(int argc, char** argv) {
     cb.shutdown = [&] {
         for (Mesh* m : {&floor, &panel, &red, &green}) { device->destroyBuffer(m->vb); device->destroyBuffer(m->ib); }
         renderer.shutdown();
+        // Some native hosts terminate their run loop without returning to main.
+        std::printf("planar_mirror gpu: %s\n", failed || !finished ? "FAILED" : "ok");
+        AIVERSE_TEST_CHECK(!failed && finished);
     };
     platform::run(cfg, cb);
-    std::printf("planar_mirror gpu: %s\n", failed || !finished ? "FAILED" : "ok");
     return failed || !finished ? 1 : 0;
 }

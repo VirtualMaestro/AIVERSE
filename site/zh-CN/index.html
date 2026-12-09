@@ -22,7 +22,7 @@
 <body>
 <header class="top">
 <nav class="wrap" aria-label="Main menu">
-<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><img class="wordmark" src="{{B}}brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
 <div class="menu">
 <a href="#systems">Systems</a>
 <a href="#genres">Genres</a>
@@ -37,34 +37,28 @@
 </header>
 
 <main>
-<section class="hero wrap">
-<div class="chips">
-<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">确定性模拟</span><span class="chip chip-ink">MCP、智能体</span><!--RELEASE_CHIP-->
-</div>
-<h1>任意类型的游戏都是<span class="mark">描述</span>出来的，而不是从零写出来的</h1>
-<div class="hero-row">
-<p>AIVERSE 是这样一个引擎：游戏是一个数据文件夹，由 AI 智能体通过 MCP 构建——规则、关卡、界面、特效、平衡以及六个平台的构建。</p>
+<section class="atrium" aria-labelledby="engine-title">
+<video muted loop playsinline preload="none" poster="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-917e18901a75.jpg" data-src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-917e18901a75.mp4" aria-hidden="true"></video>
+<div class="wrap atrium-inner">
+<div class="atrium-copy">
+<div class="atrium-label">游戏引擎 <span> / </span> C++20 <span> / </span> MIT</div>
+<h1 id="engine-title"><img src="{{B}}brand/wordmark-light.svg" width="734" height="108" alt="AIVERSE"></h1>
+<p>探索 AIVERSE 博物馆，从阳光洒满的中庭到橡树叶的细微叶脉。</p>
 <div class="actions">
-<a class="btn btn-ink" href="#start">做出第一个游戏</a>
-<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+<a class="btn btn-accent" href="releases.html">下载引擎 ↓</a>
+<a class="btn btn-line-light" data-standalone href="../demos/museum/index.html">在浏览器中打开 ↗</a>
 </div>
+<div class="museum-downloads"><span>下载演示</span>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-MACRO-macOS-arm64.zip">macOS · Apple Silicon ↓</a>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-Windows-x64.zip">Windows · x64 ↓</a></div>
 </div>
-<div class="hero-visual">
-<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="智能体在 AIVERSE 中搭建的城市，带有样条道路和街区" width="1280" height="800"></figure>
-<div class="console" aria-label="智能体会话示例">
-<div class="console-head"><span class="dot"></span>智能体、aiversemcp、示例会话</div>
-<div class="console-body">
-<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
-<div><b>›</b> map_generate <i>2 名玩家，128×128</i></div>
-<div><b>›</b> rules_lint <em>ok，0 个错误</em></div>
-<div><b>›</b> scenario_run <i>教程</i> <em>全部检查通过</em></div>
-<div><b>›</b> balance_matrix <i>机器人对局</i></div>
-<div><b>›</b> build_start <i>ios, android, web</i></div>
+<div class="atrium-footer">
+<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>深入树冠 ↗</span></a>
+<button type="button" data-pause="暂停" data-play="播放" aria-label="播放">▶</button>
 </div>
-</div>
-<p class="shot-caption">智能体用 aiverse-roads 和 aiverse-city-blocks 技能搭建的城市</p>
 </div>
 </section>
+<script src="../atrium.js" defer></script>
 
 <section class="facts" aria-label="数据一览">
 <div class="wrap">
@@ -265,7 +259,7 @@
 <pre>./studio_mac.command</pre>
 <span style="font-size:14px;color:var(--muted)">不想编译？<a href="releases.html">下载预构建的编辑器</a>。</span></div>
 <div><span class="tag">02 — 制作游戏</span><div class="box">在启动页点击 <strong>Make a game</strong>，或从模板创建项目。马上就能在 Game 窗口中与机器人对战。</div></div>
-<div><span class="tag">03 — 连接智能体</span><div class="box accent">编辑器的 <strong>Agent</strong> 窗口会显示现成的 aiversemcp 配置，把它粘贴到 Claude Code 或其他 MCP 客户端即可。如果你在修改 AIVERSE 引擎代码，请打开引擎根目录下的 <code>AGENTS.md</code> 并遵循其中链接的契约：连接 MCP 服务器 <code>aiverse</code> 并不会自动加载它们。</div></div>
+<div><span class="tag">03 — 连接智能体</span><div class="box accent">编辑器的 <strong>Agent</strong> 窗口会显示现成的 aiversemcp 配置，把它粘贴到 Claude Code 或其他 MCP 客户端即可。</div></div>
 </div>
 </section>
 </main>
@@ -279,16 +273,8 @@
 <a class="btn btn-line-light" href="https://t.me/aiverseengine">Telegram</a>
 </div>
 </div>
-<div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
-<div class="foot-cols">
-<div><span>引擎</span><a href="#pillars">功能</a><a href="#genres">类型</a><a href="#templates">模板</a></div>
-<div><span>开发者</span><a href="docs.html">文档</a><a href="devlog.html">开发日志</a><a href="roadmap.html">路线图</a><a href="releases.html">版本发布</a></div>
-<div><span>社区</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small>AIVERSE，MIT 许可证</small>
-</div>
-</div>
+<!--FOOTER: shared footer of site/_layout.html, filled in by tools/site/build.py-->
 </footer>
 </body>
 </html>

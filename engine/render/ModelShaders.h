@@ -51,6 +51,7 @@ namespace aiverse::render::shaders {
     "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
     "struct Inst { mat4 model; vec4 tint; vec4 team; vec4 draw; vec4 anim; vec4 lod; };\n" \
     "layout(std140) uniform U0 { Inst u_inst[AIVERSE_INST]; };\n" \
+    "#if defined(GL_ES) && defined(AIVERSE_OPAQUE_UNLIT) && AIVERSE_INST == 1\n#define AIVERSE_DRAW_UNIFORMS 1\n#endif\n" \
     AIVERSE_GLSL_MODEL_FRAME \
     "layout(std140) uniform U2 { vec4 m_base; vec4 m_emissive; vec4 m_pbr; vec4 m_misc; vec4 m_uv0; vec4 m_uv1; vec4 m_light; vec4 m_reveal; vec4 m_revealAxis; vec4 m_eyeOptics; };\n" \
     "#if defined(SKINNED)\n" \
@@ -135,7 +136,7 @@ namespace aiverse::render::shaders {
     "#if defined(LIGHTMAP) && !defined(SKINNED) && !defined(BAKED)\n" \
     "layout(location = 5) in vec4 a_lmuv;\n" \
     "#endif\n" \
-    "#if AIVERSE_INST > 1\n#define INSTANCE u_inst[gl_InstanceID]\n#else\n#define INSTANCE u_inst[0]\n#endif\n"
+    "#if AIVERSE_INST > 1\n#if defined(LODFADE) && defined(AIVERSE_VULKAN)\n#define INSTANCE u_inst[gl_InstanceID>=256 ? ((gl_InstanceID-256)>>6) : gl_InstanceID]\n#else\n#define INSTANCE u_inst[gl_InstanceID]\n#endif\n#else\n#define INSTANCE u_inst[0]\n#endif\n"
 
 // ---------------------------------------------------------------- GLSL
 
@@ -155,10 +156,12 @@ out vec3 v_nrm;
 out vec2 v_uv;
 out vec4 v_col;
 out vec4 v_tan;
+#ifndef AIVERSE_DRAW_UNIFORMS
 flat out vec4 v_tint;
 flat out vec4 v_team;
 flat out vec4 v_draw;
 flat out vec4 v_lod;
+#endif
 #if defined(MATERIAL_PALETTE)
 flat out int v_material;
 #endif
@@ -191,7 +194,18 @@ void main() {
     v_material = int(a_weights.x * 255.0 + 0.5);
 #endif
 #endif
+#ifndef AIVERSE_DRAW_UNIFORMS
     v_tint = I.tint; v_team = I.team; v_draw = I.draw; v_lod = I.lod;
+#if defined(AIVERSE_VULKAN) && defined(LODFADE)
+    // The Vulkan GLSL translator maps gl_InstanceID to gl_InstanceIndex.
+    // Only indirect pairs supply a nonzero tag. Direct fallback keeps U0.
+    int coverageId=gl_InstanceID>=256 ? (gl_InstanceID & 63) : (AIVERSE_INST==1 ? gl_InstanceID : 0);
+    if (coverageId>=1 && coverageId<=34) {
+        bool nearPart=coverageId<18;
+        v_lod.xy=vec2(float(coverageId-(nearPart?1:18))/16.0,nearPart?1.0:0.0);
+    }
+#endif
+#endif
 #if defined(LIGHTMAP)
     v_uv2 = vec2(a_lmuv.x + a_lmuv.y * 256.0, a_lmuv.z + a_lmuv.w * 256.0) * (1.0 / 65535.0) * I.anim.xy + I.anim.zw;
 #endif
@@ -233,10 +247,19 @@ in vec3 v_nrm;
 in vec2 v_uv;
 in vec4 v_col;
 in vec4 v_tan;
+// A single opaque Unlit draw already has these four constants in U0.
+// Batches must carry the selected instance through the vertex stage.
+#ifdef AIVERSE_DRAW_UNIFORMS
+#define v_tint u_inst[0].tint
+#define v_team u_inst[0].team
+#define v_draw u_inst[0].draw
+#define v_lod u_inst[0].lod
+#else
 flat in vec4 v_tint;
 flat in vec4 v_team;
 flat in vec4 v_draw;
 flat in vec4 v_lod;
+#endif
 #if defined(MATERIAL_PALETTE)
 flat in int v_material;
 #define PALETTE_BASE u_materials[v_material * 2]
@@ -331,6 +354,8 @@ void main() {
 #endif
     o_color = vec4(rtsEncodeScene(v_team.rgb), v_tint.a);
 #else
+    float edge = 0.0;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     // Actor aperture: dissolve only fragments strictly closer than the actor.
     if (m_reveal.w > 0.0) {
         vec3 delta = v_wpos - m_reveal.xyz;
@@ -342,14 +367,14 @@ void main() {
         int rank = ((ap.x & 1) ^ (ap.y & 1))*8+(ap.y & 1)*4+((ap.x>>1) ^ (ap.y>>1))*2+(ap.y>>1);
         if (coverage > (float(rank)+0.5)/16.0) discard;
     }
-    float edge = 0.0;
     if (v_draw.y > 0.0) { // dissolve (spawn / death / construction), noise fixed to the object
         float nz = modelNoise3(v_opos * 7.0) * 0.7 + modelNoise3(v_opos * 19.0) * 0.3;
         if (nz < v_draw.y) discard;
         edge = 1.0 - smoothstep(0.0, 0.06, nz - v_draw.y);
     }
+#endif
     vec2 opticalUv = v_uv;
-#if AIVERSE_Q >= 1
+#if AIVERSE_Q >= 1 && !defined(AIVERSE_OPAQUE_UNLIT)
     if (m_uv1.y > 2.5 && m_uv1.y < 3.5 && m_eyeOptics.z > 0.0) {
         vec3 on = normalize(v_nrm);
         vec3 ot = normalize(v_tan.xyz - on * dot(on, v_tan.xyz));
@@ -384,6 +409,7 @@ void main() {
     }
     // SG_COLOR
     base.rgb *= v_tint.rgb;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     float eyeR = -1.0;   // VIVID eye: distance from the iris centre in iris radii
 #if AIVERSE_Q >= 1
     if (m_uv1.y > 2.5 && m_uv1.y < 3.5 && m_eyeOptics.z > 0.0) {
@@ -407,7 +433,14 @@ void main() {
     // draw and its blended fringe (MU2 misc.x < 0) agree and distant strands fade instead of flickering.
     if (m_uv1.y > 3.5 && m_uv1.y < 4.5 && m_uv1.z > 1.5) {
         float cover;
-        if (m_uv1.z > 3.5) {
+        if (m_uv1.z > 5.5) {
+            // Fitted hair: the card spans 0.2425 in U. When it is narrower
+            // than four pixels, let the paired fringe take over gradually.
+            // The cap has its own continuous UVs below the strand tiles.
+            float cardFootprint = max(fwidth(v_uv.x), 0.0001);
+            float strandArea = min(1.0, 0.060625 / cardFootprint);
+            cover = mix(strandArea, 1.0, smoothstep(0.93, 0.95, v_uv.y));
+        } else if (m_uv1.z > 3.5) {
             float across = v_uv.x * 210.0, cell = floor(across), band = fract(v_uv.y * 6.0);
             float h = fract(sin(cell * 12.9898 + floor(v_uv.y * 6.0) * 4.1) * 43758.5453);
             float len = 0.35 + 0.5 * fract(h * 7.31), t = clamp((band - 0.08) / len, 0.0, 1.0);
@@ -439,6 +472,7 @@ void main() {
         if (base.a >= cut) discard;
         base.a = smoothstep(0.0, 1.0, base.a / cut);
     }
+#endif
 #endif
     vec3 n = normalize(v_nrm);
     if (!gl_FrontFacing) n = -n;
@@ -487,6 +521,14 @@ void main() {
     o_color=vec4(clamp(base.rgb,vec3(0.0),vec3(1.0)),clamp(metallic,0.0,1.0));
     return;
 #endif
+    // Unlit still uses graph outputs, fixed shading and the common colour finish.
+    vec3 col;
+#if defined(AIVERSE_OPAQUE_UNLIT)
+    col = base.rgb;
+#else
+    if (m_uv1.y > 0.5 && m_uv1.y < 1.5) {
+        col = m_light.w > 0.5 ? base.rgb * (m_uv1.z + m_uv1.w * clamp(dot(normalize(v_nrm), m_light.xyz), 0.0, 1.0)) : base.rgb;
+    } else {
     ao *= mod(m_misc.w,8.0) > 1.5 ? (mod(m_misc.w,8.0) > 3.5 && !gl_FrontFacing ? v_col.r : v_col.a) : 1.0;   // +4: back-face AO in red
     if (eyeR > 0.0) ao *= mix(1.0, 0.6, smoothstep(1.4, 2.4, eyeR));   // eyeball toward the lids and corners
     rough = clamp(rough, 0.045, 1.0);
@@ -511,7 +553,7 @@ void main() {
     // VIVID skin / eye / hair wrap light past the terminator: their shadow is looked up there too (the
     // former 1.0 lit back-facing skin and hair through walls and roofs by the sun).
     bool vividWrap = m_uv1.y > 1.5 && m_uv1.y < 4.5;
-    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && v_draw.x > 0.5) ? min(shadowAtSurface(v_wpos, shadowNormal, m_emissive.w), terrainShadow(v_wpos)) : 1.0;
+    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && v_draw.x > 0.5) ? min(shadowCascadeAt(v_wpos, shadowNormal, m_emissive.w, false, thin > 0.0), terrainShadow(v_wpos)) : 1.0;
     sh *= cloudShade(v_wpos);
     vec3 sun = rtsDecodeScene(u_sunColor.rgb) * u_sunDir.w;
     vec3 sky = rtsDecodeScene(u_skyColor.rgb), ground = rtsDecodeScene(u_groundColor.rgb);
@@ -525,7 +567,7 @@ void main() {
     int giMode = 0;
 #if defined(PROBES)
     if (u_gi[0].w > 0.5) {
-        vec3 pa = max(v_gia + v_gibx * n.x + v_giby * n.y + v_gibz * n.z, vec3(0.0));
+        vec3 pa = u_gi[1].w * max(v_gia + v_gibx * n.x + v_giby * n.y + v_gibz * n.z, vec3(0.0));
         giOcc = clamp(luma(pa) / max(luma(amb), 1e-4), 0.0, 1.0);
         amb = pa;
     }
@@ -534,7 +576,19 @@ void main() {
     vec4 lmS = texture(tex7, v_uv2);
     vec3 lm = lmS.rgb * lmS.a * u_gi[1].w;
     giMode = int(u_gi[2].w + 0.5);
-    if (giMode == 2) sh = min(sh, texture(tex8, v_uv2).r);
+    vec3 bakedDir = vec3(0.0);
+    float bakedWeight = 0.0;
+    if (giMode == 2 || u_gi[0].w > 0.5) {
+        vec4 aux = texture(tex8, v_uv2);
+        if (giMode == 2) sh = min(sh, aux.r);
+        if (u_gi[0].w > 0.5) {
+            vec3 moment = (aux.gba * 255.0 - 128.0) / 127.0;
+            bakedWeight = min(length(moment), 1.0);
+            bakedDir = moment / max(length(moment), 0.0001);
+            float ratio = (1.0 + dot(n,bakedDir)) / max(1.0 + dot(shadowNormal,bakedDir), 0.25);
+            lm *= mix(1.0, clamp(ratio,0.0,2.0), bakedWeight);
+        }
+    }
     giOcc = clamp(luma(lm) / max(luma(amb), 1e-4), 0.0, 1.0);
     amb = lm;
 #endif
@@ -562,21 +616,24 @@ void main() {
     vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);
     vec3 spec = D * vis * F * ndl * 3.14159265;   // lights use the "no 1/pi" convention of the lit shader
     vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022), c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-    vec4 r = rough * c0 + c1;
+    // VIVID skin: pores and the oily film scatter the environment; reflected rooms (probes, sky) read
+    // as a blurred sheen, never a mirror image on the face (owner 2026-12-01). Direct lobes keep rough.
+    float envRough = vividSkin ? max(rough, 0.65) : rough;
+    vec4 r = envRough * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
     vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
     vec3 R = reflect(-V, n);
-    vec3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, rough);
+    vec3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, envRough);
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
     // GGX prefilter bands use perceptual roughness (0, 1/3, 2/3, 1).
-    float band=clamp(rough,0.0,1.0)*3.0,lo=floor(band);
+    float band=clamp(envRough,0.0,1.0)*3.0,lo=floor(band);
     env=mix(environmentBand(R,lo),environmentBand(R,min(lo+1.0,3.0)),fract(band))*ambientVisibility;
-    AB=environmentBrdf(ndv,rough,AB);
+    AB=environmentBrdf(ndv,envRough,AB);
 #endif
 #if defined(AIVERSE_REFLECTION_PROBES)
     // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
     float probeTotal;
-    vec3 probeSpec = reflectionProbeSpecular(v_wpos, R, rough, probeTotal);
+    vec3 probeSpec = reflectionProbeSpecular(v_wpos, R, envRough, probeTotal);
     if (probeTotal > 0.0) {
         // Normalization by the local diffuse light (as UE's reflection captures): the probe keeps the room as
         // it was at bake time - its lamps, emissive panels and strips, the sun through the door - while this
@@ -594,6 +651,15 @@ void main() {
 #endif
     vec3 ambSpec = env * (F0 * AB.x + AB.y);
 #endif
+#if defined(LIGHTMAP)
+    if (bakedWeight > 0.01) {
+        vec3 hBaked = bakedDir + V;
+        float nh = max(dot(n,hBaked) / max(length(hBaked),0.0001),0.0);
+        float gloss = 1.0 - rough;
+        ambSpec += F0 * lm * (bakedWeight * gloss * max(dot(n,bakedDir),0.0)
+            * pow(min(nh,1.0), 2.0 + 126.0*gloss*gloss));
+    }
+#endif
     vec3 direct = sun * ndl * sh;
     if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;
 #if defined(LIGHTMAP)
@@ -604,7 +670,7 @@ void main() {
 #else
     ambSpec *= giOcc;
 #endif
-    vec3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
+    col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     // Add INDIRECT diffuse only: no extra sun, specular or baked base.
     col += diff * dynamicGiAt(v_wpos,n) * ao;
@@ -683,9 +749,15 @@ void main() {
         if (m_eyeOptics.z > 0.0) {
             // A smooth wet dielectric coat over a diffuse iris, not a broad
             // specular lobe added to the existing PBR lobe twice.
-            float exponent = mix(90.0, 220.0, tear) * mix(1.3, 0.8, rough);
+            // Add pixel variance to the wet film before normalizing its lobe.
+            // Beyond the limbus the uneven conjunctiva spreads the tear
+            // reflection. A wider normalized lobe avoids a second hard glint.
+            // eyeR stays negative on the low quality path.
+            float conjunctiva = smoothstep(0.68, 1.10, eyeR);
+            float filmPower = mix(105.0, 820.0, tear) * mix(1.0, 0.18, rough);
+            filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva);
             float footprint = max(length(dFdx(n)), length(dFdy(n)));
-            exponent = min(exponent, 2.0 / max(0.004, footprint * footprint));
+            float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             vec3 coatDs = vec3(0.0);
 #if AIVERSE_Q >= 1
@@ -702,7 +774,8 @@ void main() {
                     float cone=smoothstep(l_spot[i].w,l_col[i].w,dot(-eyeL,l_spot[i].xyz));
                     attenuation*=cone*cone;
                 }
-                float lobe=pow(max(dot(n,normalize(eyeL+V)),0.0),exponent);
+                float halfLength2=max(dot(eyeL+V,eyeL+V),1e-6);
+                float lobe=pow(clamp(dot(n,eyeL+V)/sqrt(halfLength2),0.0,1.0),exponent);
                 coatDs+=l_col[i].rgb*(attenuation*lobe*(exponent+8.0)*0.125*max(dot(n,eyeL),0.0));
             }
 #endif
@@ -718,19 +791,27 @@ void main() {
                 vec2 ed = (v_uv - m_eyeOptics.xy) / m_eyeOptics.z;
                 vec3 Lk; vec3 Ck = keyLight(v_wpos, on, Lk);
                 vec2 ls = vec2(dot(L, ot), dot(L, ob)), lk = vec2(dot(Lk, ot), dot(Lk, ob));
-                float iris = smoothstep(1.0, 0.75, eyeR) * smoothstep(0.15, 0.4, eyeR);
+                float iris = (1.0 - smoothstep(0.75, 1.0, eyeR)) * smoothstep(0.15, 0.4, eyeR);
                 caustic = (sun * sh * clamp(-dot(ls, ed), 0.0, 1.0) * max(dot(on, L), 0.0) +
                            Ck * clamp(-dot(lk, ed), 0.0, 1.0) * max(dot(on, Lk), 0.0)) * iris * 1.4;
             }
+            // Suppress the broad direct reflection where conjunctival
+            // microfolds mask the light. Retain the room reflection.
+            float filmVisibility = 1.0 - 0.74 * conjunctiva;
             col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
-                + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
-                + coatEnv * coatFresnel * ao
-                + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
+                + (sun * sh * glint + coatDs) * coatFresnel * filmVisibility
+                + coatEnv * coatFresnel * ao;   // finite lights already contributed to coatDs
         }
     } else if (vividHairModel) { // hair: Marschner R / TRT / TT lobes + Kajiya-Kay diffuse along the strand
         vec3 strandT = normalize(v_tan.xyz);
         float width = clamp(m_uv1.w, 0.0, 1.0);
         float hairStrength = clamp(m_uv1.z - 2.0 * floor(m_uv1.z * 0.5), 0.0, 1.0);   // +2 / +4: procedural coverage modes
+        if (m_uv1.z > 5.5) {
+            // Preserve the atlas's longitudinal pigment variation in the
+            // reflection, too. Otherwise an entire ribbon glints uniformly.
+            float fiberLight = smoothstep(0.12, 0.62, tb.r);
+            hairStrength *= 0.42 + 0.58 * fiberLight;
+        }
         vec3 Lk; vec3 Ck = keyLight(v_wpos, n, Lk);
         col += diff * (sun * sh * (vividHairDiffuse(strandT, n, L) - ndl) + Ck * (vividHairDiffuse(strandT, n, Lk) - max(dot(n, Lk), 0.0)));
         col += (sun * sh * vividHair(strandT, n, L, V, base.rgb, width) + Ck * vividHair(strandT, n, Lk, V, base.rgb, width)) * hairStrength;
@@ -747,7 +828,8 @@ void main() {
         float ndvGeo = clamp(abs(dot(normalize(v_nrm), V)), 0.0, 1.0);
         col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
-    if (m_uv1.y > 0.5 && m_uv1.y < 1.5) col = m_light.w > 0.5 ? base.rgb * (m_uv1.z + m_uv1.w * clamp(dot(normalize(v_nrm), m_light.xyz), 0.0, 1.0)) : base.rgb;
+    } // lit material
+#endif
     uint flashRGB = uint(max(v_lod.w - 1.0, 0.0));
     vec3 flashColor = v_lod.w > 0.0 ? vec3((flashRGB >> 16u) & 255u, (flashRGB >> 8u) & 255u, flashRGB & 255u) / 255.0 : vec3(1.0, 0.85, 0.7);
     col += emis * (1.0 + nightGlow()) + v_team.a * flashColor + edge * vec3(1.0, 0.45, 0.12) * 3.0 + v_team.rgb * (v_draw.w * teamW);
@@ -850,7 +932,7 @@ void main() {
     "#define INSTANCE gpuInstances[iid]\n" \
     "#else\n" \
     "#define INSTANCE_ARG constant MU0& u [[buffer(1)]]\n" \
-    "#if AIVERSE_INST > 1\n#define INSTANCE u.inst[iid]\n#else\n#define INSTANCE u.inst[0]\n#endif\n" \
+    "#if AIVERSE_INST > 1\n#if defined(LODFADE)\n#define INSTANCE u.inst[iid>=256u ? ((iid-256u)>>6u) : iid]\n#else\n#define INSTANCE u.inst[iid]\n#endif\n#else\n#define INSTANCE u.inst[0]\n#endif\n" \
     "#endif\n" \
     "#define VERTEX_ARGS VIn in [[stage_in]], uint iid [[instance_id]], uint vid [[vertex_id]], INSTANCE_ARG, " \
     "constant U1& f [[buffer(2)]], constant MU2& m [[buffer(3)]] SKIN_ARG BAKED_ARG MORPH_ARG GI_VARG PROBE_VARG\n" \
@@ -911,6 +993,19 @@ void main() {
 // (clang -Woverlength-strings under -Wpedantic). It is written as three literals, each below that limit (and each raw
 // piece below the MSVC 16380-byte limit, tools/msvc/check_string_limits.py), joined once at first use: kModelMSL is
 // exactly the former single literal (same text, same const char* interface).
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Preserve non-null source interfaces without
+// retaining the colour and shadow shader payload or initializing it at startup.
+inline constexpr const char* kModelMSLPart0 = "";
+inline constexpr const char* kModelMSLPart1 = "";
+inline constexpr const char* kModelMSLPart2 = "";
+inline const std::string& modelMslText() {
+    static const std::string text;
+    return text;
+}
+inline constexpr const char* kModelMSL = "";
+inline constexpr const char* kModelShadowMSL = "";
+#else
 inline const char* kModelMSLPart0 =
     "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_MSL_MODEL_BLOCKS AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_TRACE AIVERSE_MSL_SSR AIVERSE_MSL_MODEL_VERTEX AIVERSE_MSL_DYNAMIC_GI
     "#if defined(PROBES)\n" AIVERSE_MSL_PROBES "#endif\n";
@@ -931,7 +1026,12 @@ struct VOut {
 #endif
 };
 
+#if defined(AIVERSE_MESH_STAGE)
+struct MeshFrame { float4x4 viewProj; };
+static VOut meshVertex(VIn in, uint vid, uint iid, constant MU0& u, constant MeshFrame& f, constant MU2& m) {
+#else
 vertex VOut vs_main(VERTEX_ARGS) {
+#endif
     Inst I = INSTANCE;
     Deformed d = deform(in, vid, I SKIN_PASS BAKED_PASS MORPH_PASS);
     // SG_VERTEX
@@ -957,6 +1057,15 @@ vertex VOut vs_main(VERTEX_ARGS) {
 #endif
 #endif
     o.tint = I.tint; o.team = I.team; o.draw = I.draw; o.lod = I.lod;
+#if defined(LODFADE) && !defined(GPU_INSTANCE_BUFFER)
+    // Ordinary instanced draws keep their CPU-authored mask. A grouped
+    // indirect draw can retry with one MU0 and the same low coverage bits.
+    uint tag=iid>=256u ? (iid & 63u) : (AIVERSE_INST==1 ? iid : 0u);
+    if (tag >= 1u && tag <= 34u) {
+        const bool nearPart = tag < 18u;
+        o.lod.xy = float2(float(tag - (nearPart ? 1u : 18u))/16.0f, nearPart ? 1.0f : 0.0f);
+    }
+#endif
 #if defined(LIGHTMAP)
     o.uv2 = float2(float(in.lmuv.x) + float(in.lmuv.y) * 256.0, float(in.lmuv.z) + float(in.lmuv.w) * 256.0) * (1.0 / 65535.0) * I.anim.xy + I.anim.zw;
 #endif
@@ -966,6 +1075,80 @@ vertex VOut vs_main(VERTEX_ARGS) {
     o.pos = f.viewProj * wp;
     return o;
 }
+#if defined(AIVERSE_MESH_STAGE)
+// Consume the selected STRATA index stream directly, including merged parent
+// ranges. Cooked groups emit one vertex per remap entry. Old archives
+// and noncontiguous spans emit up to 21 triangles (63 unshared vertices).
+struct MeshInput {
+    packed_float3 pos, nrm;
+    packed_float2 uv;
+    packed_float4 tan;
+    uchar4 col, joints, weights;
+};
+static_assert(sizeof(MeshInput)==60, "ModelVertex ABI");
+struct MeshDraw {
+#if AIVERSE_INST > 1
+    Inst reserved;
+#else
+    MU0 u;
+#endif
+    MeshFrame f;
+    MU2 m;
+};
+// Rigid draws already bind MU0 at fragment slot 1.
+// Avoid writing the same four flat vectors for every vertex in the group.
+struct MeshVaryings {
+    float4 pos [[position]];
+    float3 wpos; float3 opos; float3 nrm; float2 uv; float4 col; float4 tan;
+#if AIVERSE_INST > 1
+    uint instanceID [[flat]];
+#endif
+};
+[[mesh]] void mesh_main(
+    mesh<MeshVaryings, void, 64, 124, topology::triangle> output,
+    device const MeshInput* vertices [[buffer(0)]],
+    device const uint* indices [[buffer(1)]],
+    constant MeshDraw& draw [[buffer(2)]],
+    constant uint4& range [[buffer(3)]],
+#if AIVERSE_INST > 1
+    constant MU0& instances [[buffer(4)]],
+#endif
+    uint2 grid [[threadgroup_position_in_grid]],
+    uint lane [[thread_index_in_threadgroup]]) {
+    const uint group=grid.x;
+    const bool table = range.w != 0;
+    uint start = group * 63;
+    uint n = min(63u, range.x - start);
+    uint nt = n / 3;
+    if (table) {
+        uint header = 4*(range.z+group);
+        start = indices[header];
+        uint triangles = indices[header+1];
+        n = indices[header+2];
+        nt = indices[header+3];
+        for (uint t=lane;t<nt;t+=32) {
+            uint packed = indices[triangles+t];
+            for (uint k=0;k<3;++k) output.set_index(3*t+k,(packed>>(8*k))&255u);
+        }
+    }
+    if (!lane) output.set_primitive_count(nt);
+    for (uint i=lane; i<n; i+=32) {
+        uint vid = indices[start+i] + range.y;
+        MeshInput v = vertices[vid];
+        VIn input;
+        input.pos=v.pos; input.nrm=v.nrm; input.uv=v.uv; input.tan=v.tan;
+        input.col=float4(v.col)*(1.0f/255.0f);
+#if AIVERSE_INST > 1
+        VOut o = meshVertex(input,vid,grid.y,instances,draw.f,draw.m);
+        output.set_vertex(i, MeshVaryings{o.pos,o.wpos,o.opos,o.nrm,o.uv,o.col,o.tan,grid.y});
+#else
+        VOut o = meshVertex(input,vid,0,draw.u,draw.f,draw.m);
+        output.set_vertex(i, MeshVaryings{o.pos,o.wpos,o.opos,o.nrm,o.uv,o.col,o.tan});
+#endif
+        if (!table) output.set_index(i,i);
+    }
+}
+#endif
 
 static float3 toLinear(float3 c) { return AIVERSE_HDR != 0 ? rtsSrgbDecode(c) : c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 static float3 toSrgb(float3 c) { return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(float3(0.0031308), c)); }
@@ -1020,7 +1203,7 @@ struct IcbPbrTextures {
     sampler s11 [[id(23)]];
     depth2d<float> tex12 [[id(24)]];
     sampler s12 [[id(25)]];
-#if defined(DYNAMIC_GI)
+#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)
     texture2d<float> tex13 [[id(26)]];
 #endif
 #if defined(AIVERSE_SG_ICB_GRAPH)
@@ -1072,13 +1255,22 @@ struct IcbPbrTextures {
     sampler s15 [[id(31)]];
 #endif
 #endif
+    // Metal argument IDs must increase across all enabled texture variants.
+    depth2d<float> tex24 [[id(48)]];   // far sun cascade (Renderer3D::kSunFarShadowSlot)
 };
 #endif
 
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
 )" AIVERSE_MSL_ENVIRONMENT_BAND R"(#endif
 )" AIVERSE_MSL_REFLECTION_PROBES R"(
-fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
+// The material injectors require one unique fragment entry anchor.
+fragment float4 fs_main(
+#if !defined(AIVERSE_MESH_STAGE)
+                        VOut in [[stage_in]],
+#else
+                        MeshVaryings v [[stage_in]], constant MU0& meshU [[buffer(1)]],
+#endif
+                        bool frontFacing [[front_facing]],
                         constant U1& f [[buffer(2)]], constant MU2& sourceMaterial [[buffer(3)]],
                         constant LightU& lu [[buffer(6)]],
 #if defined(MATERIAL_PALETTE)
@@ -1097,7 +1289,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
                         texture2d<float> tex9 [[texture(9)]], sampler s9 [[sampler(9)]],
                         texture2d<float> tex10 [[texture(10)]], sampler s10 [[sampler(10)]],
                         texture2d<float> tex11 [[texture(11)]], sampler s11 [[sampler(11)]],
-                        depth2d<float> tex12 [[texture(12)]], sampler s12 [[sampler(12)]]
+                        depth2d<float> tex12 [[texture(12)]], sampler s12 [[sampler(12)]],
+                        depth2d<float> tex24 [[texture(24)]]
 #endif
 #if defined(DYNAMIC_GI)
                         , constant GiDynamicU& dgi [[buffer(DYNAMIC_GI_BUFFER)]]
@@ -1123,6 +1316,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #define s15 icbTextures.s15
 #endif
 #define tex0 icbTextures.tex0
+#define tex24 icbTextures.tex24
 #define s0 icbTextures.s0
 #define tex1 icbTextures.tex1
 #define s1 icbTextures.s1
@@ -1144,9 +1338,17 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #define s11 icbTextures.s11
 #define tex12 icbTextures.tex12
 #define s12 icbTextures.s12
-#if defined(DYNAMIC_GI)
+#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)
 #define tex13 icbTextures.tex13
 #endif
+#endif
+#if defined(AIVERSE_MESH_STAGE)
+#if AIVERSE_INST > 1
+    constant Inst& instance = meshU.inst[v.instanceID];
+#else
+    constant Inst& instance = meshU.inst[0];
+#endif
+    VOut in{v.pos,v.wpos,v.opos,v.nrm,v.uv,v.col,v.tan,instance.tint,instance.team,instance.draw,instance.lod};
 #endif
 #if defined(STUDIO_DEBUG_VIEW)
 #if STUDIO_DEBUG_VIEW == 2
@@ -1200,6 +1402,8 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
 #endif
     return float4(rtsEncodeScene(in.team.rgb), in.tint.a);
 #else
+    float edge = 0.0;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     // Actor aperture: dissolve only fragments strictly closer than the actor.
     if (m.reveal.w > 0.0) {
         float3 delta = in.wpos - m.reveal.xyz;
@@ -1211,14 +1415,14 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         uint rank = ((ap.x & 1u) ^ (ap.y & 1u))*8u+(ap.y & 1u)*4u+((ap.x>>1u) ^ (ap.y>>1u))*2u+(ap.y>>1u);
         if (coverage > (float(rank)+0.5)/16.0) discard_fragment();
     }
-    float edge = 0.0;
     if (in.draw.y > 0.0) {
         float nz = modelNoise3(in.opos * 7.0) * 0.7 + modelNoise3(in.opos * 19.0) * 0.3;
         if (nz < in.draw.y) discard_fragment();
         edge = 1.0 - smoothstep(0.0, 0.06, nz - in.draw.y);
     }
+#endif
     float2 opticalUv = in.uv;
-#if AIVERSE_Q >= 1
+#if AIVERSE_Q >= 1 && !defined(AIVERSE_OPAQUE_UNLIT)
     if (m.uv1.y > 2.5 && m.uv1.y < 3.5 && m.eyeOptics.z > 0.0) {
         float3 on = normalize(in.nrm);
         float3 ot = normalize(in.tan.xyz - on * dot(on, in.tan.xyz));
@@ -1253,6 +1457,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     }
     // SG_COLOR
     base.rgb *= in.tint.rgb;
+#if !defined(AIVERSE_OPAQUE_UNLIT)
     float eyeR = -1.0f;   // VIVID eye: distance from the iris centre in iris radii (GLSL notes)
 #if AIVERSE_Q >= 1
     if (m.uv1.y > 2.5 && m.uv1.y < 3.5 && m.eyeOptics.z > 0.0) {
@@ -1271,7 +1476,14 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     // Procedural hair-card coverage (2 strands, 4 lashes) shared by the alpha-tested draw and its fringe.
     if (m.uv1.y > 3.5 && m.uv1.y < 4.5 && m.uv1.z > 1.5) {
         float cover;
-        if (m.uv1.z > 3.5) {
+        if (m.uv1.z > 5.5) {
+            // Fitted hair: the card spans 0.2425 in U. When it is narrower
+            // than four pixels, let the paired fringe take over gradually.
+            // The cap has its own continuous UVs below the strand tiles.
+            float cardFootprint = max(fwidth(in.uv.x), 0.0001f);
+            float strandArea = min(1.0f, 0.060625f / cardFootprint);
+            cover = mix(strandArea, 1.0f, smoothstep(0.93f, 0.95f, in.uv.y));
+        } else if (m.uv1.z > 3.5) {
             float across = in.uv.x * 210.0f, cell = floor(across), band = fract(in.uv.y * 6.0f);
             float h = fract(sin(cell * 12.9898f + floor(in.uv.y * 6.0f) * 4.1f) * 43758.5453f);
             float len = 0.35f + 0.5f * fract(h * 7.31f), t = clamp((band - 0.08f) / len, 0.0f, 1.0f);
@@ -1301,6 +1513,7 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
         if (base.a >= cut) discard_fragment();
         base.a = smoothstep(0.0f, 1.0f, base.a / cut);
     }
+#endif
 #endif
     float3 n = normalize(in.nrm);
     if (!frontFacing) n = -n;
@@ -1344,6 +1557,14 @@ fragment float4 fs_main(VOut in [[stage_in]], bool frontFacing [[front_facing]],
     if(m.uv1.y > 0.5 && m.uv1.y < 1.5) discard_fragment(); // unlit only; VIVID skin/eye/hair stay
     return float4(clamp(base.rgb,float3(0.0),float3(1.0)),clamp(metallic,0.0f,1.0f));
 #endif
+    // Unlit still uses graph outputs, fixed shading and the common colour finish.
+    float3 col;
+#if defined(AIVERSE_OPAQUE_UNLIT)
+    col = base.rgb;
+#else
+    if (m.uv1.y > 0.5 && m.uv1.y < 1.5) {
+        col = m.light.w > 0.5 ? base.rgb * (m.uv1.z + m.uv1.w * clamp(dot(normalize(in.nrm), m.light.xyz), 0.0, 1.0)) : base.rgb;
+    } else {
     ao *= fmod(m.misc.w,8.0f) > 1.5 ? (fmod(m.misc.w,8.0f) > 3.5 && !frontFacing ? in.col.r : in.col.a) : 1.0;   // +4: back-face AO in red
     if (eyeR > 0.0f) ao *= mix(1.0f, 0.6f, smoothstep(1.4f, 2.4f, eyeR));
     rough = clamp(rough, 0.045, 1.0);
@@ -1366,7 +1587,7 @@ inline const char* kModelMSLPart2 =
     float backNdl = max(-dot(n,L),0.0);
     if(thin>0.0 && dot(shadowNormal,L)<0.0) shadowNormal=-shadowNormal;
     bool vividWrap = m.uv1.y > 1.5 && m.uv1.y < 4.5;   // GLSL notes
-    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && in.draw.x > 0.5) ? min(shadowAtSurface(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w), terrainShadow(f, tex10, s10, in.wpos)) : 1.0;
+    float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && in.draw.x > 0.5) ? min(shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, false, thin > 0.0f), terrainShadow(f, tex10, s10, in.wpos)) : 1.0;
     sh *= cloudShade(lu, in.wpos);
     float3 sun = rtsDecodeScene(f.sunColor.rgb) * f.sunDir.w;
     float3 sky = rtsDecodeScene(f.skyColor.rgb), ground = rtsDecodeScene(f.groundColor.rgb);
@@ -1380,7 +1601,7 @@ inline const char* kModelMSLPart2 =
     int giMode = 0;
 #if defined(PROBES)
     if (gi.gi[0].w > 0.5) {
-        float3 pa = max(in.gia + in.gibx * n.x + in.giby * n.y + in.gibz * n.z, float3(0.0));
+        float3 pa = gi.gi[1].w * max(in.gia + in.gibx * n.x + in.giby * n.y + in.gibz * n.z, float3(0.0));
         giOcc = clamp(luma(pa) / max(luma(amb), 1e-4), 0.0, 1.0);
         amb = pa;
     }
@@ -1389,7 +1610,19 @@ inline const char* kModelMSLPart2 =
     float4 lmS = tex7.sample(s7, in.uv2);
     float3 lm = lmS.rgb * lmS.a * gi.gi[1].w;
     giMode = int(gi.gi[2].w + 0.5);
-    if (giMode == 2) sh = min(sh, tex8.sample(s8, in.uv2).r);
+    float3 bakedDir = float3(0.0);
+    float bakedWeight = 0.0;
+    if (giMode == 2 || gi.gi[0].w > 0.5) {
+        float4 aux = tex8.sample(s8, in.uv2);
+        if (giMode == 2) sh = min(sh, aux.r);
+        if (gi.gi[0].w > 0.5) {
+            float3 moment = (aux.gba * 255.0 - 128.0) / 127.0;
+            bakedWeight = min(length(moment), 1.0);
+            bakedDir = moment / max(length(moment), 0.0001);
+            float ratio = (1.0 + dot(n,bakedDir)) / max(1.0 + dot(shadowNormal,bakedDir), 0.25);
+            lm *= mix(1.0, clamp(ratio,0.0,2.0), bakedWeight);
+        }
+    }
     giOcc = clamp(luma(lm) / max(luma(amb), 1e-4), 0.0, 1.0);
     amb = lm;
 #endif
@@ -1415,21 +1648,22 @@ inline const char* kModelMSLPart2 =
     float3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);
     float3 spec = D * vis * F * ndl * 3.14159265;
     float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022), c1 = float4(1.0, 0.0425, 1.04, -0.04);
-    float4 r = rough * c0 + c1;
+    float envRough = vividSkin ? max(rough, 0.65) : rough;   // VIVID skin: blurred sheen (GLSL note)
+    float4 r = envRough * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
     float2 AB = float2(-1.04, 1.04) * a004 + r.zw;
     float3 R = reflect(-V, n);
-    float3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, rough);
+    float3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, envRough);
 #if defined(AIVERSE_MODEL_ENVIRONMENT)
     // GGX prefilter bands use perceptual roughness (0, 1/3, 2/3, 1).
-    float band=clamp(rough,0.0f,1.0f)*3.0f,lo=floor(band);
+    float band=clamp(envRough,0.0f,1.0f)*3.0f,lo=floor(band);
     env=mix(environmentBand(tex13,s13,environment,R,lo),environmentBand(tex13,s13,environment,R,min(lo+1.0f,3.0f)),fract(band))*ambientVisibility;
-    AB=environmentBrdf(tex13,s13,ndv,rough,AB);
+    AB=environmentBrdf(tex13,s13,ndv,envRough,AB);
 #endif
 #if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR)
     // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
     float probeTotal;
-    float3 probeSpec = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, rough, probeTotal);
+    float3 probeSpec = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, envRough, probeTotal);
     if (probeTotal > 0.0) {
         // GLSL twin: probe specular normalized by the local diffuse light, never brightened.
         float probeN; float3 probeDiffuse = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, n, 1.0, probeN);
@@ -1443,6 +1677,15 @@ inline const char* kModelMSLPart2 =
 #endif
     float3 ambSpec = env * (F0 * AB.x + AB.y);
 #endif
+#if defined(LIGHTMAP)
+    if (bakedWeight > 0.01) {
+        float3 hBaked = bakedDir + V;
+        float nh = max(dot(n,hBaked) / max(length(hBaked),0.0001),0.0);
+        float gloss = 1.0 - rough;
+        ambSpec += F0 * lm * (bakedWeight * gloss * max(dot(n,bakedDir),0.0)
+            * pow(min(nh,1.0), 2.0 + 126.0*gloss*gloss));
+    }
+#endif
     float3 direct = sun * ndl * sh;
     if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;
 #if defined(LIGHTMAP)
@@ -1453,7 +1696,7 @@ inline const char* kModelMSLPart2 =
 #else
     ambSpec *= giOcc;
 #endif
-    float3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
+    col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;
 #if defined(DYNAMIC_GI)
     col += diff * dynamicGiAt(DYNAMIC_GI_TEXTURE,dgi,in.wpos,n) * ao;
 #endif
@@ -1519,9 +1762,15 @@ inline const char* kModelMSLPart2 =
         if (m.eyeOptics.z > 0.0) {
             // A smooth wet dielectric coat over a diffuse iris, not a broad
             // specular lobe added to the existing PBR lobe twice.
-            float exponent = mix(90.0, 220.0, tear) * mix(1.3, 0.8, rough);
+            // Add pixel variance to the wet film before normalizing its lobe.
+            // Beyond the limbus the uneven conjunctiva spreads the tear
+            // reflection. A wider normalized lobe avoids a second hard glint.
+            // eyeR stays negative on the low quality path.
+            float conjunctiva = smoothstep(0.68, 1.10, eyeR);
+            float filmPower = mix(105.0, 820.0, tear) * mix(1.0, 0.18, rough);
+            filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva);
             float footprint = max(length(dfdx(n)), length(dfdy(n)));
-            exponent = min(exponent, 2.0 / max(0.004, footprint * footprint));
+            float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             float3 coatDs = float3(0.0);
 #if AIVERSE_Q >= 1
@@ -1538,7 +1787,8 @@ inline const char* kModelMSLPart2 =
                     float cone=smoothstep(lu.spot[i].w,lu.col[i].w,dot(-eyeL,lu.spot[i].xyz));
                     attenuation*=cone*cone;
                 }
-                float lobe=pow(max(dot(n,normalize(eyeL+V)),0.0),exponent);
+                float halfLength2=max(dot(eyeL+V,eyeL+V),1e-6);
+                float lobe=pow(clamp(dot(n,eyeL+V)/sqrt(halfLength2),0.0,1.0),exponent);
                 coatDs+=lu.col[i].rgb*(attenuation*lobe*(exponent+8.0)*0.125*max(dot(n,eyeL),0.0));
             }
 #endif
@@ -1553,19 +1803,27 @@ inline const char* kModelMSLPart2 =
                 float2 ed = (in.uv - m.eyeOptics.xy) / m.eyeOptics.z;
                 float3 Lk; float3 Ck = keyLight(lu, tex9, in.wpos, on, Lk);
                 float2 ls = float2(dot(L, ot), dot(L, ob)), lk = float2(dot(Lk, ot), dot(Lk, ob));
-                float iris = smoothstep(1.0f, 0.75f, eyeR) * smoothstep(0.15f, 0.4f, eyeR);
+                float iris = (1.0f - smoothstep(0.75f, 1.0f, eyeR)) * smoothstep(0.15f, 0.4f, eyeR);
                 caustic = (sun * sh * clamp(-dot(ls, ed), 0.0f, 1.0f) * max(dot(on, L), 0.0f) +
                            Ck * clamp(-dot(lk, ed), 0.0f, 1.0f) * max(dot(on, Lk), 0.0f)) * iris * 1.4f;
             }
+            // Suppress the broad direct reflection where conjunctival
+            // microfolds mask the light. Retain the room reflection.
+            float filmVisibility = 1.0 - 0.74 * conjunctiva;
             col = base.rgb * (amb * ao + direct + dd + caustic) * (1.0 - coatFresnel)
-                + (sun * sh * glint + coatDs) * (coatFresnel * 0.55)
-                + coatEnv * coatFresnel * ao
-                + ds * max(coatFresnel, 0.04);   // wet glints of every light (grid lights included), as on the PBR path
+                + (sun * sh * glint + coatDs) * coatFresnel * filmVisibility
+                + coatEnv * coatFresnel * ao;   // finite lights already contributed to coatDs
         }
     } else if (vividHairModel) {   // hair: same lobes as GLSL
         float3 strandT = normalize(in.tan.xyz);
         float width = clamp(m.uv1.w, 0.0f, 1.0f);
         float hairStrength = clamp(m.uv1.z - 2.0f * floor(m.uv1.z * 0.5f), 0.0f, 1.0f);
+        if (m.uv1.z > 5.5) {
+            // Preserve the atlas's longitudinal pigment variation in the
+            // reflection, too. Otherwise an entire ribbon glints uniformly.
+            float fiberLight = smoothstep(0.12f, 0.62f, tb.r);
+            hairStrength *= 0.42 + 0.58 * fiberLight;
+        }
         float3 Lk; float3 Ck = keyLight(lu, tex9, in.wpos, n, Lk);
         col += diff * (sun * sh * (vividHairDiffuse(strandT, n, L) - ndl) + Ck * (vividHairDiffuse(strandT, n, Lk) - max(dot(n, Lk), 0.0f)));
         col += (sun * sh * vividHair(strandT, n, L, V, base.rgb, width) + Ck * vividHair(strandT, n, Lk, V, base.rgb, width)) * hairStrength;
@@ -1581,7 +1839,8 @@ inline const char* kModelMSLPart2 =
         float ndvGeo = clamp(abs(dot(normalize(in.nrm), V)), 0.0, 1.0);
         col += amb * ao * sheenColor * pow(1.0 - ndvGeo, 4.0) * 0.25;
     }
-    if (m.uv1.y > 0.5 && m.uv1.y < 1.5) col = m.light.w > 0.5 ? base.rgb * (m.uv1.z + m.uv1.w * clamp(dot(normalize(in.nrm), m.light.xyz), 0.0, 1.0)) : base.rgb;
+    } // lit material
+#endif
     uint flashRGB = uint(max(in.lod.w - 1.0, 0.0));
     float3 flashColor = in.lod.w > 0.0 ? float3((flashRGB >> 16u) & 255u, (flashRGB >> 8u) & 255u, flashRGB & 255u) / 255.0 : float3(1.0, 0.85, 0.7);
     col += emis * (1.0 + lu.info.w) + in.team.a * flashColor + edge * float3(1.0, 0.45, 0.12) * 3.0 + in.team.rgb * (in.draw.w * teamW);
@@ -1639,5 +1898,7 @@ fragment void fs_main(VOut in [[stage_in]], constant MU2& m [[buffer(3)]], const
 }
 #endif
 )";
+
+#endif
 
 } // namespace aiverse::render::shaders

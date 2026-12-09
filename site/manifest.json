@@ -2,6 +2,9 @@
   "repo": "https://github.com/chromealex/AIVERSE",
   "repoBlob": "https://github.com/chromealex/AIVERSE/blob/main",
   "media": [
+    "docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-917e18901a75.mp4",
+    "docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-917e18901a75.jpg",
+    "docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-bc85d5b93a00.mp4",
     "docs/images/readme/sponza.jpg",
     "docs/images/readme/city-roads.jpg",
     "docs/images/readme/sponza-light-shafts.png"
@@ -10,7 +13,138 @@
     "repo": "https://github.com/chromealex/AIVERSE-PACKAGES",
     "index": "https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/index.json"
   },
+  "studioPlugins": [
+    {
+      "id": "medical-sdk",
+      "name": "Medical SDK",
+      "repository": "https://github.com/chromealex/AIVERSE-SDK-Medical",
+      "credit": "BodyParts3D © The Database Center for Life Science · CC BY 4.0",
+      "preview": "docs/devlog/media/2026-12-03-build-studio-plugin-manager/medical-cutaway.png"
+    }
+  ],
   "webDemos": {
+    "planet-swell": {
+      "THIRD_PARTY_NOTICES.txt": "3e431f723db8998c2fec7ad710195e47b12dfd554ceba55897cb10aff5a4c289",
+      "index.html": "bb6fead803fdd386f1c2647f987e02106469cff72bcdee5a4c1f51314d25de48",
+      "index.js": "8f24f66af25656b7ea78ac43ce1a39c7981deeb77416e914fb1632efa8058bd3",
+      "index.wasm": "ec80dcbbad5e7b282ca94b6c8721f78cd20438265256d2ac31d87a90747edeea",
+      "viewer.js": "b002d2c9a9eb366c88ae984a0a755c00cfcf16e2f776fe47a875d3cc6f429f21"
+    },
+    "lift-cabin": {
+      "index.data": "cd69a12c17d54f6c5225ab61b62fc59f277b6660819bdd32755ae73b328710c3",
+      "index.html": "71dd43bd944aaa13ac4fc942966373234282186866be3b9b29ecb0ca91de7858",
+      "index.js": "94e9e1f4b232d71c9e5a92c1d09167983ef3b80e7b816aaa4c610b4194a88cd3",
+      "index.wasm": "0ee42431c794e915cde181d6d2acdf7465647585ff19835379037aa1be7121e8"
+    },
+    "ui-model-view": {
+      "index.data": "06e86a37b37ca0eab19881d3bc50c1fa5ff110299aca67ae1588d6dd047171aa",
+      "index.html": "80fcce4120782e7b6cb7764d8e6a82957fe93cdef32b9d0ddeeb4f285f6b26e5",
+      "index.js": "a322d40a2dff2891671e1de5e959ae66d5274bf930d97c28c031f643991521b3",
+      "index.wasm": "d6904be2393325df86e8d1af6829929c9eee5194d64f73734201ec67feb4b6e8"
+    },
+    "construction-preview": {
+      "THIRD_PARTY_NOTICES.txt": "cdf43ea44fca2eb2534756dfd142871c1f58e1b5c1800100c20668ab3233e95e",
+      "apple-touch-icon.png": "0a0dc87a6eb8e8e0d8451bc776ba5602b15ac5e59a73a75d6233ee40521a1700",
+      "favicon-32.png": "3af294b47b560ef72ab5456676e8897feb3ec03d12548384c34eba8dc30c4302",
+      "favicon.ico": "ce2410dc2b4d09ec9451b313b2ad8bc625a23751fce0f875003ac9ea44bbde68",
+      "icons/icon-192.png": "4be172452ba473a21db1455ebcf143b68690beda08c494f99f43f71f73b912fb",
+      "icons/icon-512.png": "8064f684d1cb4960fcde904cb32a094b3e51c823436dd501e932be92de3ed316",
+      "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
+      "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
+      "index.data": "4c9f15c9bc86f188db1091268d5c1a95a124f3ba79f261e271e6e799ecd3c739",
+      "index.html": "ae2c37b332772a1ba1d92f219e85b92071d31cee3c28d72ee5217e0f8f1a4791",
+      "index.js": "10e5154df1559b2757a7b9ea0e603a6d2a910f89990d3089607301bb36de60d2",
+      "index.wasm": "b1c67cc01c9264e7f3e86c79c342767ad4413ae13d61094a2c01bff6a889a5b4",
+      "manifest.webmanifest": "76c529385f295bd47cb02574734f979a2cc1703f8d71b8a5eb6c058a11002762"
+    },
+    "engine-splash": {
+      "index.html": "f00c93879ad8908a492dfbf99622a394dc932dab6c0cae4b63a15d2800c17c45",
+      "index.js": "bc9c91007794d48318d708ca1dc9e89b20e77b84f9777044376798944b1f43e0",
+      "index.wasm": "c80587a8e1149b0144d7b9fc4b41f7ffce37a563ad71213051aa3e2238826426",
+      "splash_engine.png": "7f119a00d80385a70c8f7cc38c00288bb627f676b64d6b79cc4199a9c5fea3e5"
+    },
+    "museum": {
+      "THIRD_PARTY_NOTICES.txt": "476ba386514e7bd922e6769f57efb2d5233b71dfd9f776e62b486d53945be05d",
+      "index.html": "540f428bfc12a313d6d4f010e9ac469507b4eaead83e1afd7d0ed5ac5fefb185",
+      "index.js": "7216cdcf8313fcb4c716ee9e39c0db6d721e19b1363238896b9b14d99732da92",
+      "index.wasm": "ff78a201312986aedb32db21179e8824355df475b91881f5ee65b5e4d72334b1",
+      "isolation.js": "b96aa412fd1c10995b1af81af224b8bdd31e92af7f03e3f30d69c9d0255147c7",
+      "museum-chunks/665c33cd1a110bf5/content.001.rpkc": "1a2255598d64126f3500b3125dd6583f829bc3ffa08b55288505dfd7e28b23e4",
+      "museum-chunks/665c33cd1a110bf5/content.002.rpkc": "c54aba916483acbb9b43f4c7f0da7d9d6f06881a51bae8ec9fdbd1902470ff32",
+      "museum-chunks/665c33cd1a110bf5/content.003.rpkc": "cf50c7f747c838e6c7db65ee0ea044f4727a08b0de77a88cc5d942acac36cdfb",
+      "museum-chunks/665c33cd1a110bf5/content.004.rpkc": "7b29ddd3ca82db39ea02266c46d26eb5f17ba1312e17546d0681290d634448ae",
+      "museum-chunks/665c33cd1a110bf5/content.005.rpkc": "aee57b08b054353a5dda6a30383f04552f362d206685a38e2ddee01b2431824d",
+      "museum-chunks/665c33cd1a110bf5/content.006.rpkc": "1cf0e2d2ffccf512ad853a1bc2543168ee16a36280c3884cc3d60006639a9f70",
+      "museum-chunks/665c33cd1a110bf5/content.007.rpkc": "a23bce3999b4dcdd44c28397df1bf58e50b037dba90c91a76953aa747d15d2e6",
+      "museum-chunks/665c33cd1a110bf5/content.008.rpkc": "3e416db7fabf72d81c8d3e0b5267eacceb051856745020ab8404de498f2c4608",
+      "museum-chunks/665c33cd1a110bf5/content.009.rpkc": "cd1b860482a496eed4bb64404d6405e828ee81e7985e403e025fdde110d94c57",
+      "museum-chunks/665c33cd1a110bf5/content.010.rpkc": "15b84dc1636ca2961607c80917a4cd488308b4300caae01e33d01ecf65430854",
+      "museum-chunks/665c33cd1a110bf5/content.011.rpkc": "a80a81ac95ae350a4eeff1b8b3b39025fed83b2b47e74ccf8532604162619673",
+      "museum-chunks/665c33cd1a110bf5/content.012.rpkc": "af30bada66a74d2f429040bb143466df36dce325ecc14ee046499152244975ae",
+      "museum-chunks/665c33cd1a110bf5/content.013.rpkc": "d72bc9f1245417e74651fac37c04e443e4c913d9a9b4a1cd740a927e7f8f4e37",
+      "museum-chunks/665c33cd1a110bf5/content.014.rpkc": "53bb17f0292ea2cbfa785d1f6968245c37f31e7e6cc348cb3155ecbab54654cf",
+      "museum-chunks/665c33cd1a110bf5/content.015.rpkc": "9352acbdaf0ee25d8f22481752599ca7f0dcb6e9ef3f86399088103602219fcd",
+      "museum-chunks/665c33cd1a110bf5/content.016.rpkc": "730342c41751c0d38b9fdbe24a8222f9ae655e6b5d4ba721471bea49e7a68026",
+      "museum-chunks/665c33cd1a110bf5/content.017.rpkc": "d8c52b73567bee0f65792f53e3e7532292ab3ac4bf21107ad131a809644f1150",
+      "museum-chunks/665c33cd1a110bf5/content.018.rpkc": "13f36c6f5d44d54a08ad105974b0335a6ff9f8e241c7895bf1c04f745cc7f3b0",
+      "museum-chunks/665c33cd1a110bf5/content.019.rpkc": "64e1f361af66408d23b2a8b5b65a0999f5977577f60874ed0c4f135682e18f28",
+      "museum-chunks/665c33cd1a110bf5/content.020.rpkc": "76b1f0c9acee2e2844c86ed221ec45fe7831513396304b7e1db2dae549037297",
+      "museum-chunks/665c33cd1a110bf5/content.021.rpkc": "6d9a72cd9d9c88da36d5847e53c7919a9f3e0f11134ff99cfc4acc8c40726b50",
+      "museum-chunks/665c33cd1a110bf5/content.022.rpkc": "fac9f7fc58614941c524160052e70de96c4fb39c86a8afe73797fa763be07424",
+      "museum-chunks/665c33cd1a110bf5/content.023.rpkc": "8e7aa9170c5448bb845087ca902fda6c574e4558b671b1bfb81c956e9b531ced",
+      "museum-chunks/665c33cd1a110bf5/content.024.rpkc": "dc2a7f55c2fd872b53603101746d67cb5768a1805575952741865d1ee27f1b5e",
+      "museum-chunks/665c33cd1a110bf5/content.025.rpkc": "a01d24ea94bcc0ce94f1b2c15b63b22b437d98d4a2495a32f3b782f207b51851",
+      "museum-chunks/665c33cd1a110bf5/content.026.rpkc": "5635a4be573f0bb72fe89e67e382155356a49b64dba2f96e038848a738041f7a",
+      "museum-chunks/665c33cd1a110bf5/content.027.rpkc": "1ce819bd35eedbd97d1ae12557ee4cab6a49e5cffe097d57797ea92d93fe1df6",
+      "museum-chunks/665c33cd1a110bf5/content.028.rpkc": "8f62bc4683cc1ce5fd6348d74aed7d7fef4febdfb5761638dd798f7c4f1abbe3",
+      "museum-chunks/665c33cd1a110bf5/content.029.rpkc": "a60872ec2c2cb01ec645cf1064d4851e773fe09a7398a351317de59db7d201a0",
+      "museum-chunks/665c33cd1a110bf5/content.030.rpkc": "5d5fa38d2df35386368c3ae21ac0140d0fe4cb7e3a5240017b762d000ab4cb31",
+      "museum-chunks/665c33cd1a110bf5/content.031.rpkc": "9ac5f1ffa6495aebbf34c6014a1bc2ab5858f688da5cc25c8a6d3927e9e4601d",
+      "museum-chunks/665c33cd1a110bf5/content.032.rpkc": "e682fd0a62e244d0ed64f9896304dd57404c9ca3318c21a2b10cd94fe11b50af",
+      "museum-chunks/665c33cd1a110bf5/content.033.rpkc": "ea69534a8824b4d979cb35ef407b0f4de48a22abfeeb6c77e1b83be93e8cfb44",
+      "museum-chunks/665c33cd1a110bf5/content.034.rpkc": "913ffc0815949712f553a42ac5878722c129b5f1a4b41744f25f5bdb21c11241",
+      "museum-chunks/665c33cd1a110bf5/content.035.rpkc": "d50f2027470b029a1cfce0a691567ac4ef1b1407085185e97a20dc829a8d9377",
+      "museum-chunks/665c33cd1a110bf5/content.036.rpkc": "ac6008aef226728cdb6ac2b14a244763270486fcb80e101f3ddb1011d7d411f3",
+      "museum-chunks/665c33cd1a110bf5/content.037.rpkc": "0533d22974c7b8f6ee0497b0e90bb656dc8559eafde9dfe42ba107c15b80fe8f",
+      "museum-chunks/665c33cd1a110bf5/content.038.rpkc": "d7c1e22499f90cf9bafcef54eda99dbb10dce9a3c45c201944c13536207f0fd8",
+      "museum-chunks/665c33cd1a110bf5/content.039.rpkc": "daae845a4607b5ab7c9c6b7e86b987e90f38baf859e4ea114f95925321c0c5f1",
+      "museum-chunks/665c33cd1a110bf5/content.040.rpkc": "4e439d4f3ed5fd6a48a783e02b18004e503882bf59bdbc2db701b6afefe69b56",
+      "museum-chunks/665c33cd1a110bf5/content.041.rpkc": "a55762080a69e7e531cdb55ff7c495e79c41ec191460ebc47b13711961f80047",
+      "museum-chunks/665c33cd1a110bf5/content.042.rpkc": "3fcb913ed51810424ab07773a1005f75f07de314b53c681f92cc7af05616e752",
+      "start.js": "daf92718b3ad2a58b84bbc291b24a85fbe2269fe9072f9be1f1a3a7448318698",
+      "startup/09790a5c1dc259f2be034091cb1fa033233a93c8ea4cf26c1d29eb2f44b46c8c.bin": "09790a5c1dc259f2be034091cb1fa033233a93c8ea4cf26c1d29eb2f44b46c8c",
+      "startup/15a0ff30157f738ccafb76ffc16c09bfd03e4151506dec0977002c708bfac6e0.bin": "15a0ff30157f738ccafb76ffc16c09bfd03e4151506dec0977002c708bfac6e0",
+      "startup/15a8708a49591963dfc4dea1d4f5b4349a19c4ddc95ad17b1fcda330fc625508.bin": "15a8708a49591963dfc4dea1d4f5b4349a19c4ddc95ad17b1fcda330fc625508",
+      "startup/32c177e510f73ca88eae356b8cd572057ca5fa5aa35e2a7369ccfc7dd5831ed6.bin": "32c177e510f73ca88eae356b8cd572057ca5fa5aa35e2a7369ccfc7dd5831ed6",
+      "startup/3be6bf83ed04adea8ebb0b021aa519cbc1655f776e48ae2b1f08cf5ab08d3a32.bin": "3be6bf83ed04adea8ebb0b021aa519cbc1655f776e48ae2b1f08cf5ab08d3a32",
+      "startup/3c3f08c59b1582a174c5a5e2142af34462d7e8203cc516b8bc639f497bb10cb8.bin": "3c3f08c59b1582a174c5a5e2142af34462d7e8203cc516b8bc639f497bb10cb8",
+      "startup/4517db0f872e255a8d891b144c6c40f7707afe781884fd2497a7241d13a8a0e6.bin": "4517db0f872e255a8d891b144c6c40f7707afe781884fd2497a7241d13a8a0e6",
+      "startup/49457b438063b949455811c9c29f408d90927709e39005b9f5e476efda1fdfbc.bin": "49457b438063b949455811c9c29f408d90927709e39005b9f5e476efda1fdfbc",
+      "startup/4fc6fc751f0b8b1352c87353e7af2044bc4c27f186f7f622056747c4f53d458c.bin": "4fc6fc751f0b8b1352c87353e7af2044bc4c27f186f7f622056747c4f53d458c",
+      "startup/5a11d2cdcc96c0bd5afc58d2976a45a72c08b9bc3ce43478f99e0355303055a9.bin": "5a11d2cdcc96c0bd5afc58d2976a45a72c08b9bc3ce43478f99e0355303055a9",
+      "startup/6e5ef116ef6cd416d242643035d9f2f520b3ed53643881e45bdcf989bd758d9c.bin": "6e5ef116ef6cd416d242643035d9f2f520b3ed53643881e45bdcf989bd758d9c",
+      "startup/6f8d325c1c82571fa1f10c35c01a736687477c4faedfe2078df93e952179a9a2.bin": "6f8d325c1c82571fa1f10c35c01a736687477c4faedfe2078df93e952179a9a2",
+      "startup/81a8eac860c305a097274a12208c5624bba6e5b76faf97ddb9b41e1231753d52.bin": "81a8eac860c305a097274a12208c5624bba6e5b76faf97ddb9b41e1231753d52",
+      "startup/91bf8202454bd9cb3d7001502741613da918e780f1dcd4f5cbc0fbd4c814ada5.bin": "91bf8202454bd9cb3d7001502741613da918e780f1dcd4f5cbc0fbd4c814ada5",
+      "startup/95970a1fbb693a6d05ae344b09b12e8938206e4c0bf57c2af690d5c2f972258e.bin": "95970a1fbb693a6d05ae344b09b12e8938206e4c0bf57c2af690d5c2f972258e",
+      "startup/9a77093b70af504fc7a55d5f04c664643d6fc7e1ca0a2d8c4d9df7fea18b1d4e.bin": "9a77093b70af504fc7a55d5f04c664643d6fc7e1ca0a2d8c4d9df7fea18b1d4e",
+      "startup/a7b0f395b3e7c96264cfdfdf9397cc9851bc06bb29d16c305f98c4a00f0a36d3.bin": "a7b0f395b3e7c96264cfdfdf9397cc9851bc06bb29d16c305f98c4a00f0a36d3",
+      "startup/ad7a2bd8c71f654585932c00446fc80292c5f3552240f0ff120da9a0053c3626.bin": "ad7a2bd8c71f654585932c00446fc80292c5f3552240f0ff120da9a0053c3626",
+      "startup/b2c897e4ab3563e8a6f68461744ad16622e37b0d8b8bc3c55a84889378ecf293.bin": "b2c897e4ab3563e8a6f68461744ad16622e37b0d8b8bc3c55a84889378ecf293",
+      "startup/b2c90dcef2425be22adb1699574f8d87fdf7a1d5c29a0e8314594d68d4ba1809.bin": "b2c90dcef2425be22adb1699574f8d87fdf7a1d5c29a0e8314594d68d4ba1809",
+      "startup/becc75a88542c67a92a0d45cda543619ace3baf26ecdf59b8106b483d3128922.bin": "becc75a88542c67a92a0d45cda543619ace3baf26ecdf59b8106b483d3128922",
+      "startup/c543fb4e8da75c95085c097874a612f542fbde8800c3e57c8c245fa16475b1b9.bin": "c543fb4e8da75c95085c097874a612f542fbde8800c3e57c8c245fa16475b1b9",
+      "startup/cdad43ff9e6508fe4e857c7538b240612e55541cc7832c7de7b832745c6238fb.bin": "cdad43ff9e6508fe4e857c7538b240612e55541cc7832c7de7b832745c6238fb",
+      "startup/cddfe2865d8ebc8dda654c4e604a58c6b7343d80093f1d9300f38c90c6d32818.bin": "cddfe2865d8ebc8dda654c4e604a58c6b7343d80093f1d9300f38c90c6d32818",
+      "startup/d33070b5ccb9d4b0010cfa4c95fa539973e41f91417a0d3d72096824cd3e9621.bin": "d33070b5ccb9d4b0010cfa4c95fa539973e41f91417a0d3d72096824cd3e9621",
+      "startup/d8f115288c8bf8a7372a7aa96b4649ccf9db3cc574491e3b5d881fafd5baa378.bin": "d8f115288c8bf8a7372a7aa96b4649ccf9db3cc574491e3b5d881fafd5baa378",
+      "startup/e7591a0d065723245c5f2228bb3e55b5b3a142a37b6080cbe39804a3e056d519.bin": "e7591a0d065723245c5f2228bb3e55b5b3a142a37b6080cbe39804a3e056d519",
+      "startup/e7c553bd3b97859079e399e85738acde6852490916144a5e0b35d6d30fa90f82.bin": "e7c553bd3b97859079e399e85738acde6852490916144a5e0b35d6d30fa90f82",
+      "startup/f3e2d7b827ab8b2f332b3c0f819e137203995ea0a95314ffe849504e14405a3b.bin": "f3e2d7b827ab8b2f332b3c0f819e137203995ea0a95314ffe849504e14405a3b",
+      "startup/f7084f27714efab628e5e686838748d735a793166735ff3885e62e7a6a93434d.bin": "f7084f27714efab628e5e686838748d735a793166735ff3885e62e7a6a93434d",
+      "startup/fc37acf34dc9b188cbe4d095ec52b50edd1ec75c801733e1fd3126811450114a.bin": "fc37acf34dc9b188cbe4d095ec52b50edd1ec75c801733e1fd3126811450114a",
+      "startup.json": "4b69289fed675cb79201e223a263a049cb9c35545a4067639384a532c60e4342"
+    },
     "projectile-impact-height": {
       "THIRD_PARTY_NOTICES.txt": "3d1852ca87ce3c062bafac247700902c5809b1539ae5210cb582db515a6e93ae",
       "apple-touch-icon.png": "0a0dc87a6eb8e8e0d8451bc776ba5602b15ac5e59a73a75d6233ee40521a1700",
@@ -30,7 +164,7 @@
       "size-report.txt": "c3b7fdc90adaefb6e91ae65f794ef938ac27b3bd66ee0757eef0b3d4ca1bbcd5"
     },
     "selection-targeting": {
-      "THIRD_PARTY_NOTICES.txt": "3d1852ca87ce3c062bafac247700902c5809b1539ae5210cb582db515a6e93ae",
+      "THIRD_PARTY_NOTICES.txt": "cdf43ea44fca2eb2534756dfd142871c1f58e1b5c1800100c20668ab3233e95e",
       "apple-touch-icon.png": "0a0dc87a6eb8e8e0d8451bc776ba5602b15ac5e59a73a75d6233ee40521a1700",
       "branding-head.html": "c41c893c1db69ae7d9c04259d86eaff672e25ce03ca3f2cb2c690f52a356d845",
       "favicon-32.png": "3af294b47b560ef72ab5456676e8897feb3ec03d12548384c34eba8dc30c4302",
@@ -39,16 +173,16 @@
       "icons/icon-512.png": "8064f684d1cb4960fcde904cb32a094b3e51c823436dd501e932be92de3ed316",
       "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
       "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
-      "index.data": "e5380b28f39e9ddaa903a2098c76fbbbf16fe5d9cf5670621dfbf5ce2c7830ef",
-      "index.html": "ca3fe12e31140f7d9b0999d671263bd17af5937dfa8b477df829c77b2b1be01d",
-      "index.js": "4c2ea2cd3c57b416314ad8616045b1d564e36c96caf833417fcc9ecfd94dc253",
-      "index.wasm": "7700fea0b601b142945f1a16e5fb40607ed113abbf904cf419ef59af3b8a67a6",
+      "index.data": "f669a8f79cbe27d867c19747f2fee1e9b5508212aa9d3045e778520adb14d0ef",
+      "index.html": "d2102311a95ce4ed2bd1fb277561ebc2b89c1a29e4277903df67c7e40a12d934",
+      "index.js": "d5c3387f71cd57068bc42c31bc89743be9b6d8d2b7e59908aef02d9d60e8a9fc",
+      "index.wasm": "3fa74aa6177761e0426e661237155897d2f058adad342eeefea6ea4aedfb4d70",
       "manifest.webmanifest": "b76d2ef140958f5dad30be1129f8aaef4b1acf5241e4cdfc42fd5d706c120166",
-      "size-report.json": "21a4d9ca52e2d74bbf7857a33915496b23166846284be7ebad92e43dca63864c",
-      "size-report.txt": "8aeee6f756bca6a3b95cc240e734564b3b5a60f246d90e3ed49e463c005b114e"
+      "size-report.json": "54757a57b7dac869ba793d60ca5bc28a6978aeaf25dc6934b6b1b8d94705516b",
+      "size-report.txt": "bd092dc6654434a554ef37e023fd5dab53ea107386e11af0ad0c8e053589953d"
     },
     "order-upgrade": {
-      "THIRD_PARTY_NOTICES.txt": "3d1852ca87ce3c062bafac247700902c5809b1539ae5210cb582db515a6e93ae",
+      "THIRD_PARTY_NOTICES.txt": "cdf43ea44fca2eb2534756dfd142871c1f58e1b5c1800100c20668ab3233e95e",
       "apple-touch-icon.png": "0a0dc87a6eb8e8e0d8451bc776ba5602b15ac5e59a73a75d6233ee40521a1700",
       "branding-head.html": "c41c893c1db69ae7d9c04259d86eaff672e25ce03ca3f2cb2c690f52a356d845",
       "favicon-32.png": "3af294b47b560ef72ab5456676e8897feb3ec03d12548384c34eba8dc30c4302",
@@ -57,13 +191,13 @@
       "icons/icon-512.png": "8064f684d1cb4960fcde904cb32a094b3e51c823436dd501e932be92de3ed316",
       "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
       "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
-      "index.data": "7e9de87f682b293f6eec8bdd5bfbde0c10632eecf69b67145998af4fe3b10027",
-      "index.html": "5b3b87b0ed82f94b0b19bfa938c75713c7c6dccd5cf0f3f0de44c7b79ce88fdb",
-      "index.js": "3110c6df24a3a84a00e38fc3543035a8a40087b61b5731901d21bf80ab079286",
-      "index.wasm": "8929057c41c9d2dd1499bfdcd5588d8d7aeec4f5cb3e61f9fea91c04174725af",
+      "index.data": "06a7b4e009c1b113de131749ab58ffb63d5edf67ff75e21704fd41dda54d1cc6",
+      "index.html": "86bbd1db0c0b153bdd33bff435a068afc9b9e6d958167bb82be43a3def4f1cf3",
+      "index.js": "6569c520447128098f75f973c728c7fca6dbeb523408842afed11ecd66c8dfa8",
+      "index.wasm": "d76fb47f9bda96d48bcb32e2c3bcf41b58581ba6df24fd384cb6c43c775836c3",
       "manifest.webmanifest": "325d38637c352a96167869db93bb42a6beb16a528aa8de16d7d732a480392c94",
-      "size-report.json": "08200fe835c7303cafd73a99394a8d839be5e1538436c3f10bb9e8ad06395d37",
-      "size-report.txt": "ac9651f3556404a80760f0f63b2e985f2aca4148b813824f9d4b0bfb4385aa10"
+      "size-report.json": "74df7132c0c899eca34b7feef3eb3c7ba7d0090999bd49435846e846c4d23f6b",
+      "size-report.txt": "6a6c7275127fac6735a0a56e2a27b25a9a0373b1bf940fad1c5da6c02eeefad6"
     },
     "client-command-controls": {
       "THIRD_PARTY_NOTICES.txt": "cdf43ea44fca2eb2534756dfd142871c1f58e1b5c1800100c20668ab3233e95e",
@@ -136,6 +270,56 @@
       "manifest.webmanifest": "7ac5afc51829bbfe1fada9f739bde9d37d497ba39b80a621e97c62061c3ab7ee",
       "size-report.json": "30cd0d7076663c9e3b50684c4b168d827ff4da12644d557d9a792b1f4445926d",
       "size-report.txt": "017b99465e418050ba80f6e095c6e7c65f2062224f7bcca870af22418f99c308"
+    },
+    "macro-materials": {
+      "THIRD_PARTY_NOTICES.txt": "7b3ced92ede34cc0c6fa442044b264818a66eb467e9361fecac7d329367b77e9",
+      "engine.js": "a62e69d123bcc6a1cd6b84b499385b43d9250c17ca8d46f99075c10dc923319c",
+      "engine.wasm": "6600dbcb54474bcc80fb09ff451163b73206d28111a1d221c26984d2bc10158b",
+      "index.html": "dc636458acfee3d138f6a45371287def42fc9eecbcae4f5708fe906d93c2f4ea",
+      "viewer.js": "ecda945ed69767a35588a101e1d52033acbf2eddf4a8293a4ecf654ee6365d63"
+    },
+    "physical-sky-night": {
+      "THIRD_PARTY_NOTICES.txt": "7b3ced92ede34cc0c6fa442044b264818a66eb467e9361fecac7d329367b77e9",
+      "engine.js": "de79d15b6da8ca49ecb11b02f4ef0ef38f173311c86fcf20de67ebed697d70b2",
+      "engine.wasm": "8aae915662595dd5db084c1bd2b7bd96ba8282af983257aec4a000d686632441",
+      "index.html": "3572d0cb24db0b2c3187431c4412a9968a54f0c9ac8a1ba504d787417da0bf54",
+      "viewer.js": "52680d3514d4b70ee9bf112eee0cfb1cc28d68171ca77c6bce3b5a09eb5b59f4"
+    },
+    "subsurface-leaf": {
+      "index.html": "6ce75ad9c9e003cb0372248ee595da1811bb619f3ab1e1d7a98494b770aa462e",
+      "leaf.frag": "fbacdc5274b7e7d4e4802411c8a7e7076238cc94011534c629240b2fce2cae9f",
+      "normal.png": "cc66237fed174b5e9f3da68735a9842528c46e4cd8bef6336bf18f91d38390a7",
+      "pigment.png": "9a0ed95377194ba98c7e81f6d647e4772a84de0c0477ac2d7260d43a6c70fa7a",
+      "thickness.png": "f426fdda2a548fdb05a22cacb97b117fb4a5accb18c6f9e68d5ce144e7c14e8b",
+      "viewer.js": "92a957d460c44a258a0e87333ff67147e4bf7e646061f3be9a8bd55fcd04568c"
+    },
+    "arbor-bark": {
+      "albedo.png": "4ae4921c89efa44e39314ee9ca304c787d53df20e46029867234f78e7b6c775b",
+      "height.png": "3ce1b996e4252e99288742b6066042d9766ec016d232f9c7da9f7002607f7439",
+      "index.html": "37e530be42e65c7534dd28fd9815d7b3425d8d2522ab1fc598aa5de9a200898a",
+      "normal.png": "c6ea371b8a2d125c88724b90c9ea482c9b3d375cc437766e4064608c8e4701cb",
+      "surface.json": "a80a3c9f9282b83f3da0df9b170b417d5215b1e729b86e79e8b6b5d4c3b22ccf",
+      "viewer.js": "f8151afc594d92dd8d82cb4b81590a3be343b05d2a5ef626e5bed7b4a9db0740"
+    },
+    "geometry-clipmap": {
+      "THIRD_PARTY_NOTICES.txt": "7b3ced92ede34cc0c6fa442044b264818a66eb467e9361fecac7d329367b77e9",
+      "engine.js": "06f9f834662e544e0b4db2b15f112c7f209e6fee2289cb0ddd58861c9bf26a49",
+      "engine.wasm": "46ed666535f8a3ed122935bfc4828dea0d5d782d78338a5716dcb295b4eb20a0",
+      "index.html": "b258a2970979b33c4561b3249302bf299be483d8824af99431f291e15674f878",
+      "viewer.js": "c0ad5b5dab7b6b1e393956f00da9ad7e7181ee690203bc42bc077c7e244644da"
+    },
+    "arbor-shoot": {
+      "index.html": "5a86f27f0e9dcbbd68c1b1f94af397a92e2dc37b3382b1f4c9b4e0641f30d4e5",
+      "map-18.jpg": "268e33451ea224eb48dd58bf2ca5ac3d612ecff1dba797fb28189264c31e4093",
+      "map-23.jpg": "d9ede331ca859c543599df49d5af4ff402298758beeeacf25b8cdcbfa5903763",
+      "map-28.jpg": "b639a342a3eefdf75875f47303e0c324be193dd3a4563393345c3e984790fcb3",
+      "map-33.jpg": "c6b6b75d79311c55ccec8ab7cc71f3fa65352278bb1611464ca75e4ca7b846cc",
+      "map-37.jpg": "f8f78f3a202701a382e50edb444193f67a5bcced5ec94706d896da527ebd2a4b",
+      "map-41.jpg": "c0beada817f0ed877f59c8e5fa6706a20e2a15a0c574079dd29e396e48029bbc",
+      "map-45.jpg": "0efe4b807d9c2a1238e3dfef50c52184f1577b8129f8fe576b402d05245dd24b",
+      "shoot.bin": "51504e1fed7ba89d1726fd633973279e826fa0e3512625db52c8eef722063d18",
+      "shoot.json": "91e60aedf21a4d7e8170cc5828a3d52455934d50121de337b4eef95924d1dd09",
+      "viewer.js": "ee55f94f32a6820b662d4acfa838db628d9a3a7a122e28146f84792c015a7af1"
     }
   }
 }

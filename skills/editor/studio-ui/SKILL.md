@@ -59,6 +59,10 @@ Use only `--au-*` tokens for new colors, spacing, radii, typography, focus and h
 - ECS components and scene object data shown in Inspector must come from real native editor/runtime sources. Unknown/unimplemented UI displays a truthful state instead of invented components.
 - Preserve safe typed bridge APIs and existing actions. No browser-side direct project-file writes, arbitrary shell calls, unsafe JSON writes or new ImGui UI.
 
+## Independent native preview panels
+
+For independent 3D windows use `apps/studio-web/src/components/NativePreviewViewport.tsx` and the existing editor-extension recipe (`skills/workflow/aiverse-editor-extension/SKILL.md`). See `docs/studio-preview-sessions.md`. This explicit private offscreen Scene snapshot path transports genuine native GPU captures for secondary panels, not a replacement for the main native drawable or a 60 FPS claim. Keep session, camera, selected object and lifecycle private to the panel. No mock images or main-Scene camera mutation. External package-view mounting is not complete.
+
 ## World Persistence panel (W1.26b)
 
 Panel ID `panel: world_persistence`, implementation `apps/studio-web/src/panels/WorldPersistencePanel.tsx`, uses the shared UI kit and typed `StudioWorldOps` DTOs via `studio.op`. Check actual `studio.ops` discovery; do not fabricate saves in browser mocks. Backend dependency: Open World branch feature/aiv20261123_open_world_audit (W1.26a, 72560879). Integrate both branches before native acceptance.
@@ -198,6 +202,18 @@ Mixed replacement Undo/Redo accepts glTF/GLB local buffer/image URIs only if the
 
 ## Projected local model dependencies (S6f.3.4b.2a)
 Supersedes the stable-only version boundary above: resolve local glTF/GLB resource slots at every complete logical step using virtual live GUIDs and physical payload occupancy. Same model bytes must keep the same target GUID as their owner and resources relocate. Unmanaged incoming references, unsupported model formats, extensions, nested endpoints and mixed URI rewrites remain fenced. Existing journal v3 is unchanged.
+
+## Model version and containing folder
+
+In History → Assets, use Undo model and folder or Redo model and folder for
+two adjacent entries affecting one glTF/GLB version and its containing folder.
+Inspect `studio_owner_history` and use `studio_owner_history_step` with scope
+`assets`, the advertised direction (`undoModelFolder` or `redoModelFolder`),
+`modelFolder: true`, exact expectedProject and expectedVersion, and confirmation.
+Omitting modelFolder keeps single-step behavior. The underlying mixed planner
+also handles a nested texture settings edit in coordinated history. If other
+files have changed, refresh and inspect them before retrying. Directory deletion,
+arbitrary nested moves and repairs against a recovery-slot model stay separate.
 
 ## Mixed typed URI replay (S6f.3.4b.2b)
 Supersedes the previous mixed URI fence for recorded glTF/GLB repairs: resolve physical owners before relocating; compose exact byte snapshots and verify directional digests and unchanged non-URI JSON. Streamed GLB tails retain exact digest/length. Per-slot target GUIDs must remain unchanged for repaired owners. Other repair formats, unknown extensions, nested endpoints and model edits crossing physical Trash boundaries are still fenced. Journal v3 and existing MCP action are reused.

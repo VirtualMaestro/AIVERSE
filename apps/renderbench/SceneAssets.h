@@ -6,6 +6,7 @@
 #include "engine/render/graph/ShaderGraph.h"
 #include <map>
 #include "ShadowGeometry.h"
+#include "FocusRibbons.h"
 #include "ModelInstances.h"
 #include "engine/render/MeshOcclusionCache.h"
 #include <chrono>
@@ -20,6 +21,8 @@ struct SceneAsset {
     Pose pose;
     std::vector<mat4> world;
     mat4 transform;
+    FocusRibbons ribbons;
+    DetailGrid detailGrid;
     std::vector<ModelInstance> instances;   // entry "instances": several draws of one model
     bool animated=false,lightingCaster=true;
     std::string path, id;             // recipe "path" and optional "id"
@@ -95,8 +98,12 @@ struct SceneAssets {
             std::fprintf(stderr,"material graph: %s <- %s (%zu textures, %d samples)\n",name.c_str(),path.c_str(),program->textures.size(),program->samples);
         }
     }
-    void load(gfx::Device& d,const Json& config,Json& warnings,Json& notes,bool bakeShadows=false) {
-        for(const auto& entry:config["models"].items()) {
+    // Loads config "models" [first, first + count) and, once the last model is in, the recipe point lights:
+    // a loading screen calls it one model per frame (Bench::initStep), everything else in one call.
+    void load(gfx::Device& d,const Json& config,Json& warnings,Json& notes,bool bakeShadows=false,size_t first=0,size_t count=size_t(-1)) {
+        const size_t modelCount=config["models"].size(),stop=count>=modelCount-std::min(first,modelCount)?modelCount:first+count;
+        for(size_t index=first;index<stop;++index) {
+            const Json& entry=config["models"][index];
             const std::string path=entry.getStr("path");
             std::vector<std::string> problems;
             // FBX archives keep textures in a separate directory. A declared search root is
@@ -112,6 +119,7 @@ struct SceneAssets {
                 float3{float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1)),float(entry["scale"].toDouble(1))};
             a.transform=mat4::translate(vector3(entry["translation"]))*mat4::scale(scale);
             a.instances=parseModelInstances(entry,scale);
+            a.detailGrid.read(entry);
             std::string source;Json gltf;
             if(std::filesystem::path(path).extension()==".gltf"&&read(path,source))gltf=Json::parse(source);
             for(const auto& problem:problems) {
@@ -205,9 +213,19 @@ struct SceneAssets {
                 if(a.instances.empty())appendCollisionGeometry(collisionGeometry,*a.model,a.transform);
                 else for(const auto& i:a.instances)appendCollisionGeometry(collisionGeometry,*a.model,i.world);
             }
+            if(entry.getBool("focusRibbons",false)){
+                if(a.animated || !a.instances.empty() || a.detailGrid.step)
+                    throw std::runtime_error("Focus ribbons require a single static draw");
+                float focus=.5f,width=.37f;
+                for(const auto& fx:config["postfx"]["effects"].items())if(fx.getStr("type")=="tiltShift"){
+                    focus=float(fx["focus"].toDouble(focus));width=float(fx["width"].toDouble(width));
+                }
+                a.ribbons.load(*a.model,a.transform,focus,width);
+            }
             if(!uploadModel(d,*a.model,a.animated && (config.has("dynamicGI")||config.has("luma"))))throw std::runtime_error("addon upload failed: "+d.lastError());
             audit.push(item);assets.push_back(std::move(a));
         }
+        if(stop<modelCount)return;   // the rest of the models (and the recipe lights) come with a later call
         // Recipe lights use linear RGB, like glTF punctual lights.
         for(const auto& entry:config["pointLights"].items()) {
             if(!entry["position"].isArray()||entry["position"].size()!=3||!entry["color"].isArray()||entry["color"].size()!=3)
@@ -224,6 +242,9 @@ struct SceneAssets {
             const double shadowResolution=entry["shadowResolution"].toDouble(0);
             if(shadowResolution!=0&&(!std::isfinite(shadowResolution)||shadowResolution<16||shadowResolution>256||std::floor(shadowResolution)!=shadowResolution))
                 throw std::runtime_error("point light shadowResolution must be an integer in 16..256");
+            // Optional area source radius (metres, 0..0.99): softer baked shadows far from their contact (PCSS).
+            light.sourceRadius=float(entry["sourceRadius"].toDouble(0));
+            if(!std::isfinite(light.sourceRadius)||light.sourceRadius<0||light.sourceRadius>=1)throw std::runtime_error("point light sourceRadius must be 0..0.99");
             lights.push_back(light);shadowResolutions.push_back(int(shadowResolution));
         }
         lightOrder.resize(lights.size());for(size_t i=0;i<lights.size();++i)lightOrder[i]=i;
@@ -243,9 +264,16 @@ struct SceneAssets {
         }
         preparedSeconds=seconds;
     }
+    int focusedRibbons=0;
     void draw(Renderer3D& r,float seconds,bool lightEnabled) {
         prepareAnimation(seconds);
+        FocusRibbons::Picks picks{};
+        for(const auto& a:assets)a.ribbons.rank(r.camera(),picks);
+        focusedRibbons=0;
         for(auto& a:assets) {
+            a.ribbons.apply(*a.model,picks);
+            focusedRibbons+=a.ribbons.count;
+            if(a.detailGrid.step){a.detailGrid.draw(r,*a.model);continue;}
             if(!a.animated&&!a.instances.empty()){drawModelInstances(r,*a.model,a.transform,a.instances);continue;}
             ModelDraw md;md.model=a.model.get();md.world=a.transform;
             if(a.animated){md.nodeWorld=&a.world;md.pose=&a.pose;}

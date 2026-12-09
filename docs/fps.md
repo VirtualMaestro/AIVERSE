@@ -152,6 +152,21 @@ crash costs (impact - 8 m/s) x 10 health), and `engine/actor/ActorVehicles.cpp` 
 stepped) like every parked vehicle. FPS save version 10 stores the shared VehicleDrive record. `templates/fps_survival` has ten four-seat cars
 (`rules/vehicles.json`). Test: `typedVehicles` in `tests/fps/tests.cpp`.
 
+Opt-in vehicle contacts (absent: the old behaviour, unchanged bytes):
+- `actor.vehicleCollisions`: `true` or `{"restitution": 0..1}` (default 0.2). Typed vehicles collide with each other
+  (three circles of half the width along a 4 x 2 m body, pushed apart half each, the shared pair rule; crash damage as
+  against walls). Bodies more than 2 m apart in height pass.
+- Surfaces: map `"surfaces": [{"surface": "ice", "min": [x, z], "max": [x, z]}]` (metres, later zones win) and a
+  `"surface"` name on a map collider box (rotated boxes too). Names come from `vehicleTypes.surfaces` (built-ins:
+  asphalt, concrete, wet_asphalt, gravel, dirt, grass, sand, mud, snow, ice). Each wheel takes the zone under it, else
+  the tagged collider under the car (with suspension: under the wheel).
+- A type with `wheeled.suspension` also casts under each wheel: kerbs and steps load single wheels, a wheel over an edge hangs.
+- Drawing (V1 visuals): with a local server (single player, `--listen` host) the client draws a suspended type's body
+  pitched, rolled and lowered (`view::vehicleBodyFrame`) and four wheels at their hubs, each lifted by its spring
+  compression from the step telemetry (`ActorHost::vehicleTelemetry`, a never-saved view cache), so a wheel on a kerb
+  rides on it. A remote client's snapshot has no body state: its cars stay level (wire format unchanged).
+Test: `vehicleContactsAndSurfaces` in `tests/fps/tests.cpp`.
+
 ## Races
 
 A map `"race"` block makes the typed map vehicles race: the shared race capability of every project, documented in
@@ -219,12 +234,27 @@ and hash exactly as before: no locomotion state, no save or network bytes.
 | Grapple (pull or swing) | hold Grapple (middle mouse, **J**, pad LB); release lets go | the view ray up to `grappleMaxLengthMilli`; the hit point is kept while attached |
 | Glide | hold Glide (**Space** held, pad A) while falling | — |
 | Slopes, coyote time, jump buffer | as before | ground normal of the sweep |
+| Ledge | fall past a marked edge, or use Interact. Jump climbs up, Crouch lets go | top of a static box marked `"ledge": true` |
+| Swimming | move to swim, hold Crouch to dive, hold Jump to rise or press it near the surface to jump out | NEREID water depth at the feet |
+
+In Studio, select a box in the scene hierarchy and enable **Box Collider → Allow ledge grab**.
+Save the map. The setting affects movement when the rules include `locomotion`.
+For a file-based example, add `{"id":2,"min":[-2,0,0.35],"max":[2,2.5,3],"ledge":true}` to the map's
+`colliders` array. Use an unused ID and an axis-aligned box without `yaw`. The character can catch
+a top 1.2–2.2 m above the feet by default, within 10 cm of the body along either horizontal axis.
+A nearer solid wall blocks the reach. Set `locomotion.autoLedgeGrab` to `false` to require Interact.
+
+For a 6 × 6 m pool use a map entity with `pos: [0,0]`, a `Transform` component and a
+`NereidWater` component containing `{"kind":"pool","halfExtents":[3,3],"surfaceY":2.5,"bottomY":0}`.
+The same surface in `nereidWater.surfaces` also works. Use one representation per pool.
+Movement samples static authored water, including river grades. It enters swimming at 1.2 m
+and exits below 1 m by default. Wave animation and runtime water edits do not move this boundary.
 
 The server sends each player its own locomotion state (snapshot-delta record kind 5); the client predicts the modes
 with the same motor and reconciles them with the rest of the pose. Saves (version 10) append the per-character state
-only with the block; the checksum includes it only with the block. Not reported by this host yet: ledges, ladders,
-climbable walls, water and one-way colliders (the map format has no tags for them), so those modes stay idle here.
-Tests: `aiverse_fps_tests` (`locomotionModes`: dash, wall run, grapple, save mid-dash, client prediction).
+only with the block; the checksum includes it only with the block. Existing ladder volumes keep their own controls.
+The host still does not report climbable walls or one-way platforms to the mode machine.
+Run `aiverse_fps_tests --locomotion-only` for movement, save and restore, rollback and client prediction.
 
 ## Close combat (opt-in)
 

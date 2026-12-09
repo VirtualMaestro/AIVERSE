@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """AIVERSE website: devlog entries, flagship systems, showcase frame and the static build (stdlib only).
 
-  python3 tools/site/build.py check                      validate docs/devlog
+  python3 tools/site/build.py check [--site DIR]         validate docs/devlog, the shared footer
   python3 tools/site/build.py add --system render --title "..." [--media a.png ...]
   python3 tools/site/build.py build [--out build/site]   site/ + devlog.json + media
   python3 tools/site/build.py publish [--dry-run]         after pushing main: check, build, push gh-pages
@@ -176,6 +176,8 @@ def check_entry(path, systems):
         if not (m.get('caption') or '').strip():
             errors.append(f'{p}: {src}: caption is required')
     for link in e.get('links') or []:
+        if _INTERNAL_NOTE.search(str(link)):
+            errors.append(f'{path.name}: link to internal notes')
         href = link.get('href', '') if isinstance(link, dict) else ''
         if not href.startswith('https://'):
             f = repo_file(href)
@@ -429,7 +431,7 @@ def check_releases():
     return errors
 
 
-from render import (Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
+from render import (public_doc_text, Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
                     release_chip, releases_page, render_page, roadmap_page, showcase_html, system_page,
                     systems_html, core_html, fill_tokens, SITE_LANGS)
 
@@ -437,8 +439,13 @@ LANGS = SITE_LANGS
 DOCS_MANIFEST = SITE / 'docs.json'
 
 
-def cmd_check(_args):
+def cmd_check(args):
     entries, errors = check()
+    _, doc_errors = check_docs()
+    errors += doc_errors
+    errors += check_footer_sources()
+    if getattr(args, 'site', None):
+        errors += check_built_footers(Path(args.site).resolve())
     for err in errors:
         print('error:', err)
     print(f'{len(entries)} entries, {len(errors)} errors')
@@ -486,6 +493,16 @@ def cmd_add(args):
     return 0
 
 
+# Public guides and their translations must be portable between checkouts.
+_LOCAL_PATH = re.compile(r'\bKINGSTON\b|/Volumes/[^/\s]+/|/Users/[\w.-]+/|/private/tmp/')
+
+
+_INTERNAL_NOTE = re.compile(
+    r'AGENTS\.md|`agent-(?!link\b)[a-z0-9_-]+`|(?:owner|владелец):\s*agent-|agent[-_]handoffs?|docs/handoffs?/|handoff\.md|handoff protocol|протокол handoff|'
+    r'каждый ограниченный этап|every bounded implementation stage|do not merge (?:to|into) .?main',
+    re.I)
+
+
 def check_docs():
     errors = []
     manifest = json.loads(DOCS_MANIFEST.read_text(encoding='utf-8'))
@@ -498,13 +515,127 @@ def check_docs():
             f = repo_file(pg.get('source'))
             if f is None or not f.is_file():
                 errors.append(f'site/docs.json: source not found: {pg.get("source")!r}')
+                continue
+            sources = [f]
+            if pg['source'].startswith('docs/'):
+                sources.extend(ROOT / 'docs' / lang / pg['source'][5:] for lang in LANGS)
+            for source in sources:
+                if source.is_file():
+                    text = source.read_text(encoding='utf-8')
+                    markers = re.findall(r'<!-- internal:(start|end) -->', text)
+                    if markers != ['start', 'end'] * (len(markers) // 2):
+                        errors.append(f'{source.relative_to(ROOT)}: unbalanced internal notes')
+                    for line, value in enumerate(public_doc_text(text).splitlines(), 1):
+                        if _INTERNAL_NOTE.search(value):
+                            errors.append(f'{source.relative_to(ROOT)}:{line}: internal instructions in public docs')
+                        if _LOCAL_PATH.search(value):
+                            errors.append(f'{source.relative_to(ROOT)}:{line}: use a portable path in public docs')
+    for home in [SITE / 'index.html', *(SITE / lang / 'index.html' for lang in LANGS)]:
+        if home.is_file() and _INTERNAL_NOTE.search(home.read_text(encoding='utf-8')):
+            errors.append(f'{home.relative_to(ROOT)}: internal instructions on the home page')
     return manifest, errors
+
+
+# ---------------------------------------------------------------- one footer for every page
+# The footer lives in site/_layout.html only. Pages rendered from the layout get it as is; the
+# static pages (index.html, devlog.html in every language) carry FOOTER_MARK inside their
+# <footer class="dark"> (the home page keeps its call to action above it) and the build fills it in.
+FOOTER_RE = re.compile(r'<footer class="dark">\n(.*?)</footer>', re.S)
+FOOTER_MARK = '<!--FOOTER: shared footer of site/_layout.html, filled in by tools/site/build.py-->\n'
+_FOOTER_CTA = re.compile(r'<div class="wrap">\n<div class="cta">.*?</div>\n</div>\n</div>\n', re.S)
+
+
+def shared_footer(layout, ctx, page='index.html'):
+    """The inner HTML of the one site footer in the language of ctx."""
+    m = FOOTER_RE.search(fill_tokens(layout, ctx, page))
+    if not m:
+        sys.exit('site/_layout.html has no <footer class="dark">')
+    return m.group(1)
+
+
+def canonical_footers(layout):
+    footers = {}
+    for lang in LANGS:
+        T = json.loads((SITE / 'i18n' / f'{lang}.json').read_text(encoding='utf-8'))
+        footers[lang] = shared_footer(layout, Ctx(lang, T, LANGS))
+    return footers
+
+
+def check_footer_sources():
+    """Sources: one footer in the layout, every key translated, static pages use the shared one."""
+    errors = []
+    layout = (SITE / '_layout.html').read_text(encoding='utf-8')
+    if len(FOOTER_RE.findall(layout)) != 1:
+        errors.append('site/_layout.html: needs exactly one <footer class="dark">')
+        return errors
+    for lang, foot in canonical_footers(layout).items():
+        if '{{' in foot:
+            errors.append(f'site/i18n/{lang}.json: footer keys missing: '
+                          + ', '.join(sorted(set(re.findall(r'\{\{(\w+)\}\}', foot)))))
+    for lang in LANGS:
+        d = SITE if lang == ROOT_LANG else SITE / lang
+        for name in ('index.html', 'devlog.html'):
+            f = d / name
+            if not f.is_file():
+                continue
+            feet = FOOTER_RE.findall(f.read_text(encoding='utf-8'))
+            rest = _FOOTER_CTA.sub('', feet[0], count=1) if len(feet) == 1 else None
+            if rest != FOOTER_MARK:
+                errors.append(f'{f.relative_to(ROOT)}: the footer must be only the shared one '
+                              f'(<footer class="dark">, optional call to action, {FOOTER_MARK.strip()})')
+    return errors
+
+
+def check_built_footers(out, layout=None):
+    """Every generated page (demos and redirect stubs aside) shows exactly the canonical footer."""
+    footers = canonical_footers(layout or (SITE / '_layout.html').read_text(encoding='utf-8'))
+    errors, seen = [], 0
+    for page in sorted(Path(out).rglob('*.html')):
+        rel = page.relative_to(out).parts
+        if rel[0] in ('demos', 'en', 'media'):
+            continue
+        lang = rel[0] if len(rel) > 1 and rel[0] in LANGS else ROOT_LANG
+        if lang != ROOT_LANG and len(rel) != 2 or lang == ROOT_LANG and len(rel) != 1:
+            continue
+        text = page.read_text(encoding='utf-8')
+        if '<body' not in text and 'http-equiv="refresh"' in text:
+            continue  # redirect stub (blog.html)
+        seen += 1
+        feet = FOOTER_RE.findall(text)
+        if len(feet) != 1:
+            errors.append(f'{page.relative_to(out)}: {len(feet)} footers, expected the shared one')
+            continue
+        got = _FOOTER_CTA.sub('', feet[0], count=1)
+        if got != footers[lang]:
+            errors.append(f'{page.relative_to(out)}: footer differs from site/_layout.html')
+    if not seen:
+        errors.append(f'{out}: no generated pages to check')
+    return errors
+
+
+
+def brand_font_zips(fonts):
+    """One download per font subset: every style as TTF and WOFF2 plus the licence (reproducible ZIP)."""
+    import zipfile
+    if not fonts.is_dir():
+        return
+    groups = {}
+    for f in sorted(fonts.glob('aiverse_*.*')):
+        if f.suffix in ('.ttf', '.woff2'):
+            groups.setdefault(f.name.split('-', 1)[0], []).append(f)
+    for name, files in groups.items():
+        with zipfile.ZipFile(fonts / f'{name}.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+            for f in files + [fonts / 'LICENSE.txt']:
+                info = zipfile.ZipInfo(f'{name}/{f.name}', date_time=(2026, 12, 5, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                z.writestr(info, f.read_bytes())
 
 
 def cmd_build(args):
     entries, errors = check()
     manifest_docs, doc_errors = check_docs()
-    errors += doc_errors
+    errors += doc_errors + check_footer_sources()
     if errors:
         for err in errors:
             print('error:', err)
@@ -516,7 +647,8 @@ def cmd_build(args):
         sys.exit('--out must be outside the repository or under build/ or dist/')
     if out.exists():
         shutil.rmtree(out)
-    shutil.copytree(SITE, out, ignore=shutil.ignore_patterns('manifest.json', 'docs.json', '_layout.html', 'i18n', '.DS_Store'))
+    shutil.copytree(SITE, out, ignore=shutil.ignore_patterns('manifest.json', 'docs.json', '_layout.html', '_brand.html', 'i18n', '.DS_Store'))
+    brand_font_zips(out / 'brand' / 'fonts')
     manifest = json.loads((SITE / 'manifest.json').read_text(encoding='utf-8'))
     try:
         copy_web_demos(manifest.get('webDemos', {}), out, args.demo_root, ROOT)
@@ -536,6 +668,9 @@ def cmd_build(args):
         shutil.copy2(f, dest)
         copied.add(rel)
 
+    plugins = manifest['studioPlugins']
+    for plugin in plugins:
+        copy_media(plugin['preview'])
     for rel in manifest.get('media', []):
         copy_media(rel)
     frame = json.loads(SHOWCASE.read_text(encoding='utf-8'))['frames'][0]
@@ -570,6 +705,7 @@ def cmd_build(args):
     doc_pages = {p['source']: p['id'] for sec in manifest_docs['sections'] for p in sec['pages']}
     generated = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     pages = 0
+    brand = (SITE / '_brand.html').read_text(encoding='utf-8')
     for lang in LANGS:
         T = json.loads((SITE / 'i18n' / f'{lang}.json').read_text(encoding='utf-8'))
         ctx = Ctx(lang, T, LANGS)
@@ -577,7 +713,16 @@ def cmd_build(args):
                    'next': (rel_data.get('next') or {}).get('version', '')}
         d = out if lang == ROOT_LANG else out / lang
         d.mkdir(parents=True, exist_ok=True)
-        loc_entries = localized_entries(entries, ctx)
+        # Keep contributor workflow metadata in the source log only.
+        loc_entries = [{k: v for k, v in entry.items() if k not in ('author', 'branch')}
+                       for entry in localized_entries(entries, ctx)]
+        guide, other = ('RU', 'EN') if lang == 'ru' else ('EN', 'RU')
+        brand_content = brand.replace('{{guideLang}}', guide).replace('{{otherLang}}', other)
+        brand_content = brand_content.replace('{{otherTitle}}', 'English' if other == 'EN' else 'Русский')
+        (d / 'brand.html').write_text(render_page(
+            layout, ctx, 'brand.html', T['brandTitle'] + ' — AIVERSE', T['brandLead'],
+            fill_tokens(brand_content, ctx, 'brand.html')), encoding='utf-8')
+        pages += 1
         # static pages per language: site/<page>.html (English, the root) and site/<lang>/<page>.html
         for name in ('index.html', 'devlog.html'):
             f = d / name
@@ -594,6 +739,10 @@ def cmd_build(args):
             text, n = head_re.subn(lambda _m: shared, text, count=1)
             if n != 1:
                 sys.exit(f'{lang}/{name} lost its <header class="top">')
+            # ... and the one footer of _layout.html (the home page keeps its call to action above it).
+            if text.count(FOOTER_MARK) != 1:
+                sys.exit(f'{lang}/{name} lost the shared footer placeholder')
+            text = text.replace(FOOTER_MARK, shared_footer(layout, ctx, name), 1)
             if name == 'index.html':
                 # The main page is one long page: the menu item of the section in view is current.
                 text = text.replace('</body>', MENU_SPY_JS + '</body>', 1)
@@ -677,6 +826,13 @@ def cmd_build(args):
             layout, ctx, 'releases.html', T['relPageTitle'], T['relLead'],
             releases_page(rel_data, loc_entries, systems, ctx, manifest['repo']), nav='releases', script=rel_script),
             encoding='utf-8')
+        plugin_cfg = dict(index=manifest['catalog']['index'], lang=lang, labels=T['pluginPage'],
+                          download=T['catJs']['download'], empty=T['catJs']['none'])
+        plugin_js = '<script>' + (SITE / 'plugins.js').read_text(encoding='utf-8') + '</script>'
+        (d / 'plugins.html').write_text(render_page(
+            layout, ctx, 'plugins.html', T['catNames']['plugins'] + ' — AIVERSE', T['pluginPage']['lead'],
+            plugins_page(plugins, plugin_cfg, ctx), nav='catalog', script=plugin_js), encoding='utf-8')
+        pages += 1
         cat = manifest['catalog']
         cat_cfg = {'index': cat['index'], 'lang': lang, 't': T['catJs'], 'cats': T['catNames'], 'kinds': T['catKinds']}
         cat_script = f'<script>window.CAT_CFG={json.dumps(cat_cfg, ensure_ascii=False)};</script>' + CATALOG_JS
@@ -704,6 +860,11 @@ def cmd_build(args):
         data = {'generated': generated, 'lang': lang, 'repo': manifest['repo'], 'systems': public,
                 'entries': loc_entries}
         (d / 'devlog.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+        # Check the final output too. Templates and localized data bypass Markdown.
+        for page in [*d.glob('*.html'), d / 'docs-search.json', d / 'devlog.json']:
+            content = page.read_text(encoding='utf-8')
+            if _LOCAL_PATH.search(content) or _INTERNAL_NOTE.search(content):
+                sys.exit(f'{page.relative_to(out)}: workstation path or internal instructions in public output')
         pages += 6
     (out / '.nojekyll').write_text('', encoding='utf-8')
     # English moved from en/ to the site root: old en/<page> links redirect to the same page.
@@ -727,7 +888,11 @@ def cmd_build(args):
         page.write_text(t.replace('</body>', f'<script src="{prefix}demo-player.js" defer></script></body>', 1), encoding='utf-8')
     # Owner rule: the site never uses the middle dot as a separator. Templates and data avoid it;
     # this pass catches text that comes from documents (code blocks stay as written).
+    # Web demos are pinned verified builds (site/manifest.json digests): later publishes re-read
+    # them from gh-pages and check those bytes, so the pass must not rewrite them.
     for page in [*out.rglob('*.html'), *out.rglob('*.json')]:
+        if page.relative_to(out).parts[0] == 'demos':
+            continue
         t = page.read_text(encoding='utf-8')
         if '\u00b7' not in t:
             continue
@@ -747,6 +912,11 @@ def cmd_build(args):
                 t2 = re.sub(r'(href|src)="((?:\.\./)?)' + re.escape(asset) + r'(\?v=[0-9a-f]+)?"', rf'\1="\2{asset}?v={v}"', t)
                 if t2 != t:
                     page.write_text(t2, encoding='utf-8')
+    footer_errors = check_built_footers(out, layout)
+    if footer_errors:
+        for err in footer_errors:
+            print('error:', err)
+        return 1
     print(f'{out}: {len(LANGS)} languages, {pages} pages, {len(entries)} entries, {len(copied)} media files')
     return 0
 
@@ -812,7 +982,9 @@ def cmd_publish(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
-    sub.add_parser('check').set_defaults(fn=cmd_check)
+    c = sub.add_parser('check')
+    c.add_argument('--site', help='also check a built site (build --out DIR): every page has the shared footer')
+    c.set_defaults(fn=cmd_check)
     a = sub.add_parser('add')
     a.add_argument('--system', required=True)
     a.add_argument('--title', required=True)

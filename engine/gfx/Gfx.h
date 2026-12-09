@@ -46,6 +46,9 @@ template <class Tag> struct Handle {
     bool operator==(const Handle&) const = default;
 };
 using BufferHandle = Handle<struct BufferTag>;
+// Borrowed immutable table. Each uint4 header addresses absolute words for
+// vertex remaps and packed triangle triplets, followed by their two counts.
+struct MeshletRange { BufferHandle buffer{}; uint32_t first=0, count=0; };
 using TextureHandle = Handle<struct TextureTag>;
 using TextureViewHandle = Handle<struct TextureViewTag>;
 using SamplerHandle = Handle<struct SamplerTag>;
@@ -236,6 +239,10 @@ struct BufferDesc {
     // GPU-safe version. Clients must only read the freshly written prefix.
     // This does NOT relax snapshotUpdates or in-flight GPU lifetime rules.
     bool discardOnUpdate = false;
+    // Optional static-lifetime hint for immutable vertex-fetch-only data.
+    // No raw updates, readback, copies or storage use. Pipelines must use
+    // whole fields of the declared record. Backends may ignore this hint.
+    const struct VertexPlanes* vertexPlanes = nullptr;
 };
 
 // Read-only diagnostics for one dynamic indexed-indirect buffer, accumulated
@@ -309,6 +316,8 @@ inline void accumulateBufferUpdateCounters(BufferUpdateStats& total,
 struct TextureInfo {
     int width = 0, height = 0;
     PixelFormat format = PixelFormat::RGBA8;
+    int sampleCount = 1;
+    bool depthReplay = true; // Stored and readable between render passes.
 };
 
 struct TextureDesc {
@@ -590,6 +599,9 @@ struct ShaderDesc {
     // Native Direct3D source with vs_main and ps_main. Input TEXCOORDn maps to attribute location n.
     const char* hlsl9 = nullptr;  // vs_3_0 / ps_3_0
     const char* hlsl11 = nullptr; // vs_4_0 / ps_4_0
+    // GL: linked at creation, so tier selection sees link failures before publishing a variant; a bind of it
+    // (or of its HDR variant) never skips draws while a deferred build is pending.
+    bool requireLinkedProgram = false;
 };
 
 // Vulkan shader resource ABI. Other backends keep their native slot contracts.
@@ -620,6 +632,9 @@ struct ComputeDesc {
     // Restricted optional write-only RGBA16F image2D at image binding 0.
     // Requires an immutable storage texture, never a sampled alias.
     bool glesRgba16fOutput=false;
+    // Opt-in compute writer of a reused vertex-input stream. Vulkan orders
+    // previous graphics vertex/index reads before this dispatch writes it.
+    bool writesVertexInput=false;
 };
 
 // Bindless texture tables. supported=false is a hard "unavailable": RT material shading
@@ -677,6 +692,9 @@ struct PassDesc {
     bool clearColorEnabled = true;
     bool clearDepthEnabled = true;
     float clearDepth = 1.0f;
+    // The pass draws once into a texture it keeps (capture, bake, cached field): no draw in it is skipped
+    // because its program is still building (GL deferred builds wait instead). See PendingProgramBind.h.
+    bool requireLinkedPrograms = false;
 };
 
 
@@ -704,6 +722,7 @@ struct RenderTargetPassDesc {
     int colorCount = 0;
     RenderTargetAttachment depth; // texture invalid = no depth attachment
     float clearDepth = 1.0f;
+    bool requireLinkedPrograms = false; // as PassDesc::requireLinkedPrograms
 };
 
 // CPU-only structural validation; actual image formats, flags, extents, subresources
@@ -923,6 +942,9 @@ public:
     // portable Vulkan default to 16. Backends with larger binding tables
     // override this (Metal textures 0..31, samplers only 0..15).
     virtual int maxFragmentTextureSlots() const { return 16; }
+    // Raw hardware fragment sampler limit, when known. Distinct from the
+    // engine's addressable binding table; zero means not reported.
+    virtual int hardwareFragmentSamplerLimit() const { return 0; }
 
     // Resources
     virtual BufferHandle createBuffer(const BufferDesc& d) = 0;
@@ -1005,6 +1027,8 @@ public:
     // Opt-in: createShader returns at once and the backend compiles the program when a pipeline using it is
     // first bound or warmed (GL backend; others ignore it). Compile errors then surface at that point: the draw
     // is skipped, lastError() and stderr name the shader, warmPipelineColorStatus reports Failed.
+    // With KHR_parallel_shader_compile a bind does not wait: draws are skipped while the program builds, except
+    // for requireLinkedProgram shaders and inside requireLinkedPrograms passes (PendingProgramBind.h).
     virtual void setDeferredShaderBuild(bool on) { (void)on; }
     virtual ShaderHandle createShader(const ShaderDesc& d) = 0;   // returns invalid handle on failure (see lastError())
     // Start on the device thread, then poll on that same thread. Jobs must not outlive
@@ -1031,6 +1055,10 @@ public:
                                             : PipelineColorWarmStatus::Pending;
     }
     virtual void destroyPipeline(PipelineHandle h) = 0;
+    // Interactive hosts: a backend colour-target variant first needed by setPipeline is prepared asynchronously
+    // (warmPipelineColorStatus) and that draw is skipped until it is ready, instead of a synchronous compile in
+    // the frame. Default off (complete offline frames). Backends without variants ignore it.
+    virtual void setAsyncPipelineVariants(bool) {}
     // CPU time the device thread spent creating shader programs and pipeline (render-pass /
     // colour-format) variants, cumulative since device creation. Hosts diff it per frame to
     // attribute hitches (a variant built at its first draw). Backends that do not measure
@@ -1053,6 +1081,14 @@ public:
     // an RGBA8 target, or a matching RGBA16F HDR target where supported. Only between passes. False when the backend can't (the screen is not
     // readable: see setScreenReadable, sizes differ); the caller then takes another path.
     virtual bool copyColor(TextureHandle from, TextureHandle to) { (void)from; (void)to; return false; }
+    // Optional exact same-size, same-format, single-sample color + depth
+    // transfer between distinct offscreen attachments, outside passes.
+    // False means destination contents are unspecified: callers must
+    // fully restore both attachments by their ordinary fallback.
+    virtual bool copyColorDepth(TextureHandle srcColor,TextureHandle srcDepth,
+                                TextureHandle dstColor,TextureHandle dstDepth) {
+        (void)srcColor;(void)srcDepth;(void)dstColor;(void)dstDepth;return false;
+    }
     // Optional diagnostics only: synchronously read a completed RGBA8 render
     // target into top-down RGBA bytes. Must be called BETWEEN frames (never
     // during gameplay rendering); unsupported backends return false.
@@ -1101,6 +1137,18 @@ public:
         (void)phase; (void)start; return false;
     }
     virtual std::vector<ModelGpuCounter> takeModelGpuCounters() { return {}; }
+    // Diagnostic, opt-in GPU pass timeline: every render / compute encoder of a frame is timed with
+    // hardware stage-boundary timestamps (Metal) and attributed to the label that was current when the
+    // encoder began. setGpuPassLabel takes a string with static storage (a literal); it is a pointer
+    // store and costs nothing while the timeline is off. Encoders overlap on the GPU, so the sum of
+    // pass times can exceed frameMs (first encoder start .. last encoder end). Results arrive a few
+    // frames late, only after the command buffer completed; never a CPU stall. Unsupported: false/empty.
+    struct GpuPassTime { const char* label = ""; double ms = 0, startMs = 0; };
+    struct GpuPassFrame { uint64_t frame = 0; double frameMs = 0; uint32_t encoders = 0, dropped = 0;
+                          std::vector<GpuPassTime> passes; };
+    virtual bool enableGpuPassTimeline(bool enabled) { (void)enabled; return false; }
+    virtual void setGpuPassLabel(const char* label) { (void)label; }
+    virtual std::vector<GpuPassFrame> takeGpuPassTimeline() { return {}; }
     // Optional compute. Buffer slots 0..7/9; uniform bytes at slot 8 (<=4 KB).
     // Storage buffers persist across frames; updateBuffer uploads in queue order.
     // Commands are between beginFrame/endFrame and outside render passes.
@@ -1109,10 +1157,22 @@ public:
     virtual bool supportsGlesComputeResources(uint32_t storageBlocks,uint32_t sampledTextures) const {
         (void)storageBlocks;(void)sampledTextures;return false;
     }
+    // Explicit Vulkan buffer-only ABI admission (128-byte push block).
+    virtual bool supportsBufferPushConstantCompute(uint32_t) const {return false;}
     virtual ComputeHandle createCompute(const ComputeDesc&) { return {}; }
     virtual void destroyCompute(ComputeHandle) {}
     virtual bool beginCompute(ComputeHandle) { return false; }
     virtual void setComputeBuffer(int,BufferHandle) {}
+    // Explicit immutable geometry source in a trusted READONLY SSBO
+    // declaration. Does not grant writable compute access to Vertex/Index
+    // buffers or require ray-tracing / buffer device addresses.
+    virtual bool supportsComputeGeometryRead() const {return false;}
+    virtual bool computeGeometryReadable(BufferHandle) const {return false;}
+    // Typed immutable streams used by the same draw and checked compute path.
+    // A vertex override must have both vertex-input and storage usage.
+    virtual bool computeVertexStreamReadable(BufferHandle) const {return false;}
+    virtual bool computeIndexStreamReadable(BufferHandle) const {return false;}
+    virtual bool bindComputeGeometryRead(int,BufferHandle) {return false;}
     virtual void setComputeTexture(int,TextureHandle) {}
     // Explicit writable binding: false unless a compute encoder is active
     // and the texture was created with TextureDesc::storage=true.
@@ -1159,7 +1219,7 @@ public:
     using BufferReadFn=std::function<void(std::vector<uint8_t>)>;
     virtual bool readBufferAsync(BufferHandle,size_t,BufferReadFn) { return false; }
     // Diagnostic only: asynchronous readback of an offscreen Depth32Float
-    // texture AFTER the depth pass has ended. Packed row-major native float32
+    // texture AFTER the stored depth pass has ended. Packed top-down row-major native float32
     // samples, exactly width*height*sizeof(float) bytes. No GPU wait; the
     // callback runs on the owning thread at a later beginFrame. Empty bytes
     // indicate GPU failure. Unsupported backends return false.
@@ -1306,6 +1366,10 @@ public:
     virtual void setViewport(const Rect& r) = 0;
     virtual void setScissor(const Rect& r) = 0;   // w==0 disables
     virtual void setPipeline(PipelineHandle p) = 0;
+    // Strict opt-in replay: false when the actual active-pass variant
+    // could not be bound. Never infer successful raster work from a valid
+    // cached handle alone. Legacy clients keep the void API unchanged.
+    virtual bool setPipelineChecked(PipelineHandle) {return false;}
     virtual void setVertexBuffer(BufferHandle b, size_t offset = 0) = 0;
     virtual void setIndexBuffer(BufferHandle b, size_t offset = 0) = 0;
     virtual void setTexture(int slot, TextureHandle t) = 0;
@@ -1314,6 +1378,11 @@ public:
     virtual void setBindingCacheEnabled(bool enabled) { (void)enabled; }
     virtual void setUniforms(int slot, const void* data, size_t size) = 0;
     virtual void draw(uint32_t vertexCount, uint32_t firstVertex = 0) = 0;
+    // Optional rigid mesh path. False always means nothing was encoded.
+    virtual bool supportsMeshletTables() const { return false; }
+    virtual uint64_t meshletTableDrawCount() const { return 0; }
+    virtual bool drawMeshTriangles(uint32_t, uint32_t, int32_t, const void*, size_t, MeshletRange = {}) { return false; }
+    virtual uint64_t meshDrawCount() const { return 0; }
     virtual void drawIndexed(uint32_t indexCount, uint32_t firstIndex = 0, int32_t baseVertex = 0, uint32_t instanceCount = 1) = 0;
     // Canonical indexed base vertex for pooled rigid models: the vertex
     // offset is added to the fetched index (and shader-visible vertex ID).
@@ -1323,6 +1392,10 @@ public:
                                       int32_t baseVertex, uint32_t instanceCount) {
         drawIndexed(indexCount, firstIndex, baseVertex, instanceCount);
     }
+    // Checked raster encoding for callers that cannot tolerate a silently
+    // omitted opaque draw. Canonical selects the existing baseVertex ABI.
+    // True means encoded only, not GPU completion.
+    virtual bool drawIndexedChecked(uint32_t,uint32_t,int32_t,uint32_t,bool) {return false;}
     // One API render submission for several indexed GPU commands. Command buffer
     // must use BufferType::Indirect; count/stride are validated by backend.
     // Unsupported (ES3/WebGL2/legacy GL) returns false and callers use drawIndexed.

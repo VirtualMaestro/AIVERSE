@@ -1,15 +1,16 @@
 #!/bin/bash
 # AIVERSE museum: build renderbench (+ walking) and the TerraWeave exporter on KINGSTON, export the
 # atrium tree and grass, render every camera with Metal, then open the museum to walk around.
-#   ./run.command          build if needed, stills, then walk
+#   ./run.command          build if needed, then walk
 #   ./run.command walk     only walk        ./run.command stills   only stills
 #   ./run.command tour     camera tour      ./run.command video   tour rendered to an mp4
+#   ./run.command prepare  light cache + Metal shaders of the scene (optional offline preparation)
 #        (a .mode file next to this script overrides the default)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$(cd "$HERE/../.." && pwd)"
 SCENE="$HERE/scene"
-MODE="${1:-all}"
+MODE="${1:-walk}"
 [ $# -eq 0 ] && [ -f "$HERE/.mode" ] && MODE="$(cat "$HERE/.mode")"
 
 K=""
@@ -121,14 +122,14 @@ if [ -n "$LODW" ]; then
   "$PY" "$SRC/tools/renderbench/museum_rooms/lod_gallery.py" autolod "$SCENE" --worker "$LODW" || echo "autoLOD step failed: runtime autoLOD is used"
 fi
 
-if [ ! -d "$SCENE/terra" ]; then
+if ! cmp -s "$SCENE/terra-ground.json" "$SCENE/terra/.ground.json"; then
   echo "--- TerraWeave: exporting the atrium tree and grass"
   MAT="$("$PY" "$SRC/tools/pkg/aiverse_pkg.py" fetch vegetation-pbr 2>>"$OUT/museum-run.log" | tail -1)"
   echo "vegetation-pbr: $MAT"
   EXPORT="$OUT/terra-export-$(date +%Y%m%d-%H%M%S)"
   ARGS=(--out "$EXPORT" --catalog botanical --variants 1 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100 --ground "$SCENE/terra-ground.json")
   [ -d "$MAT/textures" ] && ARGS+=(--materials "$MAT/textures")
-  "$VEG" "${ARGS[@]}" && cp -R "$EXPORT" "$SCENE/terra" || echo "TerraWeave export failed: the museum opens without the tree"
+  "$VEG" "${ARGS[@]}" && mkdir -p "$SCENE/terra" && cp -R "$EXPORT/." "$SCENE/terra/" && cp "$SCENE/terra-ground.json" "$SCENE/terra/.ground.json" || echo "TerraWeave export failed: the museum opens without the tree"
 fi
 # Put the exported tree and grass into scene.json; walk.timeOfDay and the walk-bar font.
 "$PY" "$SRC/tools/renderbench/museum_terra.py" "$SCENE" "$SRC"
@@ -136,7 +137,27 @@ fi
 # AIVERSE_STRATA_COOK_REFRESH=1: a STRATA source whose cook is missing or stale (the log says which key
 # field changed) is built once on the streaming worker and its cook rewritten into scene/strata/cooked,
 # so the next run reads it. Every run uses the same cook key (geometry + builder version only).
-run_cam() { AIVERSE_STRATA_COOK_REFRESH=1 AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/scene.json" --profile full "$@"; }
+RECIPE="$SCENE/scene.json"
+MACRO_PRESET="${AIVERSE_MUSEUM_MACRO:-}"
+if [ -z "$MACRO_PRESET" ]; then
+  case "$MODE" in
+    walk|walktest|tour|prepare) MACRO_PRESET=balanced ;;
+    *) MACRO_PRESET=full ;;
+  esac
+fi
+case "$MACRO_PRESET" in
+  balanced|performance)
+    "$PY" "$SRC/tools/renderbench/museum_macro.py" "$RECIPE" "--$MACRO_PRESET" || exit 1
+    RECIPE="$SCENE/scene-$MACRO_PRESET.json" ;;
+  full) ;;
+  *) echo "Unknown macro preset: $MACRO_PRESET" >&2; exit 1 ;;
+esac
+if [ "$MACRO_PRESET" = performance ]; then
+  export AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1}
+  export AIVERSE_PRISMA_JITTER=${AIVERSE_PRISMA_JITTER:-1}
+  export AIVERSE_PRISMA_UPSCALE=${AIVERSE_PRISMA_UPSCALE:-1}
+fi
+run_cam() { AIVERSE_STRATA_COOK_REFRESH=1 AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$RECIPE" --profile full "$@"; }
 # Eye adaptation (postfx autoExposure) meters only with this flag; stills keep the fixed exposure.
 # Temporal resolve without the legacy scene jitter: measured 3-5x less frame-to-frame flicker on Metal.
 run_live() { AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1} AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam "$@"; }
@@ -163,7 +184,7 @@ PY
 # into scene/strata/cooked (strata.json "cooked"), later loads read it in well under a second.
 # A cook pass is an ordinary run with AIVERSE_STRATA_COOK_REFRESH=1 (run_cam): it writes the cook of
 # every source it had to build straight into scene/strata/cooked (atomic per file, no rename step).
-if [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]; then
+if [ "$MODE" != walk ] && [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]; then
   echo "--- STRATA: cooking the cluster hierarchy (only missing or stale sources; a few minutes)"
   if [ -d "$SCENE/strata/cooked.tmp" ]; then   # an interrupted cook of the old two-step flow
     mkdir -p "$SCENE/strata/cooked"; mv "$SCENE/strata/cooked.tmp"/strata-*.stratack "$SCENE/strata/cooked/" 2>/dev/null; rmdir "$SCENE/strata/cooked.tmp" 2>/dev/null
@@ -240,9 +261,22 @@ fi
 if [ "$MODE" = tour ]; then
   run_live --tour "$SCENE/tour.json" --warmup 120 --samples 30 --output "$CAP/tour.json"; echo "exit $? tour"
 fi
+# Prepare once per build / scene (museum_prepare.py): ONE loading pass that exits after the loading screen and
+# leaves the light cache, the Metal pipeline archive and the compiled Metal libraries in the scene, so the walk
+# (and a package made from this scene) starts warm. Again only when the binary or scene.json is newer.
+if [ "$MODE" = all ] || [ "$MODE" = prepare ]; then
+  PKEY="$SCENE/.cache/prepare.key"   # scene.json content + binary: museum_terra.py rewrites scene.json every run
+  KEY="$(cat "$RECIPE" "$BIN" | shasum -a 256 | cut -c1-64)"
+  if [ "$MODE" = prepare ] || [ "$(cat "$PKEY" 2>/dev/null)" != "$KEY" ]; then
+    echo "--- prepare: one loading pass (light cache, Metal shaders) so the walk starts warm"
+    if "$PY" "$SRC/tools/renderbench/museum_prepare.py" --bench "$BIN" --scene "$SCENE" --recipe "$RECIPE"; then echo "$KEY" > "$PKEY"
+    else echo "prepare failed: the walk compiles at run time"; fi
+  fi
+fi
 if [ "$MODE" = all ] || [ "$MODE" = walk ]; then
   echo "--- walk: click the window to capture the mouse; Esc releases it, Esc again quits"
   run_live --walk --warmup 60 --samples 30 --output "$CAP/walk.json"
-  echo "exit $? walk"; strata_line "$CAP/walk.json"
+  result=$?; [ "$result" -eq 0 ] || exit "$result"
+  echo "exit $result walk"; strata_line "$CAP/walk.json"
 fi
 echo "=== finished $(date)"

@@ -1,7 +1,7 @@
 # AIVERSE — 完整概览
 
 引擎各部分的参考：结构、构建、格式、子系统、平台和验证状态。
-简短介绍（引擎为何而生、解决什么问题）见 [README](../../README.zh-CN.md)。修改引擎本身的智能体须遵守的规则见 [AGENTS.md](../../AGENTS.md)。
+简短介绍（引擎为何而生、解决什么问题）见 [README](../../README.zh-CN.md)。
 
 ## 结构
 
@@ -140,7 +140,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
   "fillBase": false,             // true: fill the base up to baseSize (less to download)
   "base": ["maps/intro.json"],   // what must be in the base (besides the default: game.json, rules, lang, ui, atlases, first map)
   "order": ["maps/scena00*"],    // download order
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // mirrors in order
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // mirrors in order
   "autoDownload": true,          // download everything in the background right after start
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -421,7 +421,7 @@ audio.json 一节；简要示例：
 动态光照专为老旧 Android 设备（Mali-T、Adreno 3xx/4xx）设计：所有光源都绘制到可见地面上方的一张小光照贴图中，着色器只需一次纹理采样即可
 取得光照，无论光源有多少。档位：`off`、`low`（128² 贴图，隔帧更新）、`medium`（256²）、`high`（另加 8 个带高光的逐像素光源）。像阴影一样
 按 GPU 选择；手动指定：`AIVERSE_LIGHTS=…`。如果对局中帧率持续不达标，客户端会逐级降低光照和阴影（先降最贵、最不明显的部分），并在激烈战斗
-结束后恢复一级；在菜单中手动选择阴影会关闭此机制（`AIVERSE_ADAPTIVE=off`）。
+结束后恢复一级；在菜单中手动选择阴影会关闭此机制（`AIVERSE_ADAPTIVE=off`）。材质档位也属于降级步骤（在阴影和光照的最高档之后、低档之前）；低于 30 fps 的帧（超过 36.7 ms，为屏幕抖动留 10 % 余量）即使在从未更快过的设备上也算超出预算，因此从第一帧起只有 15–25 fps 的手机也会降级；30 fps 的屏幕上限不受影响。在菜单中手动选择材质同样会关闭自适应。
 
 - **类型和战斗的光** —— `view.light`（篝火、锻炉、发光蘑菇），射击、命中和爆炸的闪光，弹体光（`attackLight`、`projectileLight`、
   `hitLight`、`deathLight`），技能光（`abilityLights`；默认颜色随效果而定：伤害 —— 橙色，治疗 —— 绿色），用 `halo` 光晕代替昂贵的 bloom。
@@ -452,7 +452,6 @@ audio.json 一节；简要示例：
 - **`rules_schema`** —— `part: "keys"`：加载器在每个块中读取的所有键（`types.*.weapons[]`），从所有游戏汇总，以及 `docs/game-format.md`
   中缺失的键；`part: "doc"` —— 文档本身。
 - 模拟事件 `kEvTriggerFired`（仅用于工具和表现层，不计入校验和）。
-- 分支 `agent-mech-tools`。
 
 ## 后处理效果
 
@@ -548,7 +547,7 @@ Web 构建中的命令行参数通过 URL 传入：`index.html?map=0&spectate` =
 预构建的编辑器和工具发布在 **`builds`** 分支：`<platform>/AIVERSE-<version>-<commit>-<platform>.zip`（目前有 `windows` x86_64 和
 `macos` arm64；`linux` x86_64 待集成者发布）。其中包含 `AIVERSE/` 文件夹（该提交的引擎源码，含模板 `templates/`、`engine/assets`、
 `docs/` —— MCP 服务器会读取它们）以及装有程序的 `AIVERSE/bin/`。由 `tools/release/package_engine.py` 打包、`tools/release/publish_builds.py`
-发布（AGENTS.md §8）；Linux 包可以不含编辑器 —— 只有 `aiversemcp` 和 `aiverse_headless`。
+发布；Linux 包可以不含编辑器 —— 只有 `aiversemcp` 和 `aiverse_headless`。
 
 从解压后的文件夹运行 MCP 服务器（机器人对战和 `balance_*` 在 aiversemcp 内部运行，不需要单独的 `aiverse_headless`；编辑器可选，不用时加
 `--no-editor`）：

@@ -2,11 +2,14 @@
 #include "../PlatformCommon.h"
 #include "../Plugins.h"
 #include "../../gfx/Gfx.h"
+#include "../../gfx/GpuTier.h"
+#include <algorithm>
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -120,13 +123,24 @@ EM_JS(void, aiverse_web_fullscreen, (int on, const char* orientation), {
 });
 
 // userDataDir() on IndexedDB: load, then start the game; flush periodically and on page hide.
+// One flush at a time: a request during a flush runs once it ends, so the last writes are still saved
+// and Emscripten does not warn about overlapping syncfs calls when frames are slow.
 EM_JS(void, aiverse_web_storage_init, (const char* path), {
     var dir = UTF8ToString(path);
     try { FS.mkdir(dir); } catch (e) {}
     try { FS.mount(IDBFS, {}, dir); } catch (e) { console.warn('IDBFS unavailable, saves are per-session: ' + e); }
     FS.syncfs(true, function (err) {
         if (err) console.warn('loading saved data failed: ' + err);
-        Module.aiverseSync = function () { FS.syncfs(false, function (e) { if (e) console.warn('saving data failed: ' + e); }); };
+        var syncing = false, again = false;
+        Module.aiverseSync = function () {
+            if (syncing) { again = true; return; }
+            syncing = true;
+            FS.syncfs(false, function (e) {
+                syncing = false;
+                if (e) console.warn('saving data failed: ' + e);
+                if (again) { again = false; Module.aiverseSync(); }
+            });
+        };
         setInterval(Module.aiverseSync, 5000);
         document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') Module.aiverseSync(); });
         window.addEventListener('pagehide', Module.aiverseSync);
@@ -194,7 +208,16 @@ bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
 }
 bool pointerLocked() { EmscriptenPointerlockChangeEvent status{}; return emscripten_get_pointerlock_status(&status) == EMSCRIPTEN_RESULT_SUCCESS && status.isActive; }
 bool setPointerLock(bool enabled) {
-    return (enabled ? emscripten_request_pointerlock("#canvas", EM_FALSE) : emscripten_exit_pointerlock()) == EMSCRIPTEN_RESULT_SUCCESS;
+    if (!enabled) return emscripten_exit_pointerlock() == EMSCRIPTEN_RESULT_SUCCESS;
+    return EM_ASM_INT({
+        const canvas = Module.canvas;
+        if (!document.hasFocus() || !canvas.requestPointerLock) return 0;
+        try {
+            const request = canvas.requestPointerLock();
+            if (request && request.catch) request.catch(() => {});
+            return 1;
+        } catch (_) { return 0; }
+    }) != 0;
 }
 
 using detail::state;
@@ -279,11 +302,27 @@ uint8_t modsOf(bool shift, bool ctrl, bool alt, bool meta) {
     return uint8_t((shift ? kModShift : 0) | (ctrl ? kModCtrl : 0) | (alt ? kModAlt : 0) | (meta ? kModSuper : 0));
 }
 
+bool mobileCanvas = false;
 void updateSize() {
     auto& S = state();
     double cssW = 0, cssH = 0;
     emscripten_get_element_css_size(kCanvas, &cssW, &cssH);
     double dpr = S.cfg.highDpi ? emscripten_get_device_pixel_ratio() : 1.0;
+    // CSS coordinates stay unchanged. Explicit scale overrides the automatic
+    // mobile short-side limit, while the host pixel budget remains an upper bound.
+    const char* scale = std::getenv("AIVERSE_RENDER_SCALE");
+    const double requested = scale ? std::atof(scale) : 0;
+    if (std::isfinite(requested) && requested > 0) {
+        dpr *= std::clamp(requested, 0.25, 1.0);
+    } else if (mobileCanvas && cssW > 0 && cssH > 0) {
+        const bool weak = g_device && gfx::isWeakMobileGpu(g_device->info().name);
+        dpr = std::min(dpr, (weak ? 540.0 : 720.0) / std::min(cssW, cssH));
+    }
+    if (const char* limit = std::getenv("AIVERSE_WEB_MAX_PIXELS")) {
+        const double pixels = std::atof(limit);
+        if (pixels >= 1 && cssW * cssH * dpr * dpr > pixels)
+            dpr = std::sqrt(pixels / (cssW * cssH));
+    }
     S.winW = float(cssW); S.winH = float(cssH); S.scale = float(dpr);
     S.fbW = int(cssW * dpr); S.fbH = int(cssH * dpr);
     emscripten_set_canvas_element_size(kCanvas, S.fbW, S.fbH);
@@ -398,6 +437,14 @@ EM_BOOL onResize(int, const EmscriptenUiEvent*, void*) {
 void frame(void*) {
     auto& S = state();
     double dt = g_clock.tick(emscripten_get_now() / 1000.0);
+    // Browser-owned objects are already invalid during loss. Release the
+    // old generation on the main loop before its deletes can reach a new
+    // context. A hidden tab may receive both events between two frames.
+    if (g_contextLost && !g_contextRestorePending && g_initialized) {
+        g_initialized = false;
+        if (S.cb.shutdown) S.cb.shutdown();
+        g_device.reset();
+    }
     if(g_contextRestorePending) {
         // Run callbacks on the main loop, not in a browser event callback.
         // Legacy GPU handles and textures must not survive context recovery.
@@ -407,7 +454,8 @@ void frame(void*) {
             emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2 restore: make-current failed");
             return;
         }
-        if(g_initialized && S.cb.shutdown) S.cb.shutdown();
+        if (g_initialized && S.cb.shutdown) S.cb.shutdown();
+        g_initialized = false;
         g_device.reset();
         g_device = gfx::createGLDevice(gfx::Backend::GLES3);
         if(!g_device) {
@@ -415,6 +463,7 @@ void frame(void*) {
             emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2 restore: device recreation failed");
             return;
         }
+        updateSize();
         if(S.cb.init) S.cb.init(*g_device);
         g_initialized = true;
         g_contextLost = false;
@@ -461,9 +510,20 @@ struct WebPluginBackend : plugins::detail::Backend {
 
 int run(const AppConfig& cfg, AppCallbacks cb) {
     auto& S = state();
+    // Never dispatch input into a client between shutdown and re-init.
+    if (cb.event) {
+        cb.event = [event = std::move(cb.event)](const Event& e) {
+            if (g_initialized && !g_contextLost) event(e);
+        };
+    }
     S.cfg = cfg; S.cb = std::move(cb);
     S.contentRoot = "/content";
     S.userDir = "/user";
+    // Phones and tablets are known before init, so the first quality defaults already use the mobile
+    // tiers. A touch laptop has a fine primary pointer: it stays a desktop until its first touch event.
+    if (EM_ASM_INT({ return navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches ? 1 : 0; }))
+        S.touch = true;
+    mobileCanvas = S.touch;
     updateSize();
     aiverse_web_clipboard_init();
     aiverse_web_plugins_init();
@@ -500,11 +560,18 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
 
 void startAfterStorage() {
     auto& S = state();
+    // Storage may finish while the initial context is unavailable. Let
+    // the restore path create the first device and initialise the app once.
+    if (g_contextLost || g_contextRestorePending) {
+        emscripten_set_main_loop_arg(frame, nullptr, 0, EM_FALSE);
+        return;
+    }
     g_device = gfx::createGLDevice(gfx::Backend::GLES3);
     if (!g_device) {
         emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2: unable to initialize graphics device");
         return;
     }
+    if (mobileCanvas) updateSize();
     if (S.cb.init) S.cb.init(*g_device);
     g_initialized = true;
 #if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)

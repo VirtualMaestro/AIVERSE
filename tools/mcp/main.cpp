@@ -28,6 +28,9 @@ extern char** environ;
 
 #include "apps/editor/core/Net.h"
 #include "apps/editor/core/Workspace.h"
+#if defined(AIVERSE_MCP_ASSET_HISTORY)
+#include "AiGraphHistory.h"
+#endif
 #include "engine/platform/EngineDir.h"
 
 #ifndef AIVERSE_SOURCE_DIR
@@ -301,6 +304,10 @@ const char* kInstructions =
     "(model, materials overrides per material name, team colour, clips: docs/models.md; model_info lists nodes, clips, materials); "
     "custom materials: texture_generate (bricks, metal panels, wood, camo, scales, ... + normal maps, team masks) -> material_set "
     "(shared library materials.json) -> material_apply {type, material, target | node} -> material_preview + view_screenshot; "
+    "MACRO material authoring: macro_material_templates returns editable graph and metric profile per starter. "
+    "Edit or compose a graph, check macro_surface_validate for surfaceRay or bakedOnly, then macro_surface_save with a new name or original expected document. Bake via texture_graph_bake_set with a fresh textureName. "
+    "Create a texture_graph_material_variant with macroSurface=true and an existing base, then material_apply and material_get. "
+    "See skills/visuals/aiverse-macro/SKILL.md for the full workflow. "
     "lighting: lighting_set (sun, sky, day/night, presets), light_add / light_update (point lights on the map); "
     "PHYSIS map authoring: physis_get -> physis_validate -> physis_set with expectedRevision from physis_get; "
     "these edit map configuration only, not live simulation or visual fog. "
@@ -337,6 +344,9 @@ int main(int argc, char** argv) {
     const std::string self = platform::hostExecutablePath(argv[0]).parent_path().string();
 
     Workspace local;                      // used when no editor is reachable
+#if defined(AIVERSE_MCP_ASSET_HISTORY)
+    installMcpAiGraphHistory(local);
+#endif
     local.engineDir = opt.engine;
     aiverse::editor::setEditorLanguage(opt.engine + "/engine/assets/lang");
     local.buildTool = findTool(self, "aiversebuild");

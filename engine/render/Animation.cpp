@@ -101,9 +101,7 @@ void paletteMatrices(const Model& m, const Skin& skin, const Primitive& prim, co
     out.resize(prim.jointPalette.size());
     for (size_t i = 0; i < prim.jointPalette.size(); ++i) {
         const size_t j = prim.jointPalette[i];
-        if (j >= skin.joints.size()) { out[i] = mat4{}; continue; }
-        const int node = skin.joints[j];
-        out[i] = (node >= 0 && size_t(node) < world.size() ? world[size_t(node)] : mat4{}) * skin.inverseBind[j];
+        out[i] = modelSkinJointMatrix(skin,j,world);
     }
     (void)m;
 }
@@ -515,6 +513,10 @@ void applyProcedural(const std::vector<ProcAnim>& mods, const ProcInputs& in, st
                 break;
             case ProcAnim::Steer:   // steered wheels: the host's steering angle (list it before the wheel's spin)
                 v = angle = std::clamp(in.steer * a.amp, -a.limit, a.limit);
+                break;
+            case ProcAnim::Suspension:   // a wheel hub follows its spring (VehicleBodyPresentation.h): translate by the lift
+                v = a.wheel >= 0 && a.wheel < int(in.wheelCount) && in.wheelLift ? in.wheelLift[a.wheel] * a.amp : 0.0f;
+                angle = 0;
                 break;
             case ProcAnim::Fall:
                 v = angle = a.amp * env * env * r.weight;

@@ -450,12 +450,120 @@ void assetHistorySessionContract(){
     AIVERSE_TEST_CHECK(Json::parseFile((root/"content"/"Texture.png.meta").string())["settings"].getStr("compression")=="high");
     removeFixtureRoot(root);
 }
-void agentScopedHistoryContract(){
+void modelFolderHistoryContract(bool keepForStudio=false){
+    using namespace aiverse;namespace fs=std::filesystem;
+    const auto root=fs::canonical(fs::temp_directory_path())/("studio-pair-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto source=root/"content"/"Pack",dest=root/"content"/"B"/"Pack";
+    fs::create_directories(source);fs::create_directories(dest.parent_path());fs::create_directories(root/"incoming");
+    fixtureFile(root/"game.json")<<R"({"name":"History","module":"game","rules":"rules.json"})";
+    fixtureFile(root/"rules.json")<<R"({"types":{"unit":{"health":{"max":100}}}})";
+    const std::string old=R"({"asset":{"version":"2.0"}})";
+    const std::string newer=R"({"asset":{"version":"2.0"},"images":[{"uri":"Paint.png"}]})";
+    fixtureFile(source/"Mesh.gltf")<<old;fixtureFile(source/"Paint.png")<<"pixels";
+    fixtureFile(root/"incoming"/"Mesh.gltf")<<newer;
+    {
+        studio::StudioAssetCatalog catalog(root);catalog.rebuild();
+        editor::ProjectHistory history;
+        const auto record=[&](studio::StudioTransferPlan plan,const std::string& action){
+            studio::StudioBatchAssetPlan staged;
+            std::optional<editor::ProjectHistory::MovePlan> move;
+            (void)plan.apply(plan.token(),{{0,action}},{},&move,true,&staged);
+            AIVERSE_TEST_CHECK(move.has_value());
+            auto next=history;next.recordMove(std::move(*move),action);
+            studio::studioApplyHistoryBatch(root,staged.relocations,staged.documents,staged.movingResources,&history,&next);
+            history=std::move(next);catalog.rebuild(false);
+        };
+        record(studio::StudioTransferPlan::external(root,"Pack",{root/"incoming"/"Mesh.gltf"}),"replace");
+        record(studio::StudioTransferPlan::internal(root,"B",{"Pack"}),"import");
+    }
+    if(keepForStudio){
+        std::cout << root.string() << "\n";
+        return;
+    }
+    {
+        studio::StudioSession session(root.string(),root.string());
+        const auto history=[&](){return session.dispatch(Json::parse(R"({"id":1,"method":"studio.assetHistory","params":{}})"))["result"];};
+        const auto step=[&](std::string direction,std::string version,bool pair){
+            auto request=Json::parse(R"({"id":2,"method":"studio.assetHistoryStep","params":{}})");
+            auto& params=*request.find("params");params.set("direction",Json::string(direction));
+            params.set("expectedVersion",Json::string(version));params.set("modelFolder",Json::fromBool(pair));
+            return session.dispatch(request);
+        };
+        const auto initial=history();
+        AIVERSE_TEST_CHECK(initial.getBool("undoModelFolder")&&!initial.getBool("redoModelFolder"));
+        AIVERSE_TEST_CHECK(step("undo","stale",true).has("error")&&fs::exists(dest));
+        const auto undo=step("undo",initial.getStr("version"),true);
+        if(undo.has("error"))throw std::runtime_error(undo.getStr("error"));
+        AIVERSE_TEST_CHECK(history().getInt("position")==0&&editor::readProjectFileBytes(source/"Mesh.gltf")==old);
+        session.openProject(root.string());
+        const auto reopened=history();AIVERSE_TEST_CHECK(reopened.getBool("redoModelFolder"));
+        const auto redo=step("redo",reopened.getStr("version"),true);
+        if(redo.has("error"))throw std::runtime_error(redo.getStr("error"));
+        AIVERSE_TEST_CHECK(history().getInt("position")==2&&editor::readProjectFileBytes(dest/"Mesh.gltf")==newer);
+        AIVERSE_TEST_CHECK(!step("undo",history().getStr("version"),false).has("error"));
+        AIVERSE_TEST_CHECK(history().getInt("position")==1&&editor::readProjectFileBytes(source/"Mesh.gltf")==newer);
+        AIVERSE_TEST_CHECK(step("undo",history().getStr("version"),true).has("error"));
+        AIVERSE_TEST_CHECK(!step("redo",history().getStr("version"),false).has("error"));
+        // Repeat the pair through the same linked endpoint used by MCP.
+        {
+            const auto initial=session.dispatch(Json::parse(R"({"id":3,"method":"studio.agentInfo","params":{}})"))["result"];const int port=int(initial.getInt("port"));
+            std::string token;AIVERSE_TEST_CHECK(editor::net::readAgentToken(port,token));
+            editor::net::LineClient client;AIVERSE_TEST_CHECK(client.connect(port));
+            auto exchange=[&](const Json& request){
+                AIVERSE_TEST_CHECK(client.send(request.dump(-1)));
+                std::string line;
+                for(int i=0;i<100;++i){
+                    session.pollAgentLink();
+                    if(client.recv(line,10))return Json::parse(line)["result"];
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+                throw std::runtime_error("Agent link fixture timed out");
+            };
+            Json hello=Json::object();hello.set("id",Json::number(int64_t(1)));hello.set("method",Json::string("hello"));hello.set("token",Json::string(token));
+            AIVERSE_TEST_CHECK(exchange(hello).getBool("ok"));
+            auto agent=[&](const std::string& name,const Json& arguments){
+                Json request=Json::object(),params=Json::object();
+                request.set("id",Json::number(int64_t(2)));request.set("method",Json::string("call"));
+                params.set("name",Json::string(name));params.set("arguments",arguments);request.set("params",std::move(params));
+                return exchange(request);
+            };
+            Json owner=Json::object();owner.set("expectedProject",Json::string(session.workspace().project.dir));
+            Json request=owner;request.set("scope",Json::string("assets"));request.set("modelFolder",Json::fromBool(true));
+            request.set("direction",Json::string("undo"));
+            const auto current=agent("studio_owner_history",owner);
+            AIVERSE_TEST_CHECK(current["assets"].getBool("undoModelFolder"));
+            request.set("expectedVersion",current["assets"]["version"]);
+            AIVERSE_TEST_CHECK(agent("studio_owner_history_step",request).has("error"));
+            request.set("confirmed",Json::fromBool(true));
+            AIVERSE_TEST_CHECK(agent("studio_owner_history_step",request).getBool("ok"));
+            AIVERSE_TEST_CHECK(editor::readProjectFileBytes(source/"Mesh.gltf")==old);
+            request.set("direction",Json::string("redo"));
+            AIVERSE_TEST_CHECK(agent("studio_owner_history_step",request).has("error"));
+            const auto changed=agent("studio_owner_history",owner);
+            request.set("expectedVersion",changed["assets"]["version"]);
+            AIVERSE_TEST_CHECK(agent("studio_owner_history_step",request).getBool("ok")&&
+                editor::readProjectFileBytes(dest/"Mesh.gltf")==newer);
+        }
+    }
+    removeFixtureRoot(root);
+}
+void agentScopedHistoryContract(bool measureAssets=false){
     using namespace aiverse;namespace fs=std::filesystem;
     const auto root=fs::canonical(fs::temp_directory_path())/("studio-agent-scopes-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(root/"content");
     fixtureFile(root/"game.json")<<R"({"name":"Fixture","module":"game","rules":"rules.json"})";
     fixtureFile(root/"rules.json")<<R"({"types":{"unit":{"health":{"max":100}}}})";
+    constexpr int payloads=4096;
+    if(measureAssets){
+        for(int i=0;i<payloads;++i){
+            const auto directory=root/"content"/("Library"+std::to_string(i/128));
+            if(i%128==0)fs::create_directories(directory);
+            fixtureFile(directory/("Item"+std::to_string(i)+".bin"))<<std::string(1024,'a'+i%26);
+        }
+        studio::StudioAssetCatalog index(root);index.rebuild();
+        AIVERSE_TEST_CHECK(index.all().size()==payloads+32);
+        std::cout<<"Indexed "<<payloads<<" files in 32 folders"<<std::endl;
+    }
     studio::StudioSession session(root.string(),root.string());
     auto call=[&](const char* text){return session.dispatch(Json::parse(text));};
     auto info=[&]{
@@ -481,8 +589,24 @@ void agentScopedHistoryContract(){
         Json request=Json::object(),params=Json::object();
         request.set("id",Json::number(int64_t(2)));request.set("method",Json::string("call"));
         params.set("name",Json::string(name));params.set("arguments",arguments);request.set("params",std::move(params));
-        return exchange(request);
+        const auto start=std::chrono::steady_clock::now();
+        auto result=exchange(request);
+        if(measureAssets&&!result.has("error")){
+            const auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            std::cout<<"Linked "<<name<<" "<<elapsed<<" ms"<<std::endl;
+        }
+        return result;
     };
+    if(measureAssets){
+        Json query=Json::object();query.set("expectedProject",Json::string(session.workspace().project.dir));
+        for(int i=0;i<20;++i){
+            const auto owner=agent("studio_owner_history",query);
+            AIVERSE_TEST_CHECK(!owner.has("error")&&owner["assets"]["steps"].isArray());
+        }
+        query.set("offset",Json::number(int64_t(payloads)));query.set("limit",Json::number(int64_t(32)));
+        const auto page=agent("studio_asset_catalog",query);
+        AIVERSE_TEST_CHECK(page.getInt("total")==payloads+32&&page["items"].size()==32);
+    }
     // Mixed agent batch on all three owners. No file write occurs until
     // the complete staged plan has passed exact baseline validation.
     const auto texture=root/"content"/"BatchTexture.png";
@@ -644,6 +768,25 @@ void agentScopedHistoryContract(){
     deletion.set("confirmed",Json::fromBool(true));
     const auto deleted=agent("studio_asset_delete",deletion);
     AIVERSE_TEST_CHECK(!deleted.has("error")&&deleted.getBool("historyRecorded")&&!fs::exists(root/"content"/"AgentFolder"));
+    // Navigate the same deletion through the shared owner history and verify both sides on disk.
+    const auto deletedOwner=agent("studio_owner_history",recovery);
+    Json assetStep=recovery;
+    assetStep.set("scope",Json::string("assets"));
+    assetStep.set("expectedVersion",deletedOwner["assets"]["version"]);
+    assetStep.set("direction",Json::string("undo"));
+    AIVERSE_TEST_CHECK(agent("studio_owner_history_step",assetStep).has("error"));
+    AIVERSE_TEST_CHECK(!fs::exists(root/"content"/"AgentFolder"));
+    assetStep.set("confirmed",Json::fromBool(true));
+    AIVERSE_TEST_CHECK(agent("studio_owner_history_step",assetStep).getBool("ok"));
+    AIVERSE_TEST_CHECK(fs::exists(root/"content"/"AgentFolder"));
+    const auto undoneOwner=agent("studio_owner_history",recovery);
+    AIVERSE_TEST_CHECK(undoneOwner.getStr("ownerVersion")!=deletedOwner.getStr("ownerVersion"));
+    assetStep.set("direction",Json::string("redo"));
+    AIVERSE_TEST_CHECK(agent("studio_owner_history_step",assetStep).has("error"));
+    AIVERSE_TEST_CHECK(fs::exists(root/"content"/"AgentFolder"));
+    assetStep.set("expectedVersion",undoneOwner["assets"]["version"]);
+    AIVERSE_TEST_CHECK(agent("studio_owner_history_step",assetStep).getBool("ok"));
+    AIVERSE_TEST_CHECK(!fs::exists(root/"content"/"AgentFolder"));
     Json restore=recovery;restore.set("id",Json::string(fs::path(deleted.getStr("backup")).parent_path().filename().string()));
     const auto restoreReview=agent("studio_asset_trash_restore_review",restore);
     AIVERSE_TEST_CHECK(!restoreReview.has("error")&&!restoreReview.getStr("token").empty());
@@ -773,6 +916,44 @@ void projectFileRecoveryWorkflow() {
     }
     removeFixtureRoot(root);
 }
+void planetCurrentAuthoringWorkflow(){
+    using namespace aiverse; namespace fs=std::filesystem;
+    const auto root=fs::canonical(fs::temp_directory_path())/("studio-drift-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto project=root/"fixture";
+    fs::create_directories(project/"maps");
+    fixtureFile(project/"game.json")<<R"({"module":"game","rules":"rules.json","maps":[{"file":"maps/sea.json"}]})";
+    fixtureFile(project/"rules.json")<<R"({"types":{"boat":{"health":{"max":100},"move":{"speed":3,"layer":"naval"}}}})";
+    fixtureFile(project/"maps/sea.json")<<R"({"players":[{"name":"Blue","team":1},{"name":"Red","team":2}],
+        "world":{"start":"sea","bodies":[{"id":"sea","kind":"planet","radius":64,"faceSize":8,"seaLevel":4},
+        {"id":"moon","kind":"moon","radius":32,"faceSize":4}]}})";
+    {
+        studio::StudioSession session(root.string(),project.string());
+        auto call=[&](const char* method,Json params=Json::object()){
+            Json request=Json::object();request.set("id",Json::number(int64_t(1)));
+            request.set("method",Json::string(method));request.set("params",std::move(params));
+            const auto reply=session.dispatch(request);
+            AIVERSE_TEST_CHECK(!reply.has("error"));
+            return reply["result"];
+        };
+        auto bodies=[&](){
+            Json params=Json::object();params.set("scope",call("studio.snapshot")["graphDocument"]);
+            params.set("includeBodies",Json::fromBool(true));
+            return call("studio.mapProperties",params)["bodies"];
+        };
+        const auto original=bodies();
+        AIVERSE_TEST_CHECK(original.size()==2&&!original[0]["metadata"].has("nereid"));
+        const auto patch=Json::parse(R"({"path":"world.bodies[0].nereid","value":{"current":5,"drift":true,"waves":{"amplitude":1.3,"period":6,"cycles":5,"direction":[1,0,0]}}})");
+        const auto result=session.workspace().call("map_set",patch);
+        AIVERSE_TEST_CHECK(!result.has("error"));
+        const auto changed=bodies();
+        AIVERSE_TEST_CHECK(changed[0]["metadata"]["nereid"]==patch["value"]&&changed[1]==original[1]);
+        AIVERSE_TEST_CHECK(session.workspace().map.toJson()["world"]["bodies"][0]["nereid"]==patch["value"]);
+        call("studio.undo");
+        AIVERSE_TEST_CHECK(bodies()==original);
+    }
+    std::error_code ignored;fs::remove_all(root,ignored);
+}
+
 void planetWorldProcessAuthoringWorkflow(){
     using namespace aiverse;namespace fs=std::filesystem;
     const auto root=fs::canonical(fs::temp_directory_path())/("studio-planet-wp-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -877,6 +1058,101 @@ void planetWorldProcessAuthoringWorkflow(){
     removeFixtureRoot(root);
 }
 
+void worldPersistenceWorkflow() {
+    using namespace aiverse;
+    namespace fs=std::filesystem;
+    const auto root=fs::canonical(fs::temp_directory_path())/
+        ("studio-world-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto project=root/"fixture";
+    fs::create_directories(project);
+    fixtureFile(project/"game.json")<<R"({"name":"World","module":"actor","rules":"rules.json","maps":[{"name":"Map","file":"map.json"}]})";
+    fixtureFile(project/"rules.json")<<R"({"actor":{"tickRate":60,"maxPlayers":2,"mode":"deathmatch"},"regionOwnership":{}})";
+    fixtureFile(project/"map.json")<<R"({"players":[{"team":1},{"team":2}],"spawns":[[4,2,4],[8,2,4]],"colliders":[]})";
+    const auto scope=Json::parse(R"({"world":"00000000000000000000000000000001","seed":"1"})");
+    const auto fork=Json::parse(R"({"world":"00000000000000000000000000000002","seed":"1"})");
+    for(bool reopen:{false,true}){
+        studio::StudioSession session(root.string(),project.string());
+        const auto path=session.workspace().project.dir;
+        AIVERSE_TEST_CHECK(!path.empty());
+        auto dispatch=[&](const char* op,const Json& args,const char* overridePath=nullptr){
+            Json input=Json::object();
+            if(!overridePath || *overridePath)
+                input.set("expectedProject",Json::string(overridePath?std::string(overridePath):path));
+            input.set("op",Json::string(op));
+            input.set("params",args);
+            auto request=Json::parse(R"({"id":1,"method":"studio.op"})");
+            request.set("params",input);
+            return session.dispatch(request);
+        };
+        auto call=[&](const char* op,const Json& args){
+            auto reply=dispatch(op,args);
+            if(reply.has("error"))std::cerr<<op<<" "<<reply.dump(-1)<<"\n";
+            AIVERSE_TEST_CHECK(!reply.has("error"));
+            return reply["result"]["result"];
+        };
+        auto job=[&](const char* op,const Json& args){
+            Json start=Json::object();
+            start.set("operation",Json::string(op));
+            start.set("params",args);
+            auto ticket=call("world_job_start",start);
+            AIVERSE_TEST_CHECK(!ticket.getStr("id").empty());
+            for(auto opName:{"world_job_status","world_job_cancel","world_job_release"}){
+                AIVERSE_TEST_CHECK(dispatch(opName,ticket,"").has("error"));
+                AIVERSE_TEST_CHECK(dispatch(opName,ticket,"different-project").has("error"));
+            }
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(true){
+                auto state=call("world_job_status",ticket);
+                if(state.getStr("state")!="running"){
+                    if(state.getStr("state")!="succeeded")std::cerr<<state.dump(-1)<<"\n";
+                    AIVERSE_TEST_CHECK(state.getStr("state")=="succeeded");
+                    AIVERSE_TEST_CHECK(call("world_job_release",ticket).getBool("released"));
+                    return state["result"];
+                }
+                AIVERSE_TEST_CHECK(std::chrono::steady_clock::now()<deadline);
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        };
+        if(reopen){
+            AIVERSE_TEST_CHECK(call("world_save_list",Json::object())["worlds"].size()==2);
+            AIVERSE_TEST_CHECK(job("world_save_status",scope).getStr("generation")=="2");
+            AIVERSE_TEST_CHECK(job("world_save_status",fork).getInt("live")==2);
+            continue;
+        }
+        AIVERSE_TEST_CHECK(!call("world_simulation_lod_get",Json::object()).getBool("enabled"));
+        AIVERSE_TEST_CHECK(dispatch("world_simulation_lod_get",Json::object(),"previous-project").has("error"));
+        auto created=job("world_save_create",scope);
+        AIVERSE_TEST_CHECK(created.getStr("generation")=="1" && created.getInt("live")==2);
+        auto page=scope;
+        page.set("bootstrap",Json::fromBool(true));
+        page.set("expectedRevision",created["revision"]);
+        page.set("after",Json::string("0"));page.set("limit",Json::string("100"));
+        AIVERSE_TEST_CHECK(job("world_save_page",page)["records"].size()==2);
+        auto checkpoint=scope;
+        checkpoint.set("retainRevisions",Json::string("0"));
+        AIVERSE_TEST_CHECK(job("world_save_checkpoint",checkpoint).getStr("generation")=="2");
+        auto verify=scope;
+        verify.set("verify",Json::fromBool(true));
+        auto catalog=job("world_save_backups",verify);
+        AIVERSE_TEST_CHECK(catalog.getBool("complete") && catalog["backups"].size()==2);
+        for(const auto& row:catalog["backups"].items())
+            AIVERSE_TEST_CHECK(row.getStr("status")=="recoverable");
+        auto branch=scope;
+        branch.set("generation",Json::string("1"));branch.set("newWorld",fork["world"]);
+        AIVERSE_TEST_CHECK(job("world_save_fork",branch).getBool("ok"));
+        auto retention=scope;
+        retention.set("keepPrevious",Json::string("0"));retention.set("maxBytes",Json::string("0"));
+        auto plan=job("world_save_retention_preview",retention);
+        AIVERSE_TEST_CHECK(plan.getBool("valid") && plan["removeGenerations"].dump(-1)==R"(["1"])");
+        retention.set("expectedGenerations",Json::parse(R"(["999"])"));
+        AIVERSE_TEST_CHECK(!job("world_save_retention_apply",retention).getBool("ok"));
+        retention.set("expectedGenerations",plan["removeGenerations"]);
+        auto result=job("world_save_retention_apply",retention);
+        AIVERSE_TEST_CHECK(result.getBool("ok") && result["removed"].dump(-1)==R"(["1"])");
+    }
+    removeFixtureRoot(root);
+}
+
 void caveGraphCaptureWorkflow() {
     using namespace aiverse;namespace fs=std::filesystem;
     const auto root=fs::temp_directory_path()/("studio-cave-capture-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -903,6 +1179,20 @@ void caveGraphCaptureWorkflow() {
         edited.set("nodes",Json::parse(R"([{"id":"input","op":"input","position":[10,20]}])"));
         Json save=Json::object();save.set("name",Json::string("guarded"));save.set("graph",edited);
         const auto projectPath=session.workspace().project.dir;
+        Json inspector=Json::parse(R"({"op":"modeling_inspector_preview","params":{"document":{"version":1,"nodes":[{"id":"cube","geometry":{"kind":"box"}}]}}})");
+        inspector.set("expectedProject",Json::string(projectPath));
+        const auto inspected=call("studio.op",inspector);
+        AIVERSE_TEST_CHECK(!inspected.has("error") && !inspected["result"].getBool("changed",true));
+        AIVERSE_TEST_CHECK(inspected["result"]["result"]["parts"][0].getBool("closed"));
+        inspector.set("expectedProject",Json::string(projectPath+"-stale"));
+        AIVERSE_TEST_CHECK(call("studio.op",inspector).has("error"));
+        Json seriesRequest=Json::parse(R"({"op":"time_series_preview","params":{"recording":"AITS1\n@ path camera mm 0 10\n0 65536\n"}})");
+        seriesRequest.set("expectedProject",Json::string(projectPath));
+        const auto projection=call("studio.op",seriesRequest);
+        AIVERSE_TEST_CHECK(!projection.has("error") && !projection["result"].getBool("changed",true));
+        AIVERSE_TEST_CHECK(projection["result"]["result"]["channels"].size()==1);
+        seriesRequest.set("expectedProject",Json::string(projectPath+"-stale"));
+        AIVERSE_TEST_CHECK(call("studio.op",seriesRequest).has("error"));
         Json debug=Json::parse(R"({"op":"graph_debug_session","params":{"action":"status"}})");
         AIVERSE_TEST_CHECK(call("studio.op",debug).has("error"));
         for(const char* op:{"graph_runtime_probe","graph_live_snapshot","graph_live_watch","graph_live_profile","graph_gpu_profile"}) {
@@ -1017,6 +1307,25 @@ void authoredEntityWorkflow() {
        studio::StudioAssetCatalog assets(project);assets.rebuild();
        const auto color=assets.byPath("stone-color.png"), normal=assets.byPath("stone-normal.png");
        AIVERSE_TEST_CHECK(color && normal);
+       // MACRO reuses the material library write transaction and GUID
+       // picker. Invalid edits must preserve the exact saved document.
+       const auto macroCreated=call("studio.materialCreate",R"({"name":"macro_sand","preset":"matte"})");
+       AIVERSE_TEST_CHECK(!macroCreated.has("error"));
+       Json macroRequest=Json::parse(R"({"name":"macro_sand","patch":{"aiverseMacro.mode":"normalHeight","aiverseMacro.tileMetres":"0.2,0.4","aiverseMacro.grain.seed":"18446744073709551615","aiverseMacro.appearance.minScaleMetres":0.000000000001}})");
+       macroRequest.member("patch").set("normalMap",Json::string(normal->guid));
+       macroRequest.member("patch").set("aiverseMacro.heightTexture",Json::string(color->guid));
+       const auto macroSaved=call("studio.materialPatch",macroRequest.dump().c_str());
+       AIVERSE_TEST_CHECK(!macroSaved.has("error"));
+       const auto macroFile=macroSaved["result"]["files"].getStr("macro_sand");
+       const auto macroDisk=Json::parseFile((project/macroFile).string());
+       AIVERSE_TEST_CHECK(macroDisk["aiverseMacro"].getStr("heightTexture")=="content/stone-color.png");
+       AIVERSE_TEST_CHECK(macroDisk["aiverseMacro"]["grain"].getStr("seed")=="18446744073709551615");
+       AIVERSE_TEST_CHECK(macroSaved["result"]["library"]["macro_sand"]["aiverseMacro"]==macroDisk["aiverseMacro"]);
+       AIVERSE_TEST_CHECK(call("studio.materialPatch",R"({"name":"macro_sand","patch":{"aiverseMacro.heightTexture":"../../secret.png"}})").has("error"));
+       AIVERSE_TEST_CHECK(call("studio.materialPatch",R"({"name":"macro_sand","patch":{"aiverseMacro.maxDetail":4}})").has("error"));
+       AIVERSE_TEST_CHECK(Json::parseFile((project/macroFile).string())==macroDisk);
+       AIVERSE_TEST_CHECK(!call("studio.materialPatch",R"({"name":"macro_sand","patch":{"aiverseMacro.mode":"off"}})").has("error"));
+       AIVERSE_TEST_CHECK(Json::parseFile((project/macroFile).string())["aiverseMacro"].getStr("heightTexture")=="content/stone-color.png");
        Json create=Json::parse(R"({"name":"cliff","preset":"triplanar","repeatMetres":0.75})");
        create.set("colorGuid",Json::string(color->guid));
        create.set("normalGuid",Json::string(normal->guid));
@@ -1063,6 +1372,24 @@ void authoredEntityWorkflow() {
        AIVERSE_TEST_CHECK(editor::authoredRotationDegrees(entity())[0]==15 && editor::authoredScale3(entity())[1]==2);
        AIVERSE_TEST_CHECK(!call("studio.undo").has("error"));
        AIVERSE_TEST_CHECK(editor::authoredRotationDegrees(entity())[0]==0 && editor::authoredScale3(entity())[1]==1);
+       // A Scene transform carries the displayed revision; stale release
+       // must not consume the redo branch or change any map data.
+       auto& doc=session.workspace().map;
+       const auto beforeTransform=doc.toJson();
+       const auto undoBefore=doc.undoDepth(),redoBefore=doc.redoDepth();
+       const auto revision=doc.revision;
+       const auto transform=[&](uint64_t expected){
+           const std::string args=R"({"entityId":"entity:@second","componentId":"Transform","values":{"rotationX":30,"scaleY":3},"expectedRevision":)"+std::to_string(expected)+"}";
+           return call("studio.setProperties",args.c_str());
+       };
+       AIVERSE_TEST_CHECK(transform(revision+1).has("error"));
+       AIVERSE_TEST_CHECK(doc.toJson()==beforeTransform&&doc.undoDepth()==undoBefore&&doc.redoDepth()==redoBefore);
+       AIVERSE_TEST_CHECK(!transform(doc.revision).has("error"));
+       AIVERSE_TEST_CHECK(doc.undoDepth()==undoBefore+1);
+       const auto afterTransform=doc.toJson();
+       AIVERSE_TEST_CHECK(!call("studio.undo").has("error")&&doc.toJson()==beforeTransform);
+       AIVERSE_TEST_CHECK(!call("studio.redo").has("error")&&doc.toJson()==afterTransform);
+       AIVERSE_TEST_CHECK(!call("studio.undo").has("error")&&doc.toJson()==beforeTransform);
        const auto before=entity().extra.dump();
        AIVERSE_TEST_CHECK(call("studio.setProperties",R"({"entityId":"entity:@second","componentId":"Transform","values":{"rotationX":15,"scaleY":0}})").has("error"));
        AIVERSE_TEST_CHECK(entity().extra.dump()==before);
@@ -2609,6 +2936,35 @@ static void worldSceneInspectorProperties() {
             Json req=Json::object();req.set("id",Json::number(int64_t(1)));req.set("method",Json::string(method));
             req.set("params",std::move(params));return session.dispatch(req);
         };
+        {
+            const auto& map=session.workspace().map;
+            const auto depth=map.undoDepth();
+            auto review=Json::parse(R"({"entities":[],"positions":false,"amounts":false,"dryRun":true,
+                "actorSpawn":{"slot":2,"position":[3.25,1.75,-5.5]}})");
+            auto preview=call("studio.keepPlayChanges",review);
+            AIVERSE_TEST_CHECK(!preview.has("error") && preview["result"].getInt("moved")==1);
+            AIVERSE_TEST_CHECK(preview["result"]["spawn"]["before"]==original["spawns"][size_t(1)]);
+            AIVERSE_TEST_CHECK(preview["result"]["spawn"]["after"]==review["actorSpawn"]["position"]);
+            AIVERSE_TEST_CHECK(map.toJson()==original && map.undoDepth()==depth);
+            review.set("dryRun",Json::fromBool(false));
+            for(const char* invalid:{R"({"slot":0,"position":[0,1,0]})",R"({"slot":3,"position":[0,1,0]})",
+                                    R"({"slot":1,"position":[0,1]})",R"({"slot":1,"position":[0,100001,0]})"}) {
+                auto bad=review;bad.set("actorSpawn",Json::parse(invalid));
+                AIVERSE_TEST_CHECK(call("studio.keepPlayChanges",bad).has("error"));
+            }
+            auto mixed=review;mixed.set("positions",Json::fromBool(true));
+            AIVERSE_TEST_CHECK(call("studio.keepPlayChanges",mixed).has("error"));
+            AIVERSE_TEST_CHECK(map.toJson()==original && map.undoDepth()==depth);
+            auto kept=call("studio.keepPlayChanges",review);
+            AIVERSE_TEST_CHECK(!kept.has("error") && map.undoDepth()==depth+1);
+            auto expected=original;
+            expected.member("spawns").at(size_t(1))=review["actorSpawn"]["position"];
+            AIVERSE_TEST_CHECK(map.toJson()==expected);
+            AIVERSE_TEST_CHECK(call("studio.keepPlayChanges",review)["result"].getInt("moved",-1)==0);
+            AIVERSE_TEST_CHECK(map.undoDepth()==depth+1);
+            AIVERSE_TEST_CHECK(!call("studio.undo").has("error") && map.toJson()==original);
+            AIVERSE_TEST_CHECK(!call("studio.save").has("error"));
+        }
         const auto initial=call("studio.snapshot")["result"];
         AIVERSE_TEST_CHECK(initial["scene"].getBool("worldSpace")&&initial["scene"].getBool("mapProperties"));
         const auto rulesReply=call("studio.rules");
@@ -2661,12 +3017,23 @@ static void worldSceneInspectorProperties() {
         bounds.set("scope",scope);
         Json invalid=bounds;invalid.set("entityIds",Json::parse(R"(["collider:0","collider:999"])"));
         AIVERSE_TEST_CHECK(call("studio.setProperties",invalid).has("error")&&session.workspace().map.toJson()==expected);
+        auto invalidLedge=bounds;
+        invalidLedge.member("values").set("ledge",Json::string("yes"));
+        AIVERSE_TEST_CHECK(call("studio.setProperties",invalidLedge).has("error")&&session.workspace().map.toJson()==expected);
+        bounds.member("values").set("ledge",Json::fromBool(true));
         const auto boundsDepth=session.workspace().map.undoDepth();
         const auto applied=call("studio.setProperties",bounds);
         if(applied.has("error"))std::cerr<<applied.getStr("error")<<"\n";
         AIVERSE_TEST_CHECK(!applied.has("error")&&session.workspace().map.undoDepth()==boundsDepth+1);
         const auto edited=session.workspace().map.toJson();
         AIVERSE_TEST_CHECK(edited["colliders"][size_t(0)]["min"][size_t(0)].integer()==2&&edited["colliders"][size_t(0)]["max"][size_t(0)].integer()==5);
+        AIVERSE_TEST_CHECK(edited["colliders"][size_t(0)].getBool("ledge"));
+        const auto inspected=call("studio.inspect",Json::parse(R"({"entityId":"collider:0"})"));
+        bool grab=false;
+        for(const auto& component:inspected["result"]["components"].items())if(component.getStr("id")=="BoxCollider")
+            for(const auto& field:component["properties"].items())if(field.getStr("key")=="ledge")
+                grab=field.getBool("value")&&field.getBool("editable")&&field.getStr("type")=="boolean";
+        AIVERSE_TEST_CHECK(grab);
         AIVERSE_TEST_CHECK(call("studio.setProperties",bounds).has("error")&&session.workspace().map.toJson()==edited);
         bounds.set("scope",call("studio.snapshot")["result"]["graphDocument"]);
         AIVERSE_TEST_CHECK(!call("studio.setProperties",bounds).has("error")&&session.workspace().map.undoDepth()==boundsDepth+1);
@@ -2815,18 +3182,50 @@ static int runStudioSessionTests() {
     catch (const std::exception&) { openRejected = true; }
     AIVERSE_TEST_CHECK(openRejected);
     AIVERSE_TEST_CHECK(call(R"({"id":50,"method":"studio.cavernsGraphInspect","params":{}})").has("error"));
+    planetCurrentAuthoringWorkflow();
     planetWorldProcessAuthoringWorkflow();
     authoredEntityWorkflow();
     entityWorkflow();
-    regionOverviewContract();mapCompoundHistoryContract();mapHistoryPersistenceContract();projectFileEditContract();projectDocumentJournalContract();projectOwnerSaveContract();projectHistoryContract();projectHistoryPersistenceContract();projectHistoryBudgetContract();assetHistorySessionContract();agentScopedHistoryContract();projectFileRecoveryWorkflow();
+    regionOverviewContract();mapCompoundHistoryContract();mapHistoryPersistenceContract();projectFileEditContract();projectDocumentJournalContract();projectOwnerSaveContract();projectHistoryContract();projectHistoryPersistenceContract();projectHistoryBudgetContract();assetHistorySessionContract();modelFolderHistoryContract();agentScopedHistoryContract();projectFileRecoveryWorkflow();
+    worldPersistenceWorkflow();
     caveGraphCaptureWorkflow();
     std::cout << "studio session contract PASS\n";
     return 0;
 }
 
 // Windows reports an uncaught exception only as 0xc0000409: print it first.
-int main() {
-    try { return runStudioSessionTests(); }
+int main(int argc, char** argv) {
+    try {
+        if(argc==2 && std::string(argv[1])=="--asset-history-scale"){
+            agentScopedHistoryContract(true);
+            std::cout << "Studio large linked history PASS\n";
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--model-folder-fixture"){
+            modelFolderHistoryContract(true);
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--model-folder"){
+            modelFolderHistoryContract();agentScopedHistoryContract();
+            std::cout << "Studio paired asset history and linked navigation PASS\n";
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--scene-contacts"){
+            worldSceneInspectorProperties();
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--planet-current"){
+            planetCurrentAuthoringWorkflow();
+            std::cout << "Studio planet current PASS\n";
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--world-persistence"){
+            worldPersistenceWorkflow();
+            std::cout << "Studio world persistence PASS\n";
+            return 0;
+        }
+        return runStudioSessionTests();
+    }
     catch (const std::exception& e) { std::fprintf(stderr, "studio_session: uncaught exception: %s\n", e.what()); }
     catch (...) { std::fprintf(stderr, "studio_session: uncaught non-standard exception\n"); }
     std::fflush(stderr);

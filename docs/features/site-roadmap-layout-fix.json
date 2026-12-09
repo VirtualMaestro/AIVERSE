@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "id": "site-roadmap-layout-fix",
+  "owner": "build",
+  "changed_paths": [
+    "docs/agent-handoffs/site-roadmap-layout-20261202.md",
+    "docs/devlog/entries/2026-12-02-macro-grass-soil-light.json",
+    "docs/devlog/entries/2026-12-02-macro-sand-grain-distance.json",
+    "docs/devlog/entries/2026-12-02-render-macro-sky-performance.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/macro-sand-grass-20261202/close-grass-shadow.png",
+    "docs/evidence/macro-sand-grass-20261202/root-soil-low-comparison.webp",
+    "docs/evidence/macro-sand-grass-20261202/sand-distance.webp",
+    "docs/evidence/macro-sand-grass-20261202/shaft-performance.webp",
+    "docs/evidence/macro-sand-grass-20261202/sunlight-review.jpg",
+    "docs/features/site-roadmap-layout-fix.json",
+    "site/demo-player.js",
+    "site/style.css",
+    "tests/site_web_demos.py",
+    "tools/site/render.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Roadmap layout, shared popup and explicit/current-deployment demo URL handling implemented. Live WASM runtime failure remains unverified. Added a current-development MACRO section and three verified-scope diary entries.",
+      "evidence": [
+        "tools/site/render.py",
+        "site/style.css",
+        "site/demo-player.js",
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One shared renderer and media popup; existing package and roadmap contracts preserved.",
+      "evidence": [
+        "tools/site/render.py",
+        "site/demo-player.js"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Static website layout has no engine API.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Reuse existing static site publishing and devlog workflows; no new runtime skill.",
+      "evidence": [
+        "skills/workflow/aiverse-site-publish/SKILL.md",
+        "skills/workflow/aiverse-devlog/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No MCP changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Public site, not Studio.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No saved data changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Static CSS layout change with no engine hot path.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Local Chromium fixture PASS at 320–1920px for layout and 320/1288px for modal UI. Generated site and actual WebAssembly/WebGL browser runtime NOT RUN (network blocked).",
+      "evidence": [
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md"
+      ]
+    },
+    "dependencies": {
+      "status": "not_applicable",
+      "note": "No new dependencies.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No engine runtime changes.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Layout-only defect; no gameplay example.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Actual source JS parse and local fixtures passed; new repository regression test, full site check/build and Mac gate remain NOT RUN.",
+      "evidence": [
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md",
+        "tests/site_web_demos.py"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Implementation SHA and explicit verification limits documented.",
+      "evidence": [
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Added a branch-status MACRO system and three bilingual diary entries with existing native captures; no engine release claim.",
+      "evidence": [
+        "docs/devlog/systems.json",
+        "docs/devlog/entries/2026-12-02-macro-sand-grain-distance.json",
+        "docs/devlog/entries/2026-12-02-macro-grass-soil-light.json",
+        "docs/devlog/entries/2026-12-02-render-macro-sky-performance.json"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Owner requested direct publication. Site build, main squash and Pages deployment still pending; actual WASM runtime still unverified.",
+      "evidence": [
+        "docs/agent-handoffs/site-roadmap-layout-20261202.md"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-devlog",
+      "aiverse-site-publish"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

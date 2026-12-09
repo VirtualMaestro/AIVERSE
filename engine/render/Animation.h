@@ -9,6 +9,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <span>
 #include <vector>
 #include "Model.h"
 
@@ -21,6 +22,16 @@ void bindPose(const Model& m, Pose& pose);
 // Blends `clip` at time `t` into `pose` with weight w (1 = replace). mask: per-node 0/1, null = all.
 void sampleClip(const AnimClip& clip, float t, Pose& pose, float w = 1, const std::vector<uint8_t>* mask = nullptr);
 void worldMatrices(const Model& m, const Pose& pose, std::vector<mat4>& world);
+// The common joint-space operation used by raster palettes and checked CPU
+// geometry consumers. Strict consumers validate the source indices first;
+// the raster compatibility wrapper retains its identity fallback.
+inline mat4 modelSkinJointMatrix(const Skin& skin,size_t joint,
+                                  std::span<const mat4> world) {
+    if(joint>=skin.joints.size()||joint>=skin.inverseBind.size())return {};
+    const int node=skin.joints[joint];
+    return (node>=0&&size_t(node)<world.size()?world[size_t(node)]:mat4{})*
+           skin.inverseBind[joint];
+}
 // Joint matrices of one primitive's palette (joint world * inverse bind).
 void paletteMatrices(const Model& m, const Skin& skin, const Primitive& prim, const std::vector<mat4>& world, std::vector<mat4>& out);
 std::vector<uint8_t> subtreeMask(const Model& m, int root);
@@ -104,6 +115,8 @@ struct ProcInputs {
     float aimYaw = 0;         // target direction relative to the body (rad), when hasTarget
     float aimPitch = 0;
     float steer = 0;          // steering angle of a vehicle's front wheels (rad, + = left), Steer
+    const float* wheelLift = nullptr; // Suspension: per-wheel hub lift in model units (+ = up), wheelCount entries
+    uint8_t wheelCount = 0;
     bool hasTarget = false;
     float3 groundNormal{0, 1, 0}; // terrain normal in object space (Align)
     float phase = 0;          // 0..1 per instance (desynchronizes identical units)
@@ -115,7 +128,7 @@ struct ProcAnim {
     enum Channel : uint8_t { Translate, Rotate, Scale };
     enum Wave : uint8_t { Sine, Abs, Saw, Triangle, Square, Const };
     enum Driver : uint8_t { ByTime, ByDistance };
-    enum Special : uint8_t { None, Lean, Aim, AimPitch, Fall, Align, Steer };
+    enum Special : uint8_t { None, Lean, Aim, AimPitch, Fall, Align, Steer, Suspension };
     std::string nodeName;     // resolved against a model with resolve()
     int node = -1;            // -1: whole object
     Channel channel = Translate;
@@ -137,6 +150,7 @@ struct ProcAnim {
     float turnSpeed = 4;      // Aim: rad / s
     bool scaleBySpeed = false;// multiply the amplitude by speed / speedRef
     float speedRef = 1;
+    int wheel = -1;           // Suspension: the vehicle definition's wheel index this node follows
     void resolve(const Model* m) { node = (m && !nodeName.empty()) ? m->findNode(nodeName) : -1; }
 };
 

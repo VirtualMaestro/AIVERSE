@@ -2,7 +2,6 @@
 
 Una referencia de cada parte del motor: estructura, compilación, formatos, subsistemas, plataformas y estado de verificación.
 La introducción breve —para qué sirve el motor y qué problemas resuelve— está en el [README](../../README.es.md).
-Las reglas para los agentes que modifican el motor están en [AGENTS.md](../../AGENTS.md).
 
 ## Estructura
 
@@ -156,7 +155,7 @@ juego, en `game.json` (ajustes comunes y por plataforma) o con opciones de `aive
   "fillBase": false,             // true: fill the base up to baseSize (less to download)
   "base": ["maps/intro.json"],   // what must be in the base (besides the default: game.json, rules, lang, ui, atlases, first map)
   "order": ["maps/scena00*"],    // download order
-  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///Volumes/DLC/"],   // mirrors in order
+  "sources": ["https://cdn.example.com/mygame/{hash}/", "file:///opt/mygame/dlc/"],   // mirrors in order
   "autoDownload": true,          // download everything in the background right after start
   "targets": {"web": {"baseSize": "15MB"}, "windows": {"split": false}}
 }
@@ -488,7 +487,7 @@ luz sobre el suelo visible, y el shader toma la luz con una sola muestra de text
 `low` (mapa de 128², actualización cada dos fotogramas), `medium` (256²), `high` (+ 8 luces por píxel con especular). Se elige
 según la GPU, como las sombras; a mano: `AIVERSE_LIGHTS=…`. Si durante la partida los fotogramas no llegan de forma
 sostenida, el cliente baja luces y sombras por escalones (primero lo más caro y menos visible) y sube un escalón tras una
-batalla intensa; elegir las sombras a mano en el menú lo desactiva (`AIVERSE_ADAPTIVE=off`).
+batalla intensa; elegir las sombras a mano en el menú lo desactiva (`AIVERSE_ADAPTIVE=off`). El nivel de materiales también forma parte de los escalones (después de los niveles altos de sombras y luces, antes de los bajos), y un fotograma más lento que 30 fps (más de 36,7 ms, 10 % de margen para la fluctuación de pantalla) cuenta como fuera de presupuesto incluso en un dispositivo que nunca fue más rápido: un teléfono a 15–25 fps desde el primer fotograma también baja; un límite de pantalla de 30 fps no se toca. Elegir los materiales a mano en el menú también desactiva la adaptación.
 
 - **Luz de tipos y combate** — `view.light` (hogueras, forjas, setas luminosas), destellos de disparos, impactos y explosiones,
   luz de proyectiles (`attackLight`, `projectileLight`, `hitLight`, `deathLight`), luz de habilidades (`abilityLights`; por
@@ -525,7 +524,6 @@ Un agente que crea un juego sin código comprueba las mecánicas de forma puntua
 - **`rules_schema`** — `part: "keys"`: cada clave que el cargador pide en cada bloque (`types.*.weapons[]`), reunidas de todos
   los juegos, y las claves que faltan en `docs/game-format.md`; `part: "doc"` — el propio documento.
 - El evento de simulación `kEvTriggerFired` (solo para herramientas y presentación, no entra en la suma de verificación).
-- Rama `agent-mech-tools`.
 
 ## Posefectos
 
@@ -630,7 +628,7 @@ El editor y las herramientas precompilados se publican en la rama **`builds`**:
 `<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (ahora `windows` x86_64 y `macos` arm64; `linux` x86_64 cuando lo publique
 el integrador). Dentro hay una carpeta `AIVERSE/` con las fuentes del motor en ese commit (plantillas `templates/`,
 `engine/assets`, `docs/` — las lee el servidor MCP) y `AIVERSE/bin/` con los programas. Lo empaqueta
-`tools/release/package_engine.py` y lo publica `tools/release/publish_builds.py` (AGENTS.md §8); el paquete de Linux puede venir
+`tools/release/package_engine.py` y lo publica `tools/release/publish_builds.py`; el paquete de Linux puede venir
 sin editor, solo `aiversemcp` y `aiverse_headless`.
 
 El servidor MCP desde la carpeta descomprimida (las partidas de bots y `balance_*` se ejecutan dentro de aiversemcp, no hace

@@ -105,6 +105,11 @@ collision tiles come from `TerraWeaveStreamingPlanner` (`engine/world/TerraWeave
 `publishNativeTerraWeaveFrameAuto`). Exported tree entities have no LOD/impostor chain in the editor
 path (docs/terrain/qa-2026-11-22-terra-next.md): prefer the live ForestScene for large forests.
 
+Studio flat Scene preview retains overlapping scatter tiles and publishes trunk bounds from the same
+masked placements into an isolated SpatialWorld. The nature showcase reports forestTiles, forestTrunks
+and forestTrunkInSight (eye to orbit target). These bounds are for editor queries only. Game hosts must
+pin simulation tiles independently of the camera.
+
 ## Rocks and offline export
 
 Use `engine/world/TerraWeaveRocks.h`, `engine/render/TerraWeaveRockModel.h` and
@@ -170,3 +175,14 @@ compiler). Read vegetation-authoring.md: six layers stay117nodes/13samples/
 3sources, using albedo alpha as physical height and explicit opaque color.
 Retain normalScale0 override in this mode to avoid double normal mapping.
 This is PBR shading only; terrain/entity/erosion ownership stays native Terra.
+
+For individual botanical shoots in a close view, call
+`buildArborShootLayout(tree, preset, botanicalArborMeshSettings(preset))`
+from `engine/world/TerraWeaveArborShoots.h`. Use the same native TreeSkeleton
+that supplies the trunk. Emit woody axes and lateral shoots in array order.
+A shoot's base/mid/tip are in centimetres; its midpoint is at station 0.5.
+A petiole starts at its leaf's baseCm and extends along direction by petioleCm.
+The lamina's U axis is side and its V axis is direction. Group by stable IDs
+for near-field detail. Use the existing branch LODs and impostor for distance.
+
+Use `seasonalCanopy(preset, CanopySeason)` to map the host season to native tint and cover. The renderbench model and distant spray consume the same palette exported by `terra_apple_export --seasons`. Larch follows the deciduous winter cover.

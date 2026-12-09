@@ -66,9 +66,8 @@ and `{"action":"captureStatus"}`, with results under
 The native host enforces 128–768px max dimension, 600 KiB JPEG,
 one in-flight capture, ten-second timeout and callback-safe
 project-switch/close behavior. No gameplay ECS writes or untrusted
-disk path. **Current source intentionally not built or tested per
-user request; previous 2/2 CTest applies to older source only.**
-Agent handoff: `docs/agent-handoffs/spectrafx-studio-stage18-native-gpu-frame-capture-2026-11-23.md`.
+disk path. <!-- internal:start -->**Current source intentionally not built or tested per
+user request; previous 2/2 CTest applies to older source only.**<!-- internal:end -->
 
 ## 2026-11-23 — SpectraFX Studio Stages 15–17 (features only; tests postponed)
 
@@ -92,10 +91,10 @@ FX viewport and existing `aiversemcp` `fx_graph_preview` tool:
   the next native device frame. HTML5 Trigger Burst/Clear controls
   and real burst/queue counters; no gameplay/ECS writes.
 
-Docs:
+<!-- internal:start -->Docs:
 `docs/agent-handoffs/spectrafx-studio-stage15-playback-stage-2026-11-23.md`,
 `docs/agent-handoffs/spectrafx-studio-stage16-auto-reload-2026-11-23.md`,
-`docs/agent-handoffs/spectrafx-studio-stage17-burst-events-2026-11-23.md`.
+`docs/agent-handoffs/spectrafx-studio-stage17-burst-events-2026-11-23.md`.<!-- internal:end -->
 
 **User deliberately deferred ALL testing until later.** No exact-SHA
 TypeScript/Vite/AppleClang/Metal/Windows/Vulkan/interactive GUI PASS
@@ -126,9 +125,9 @@ This supersedes Stage 11's **one shared native surface** limitation
 without replacing the established Stage 11 HTML5 dock rectangle.
 Metal CTest source now creates two real devices and captures different
 GPU frames; macOS Studio CI also compiles the full native host.
-**Full AppleClang/Metal, Windows Vulkan and WKWebView UI acceptance
+<!-- internal:start -->**Full AppleClang/Metal, Windows Vulkan and WKWebView UI acceptance
 not yet observed as PASS.** Required agent handoff:
-`docs/agent-handoffs/spectrafx-studio-stage13-independent-gpu-targets-2026-11-23.md`.
+`docs/agent-handoffs/spectrafx-studio-stage13-independent-gpu-targets-2026-11-23.md`.<!-- internal:end -->
 
 
 ## 2026-11-23 — HTML5 Studio embedded GPU preview and MCP control (Stage 11/12, QA pending)
@@ -175,17 +174,17 @@ when the FX pane owns the surface.
 **QA:** source and regression tests are committed, but exact-SHA
 Node/Vite/Apple Metal/Windows/interactive UI tests have not passed as
 of this update. The older user's Metal 2/2 CTest PASS predates embedded
-preview. Read the detailed handoffs:
+preview. <!-- internal:start -->Read the detailed handoffs:
 `docs/agent-handoffs/spectrafx-studio-stage11-embedded-preview-2026-11-23.md`
 and
-`docs/agent-handoffs/spectrafx-studio-stage12-mcp-camera-2026-11-23.md`.
+`docs/agent-handoffs/spectrafx-studio-stage12-mcp-camera-2026-11-23.md`.<!-- internal:end -->
 
 
 # AIVERSE SpectraFX
 
 **SpectraFX** is the official name of the universal, genre-independent visual-effects system in AIVERSE. Its design is inspired by the authoring and event-driven workflow of Unreal Niagara, but it is **not** a copy of Unreal code, asset formats, or editor. `aiverse::spectra` is the public C++ API namespace.
 
-> **Current scope (2026-11-18):** Graph v1 frontend, reusable CPU particle backend, graph-asset variants/hot reload and optional read-only ECS presentation adapter have been **committed**. A basic graph-v1 node-canvas editor and in-memory CPU preview are **committed but unverified**; a limited Metal GPU particle prototype is **committed but unverified**; full GPU/CPU integration, Niagara dataflow and automatic RTS/FPS production integration are **not finished**. Tests were added but have **not yet been run** in the authoring environment. Refer to `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md` for exact SHA and verification status.
+> **Current scope (2026-11-18):** Graph v1 frontend, reusable CPU particle backend, graph-asset variants/hot reload and optional read-only ECS presentation adapter have been **committed**. A basic graph-v1 node-canvas editor and in-memory CPU preview are **committed but unverified**; a limited Metal GPU particle prototype is **committed but unverified**; full GPU/CPU integration, Niagara dataflow and automatic RTS/FPS production integration are **not finished**. Tests were added but have **not yet been run** in the authoring environment. <!-- internal:start -->Refer to `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md` for exact SHA and verification status.<!-- internal:end -->
 
 > **2026-11-22:** effects declared in data (rules/map/type/weapon/ability `"spectraFx"`) for every host, and one
 > asset running on the GPU kernel or its CPU twin with Metal parity tests: see
@@ -215,10 +214,10 @@ Neither SpectraFX nor this API directly accesses PHYSIS/ECS internals.
 **Current verification:** focused Linux CMake smoke + `spectrafx_contract` and
 `spectrafx_architecture` 2/2 PASS for pre-field commits, but Stage 3 field
 integration has **not yet been accepted** on real Metal/GLES/Vulkan or macOS.
-See handoffs:
+<!-- internal:start -->See handoffs:
 `docs/agent-handoffs/spectrafx-significance-stage1-2026-11-23.md`,
 `docs/agent-handoffs/spectrafx-significance-stage2-routes-2026-11-23.md`,
-`docs/agent-handoffs/spectrafx-fields-stage3-2026-11-23.md`.
+`docs/agent-handoffs/spectrafx-fields-stage3-2026-11-23.md`.<!-- internal:end -->
 Full plan: `docs/spectrafx-modernization-roadmap-2026-11-23.md`.
 
 ## Graph v2 — read-only Data Interfaces (Stage 4, 2026-11-23)
@@ -293,14 +292,14 @@ implemented**; projects can use the validated JSON/MCP graph workflow.
 
 **Verification:** native graph-v2 compiler/runtime tests were added and the
 Linux/macOS focused CI workflow extended, but the current Stage 4 revision
-has not yet passed CI or GPU-device validation. See the exact handoff:
-`docs/agent-handoffs/spectrafx-data-interfaces-stage4-2026-11-23.md`.
+has not yet passed CI or GPU-device validation. <!-- internal:start -->See the exact handoff:
+`docs/agent-handoffs/spectrafx-data-interfaces-stage4-2026-11-23.md`.<!-- internal:end -->
 
 ## Integration boundary with PRISMA
 
 **SpectraFX is NOT the post-processing engine.** It owns emitters, particle simulation, FX graphs (VFX `fx/graphs/*.vfx.json`), ECS FX sources and transient visual events. **PRISMA** in `engine/render/Prisma.{h,cpp}` owns HDR composite/tone mapping, bloom, depth of field, motion blur, temporal AA, screen-space lighting and post-process camera volumes. FX sprites/meshes write scene HDR before PRISMA; the full-screen `postfx` Shader Graph domain belongs to PRISMA. The common Shader Graph compiler/RHI is shared infrastructure, not a second VFX or postprocess implementation.
 
-Never add full-screen frame effects to `engine/fx`, and never add emitters/particle lifecycle to PRISMA. PRISMA's persisted `postfx` block and `postfx_*` MCP commands stay stable for existing projects. See `AGENTS.md` ownership table and `docs/prisma.md`. No automatic live binding is implied.
+Never add full-screen frame effects to `engine/fx`, and never add emitters/particle lifecycle to PRISMA. PRISMA's persisted `postfx` block and `postfx_*` MCP commands stay stable for existing projects. <!-- internal:start -->See `AGENTS.md` ownership table and `docs/prisma.md`.<!-- internal:end --> No automatic live binding is implied.
 
 ## Architecture
 
@@ -604,8 +603,27 @@ prototype draws the entire capped slot index array (dead slots emit
 degenerate quads); this is not a compacted or GPU-indirect renderer.
 Maximum pool is 4096 slots, with a maximum of 64 spawned per call.
 
-**GLSL source** is supplied for future Vulkan compute, but Vulkan
-`gfx::Device::supportsCompute` is not implemented in the current RHI.
+The dedicated `SpectraFxHybridEmitter` can request Vulkan with
+`SpectraFxExecutionPreference::Gpu` for world-space billboards, including
+ground bounce. This requires compute and writable RGBA32F textures.
+Auto retains CPU playback on Vulkan. GPU depth sorting and impact feedback
+still require Metal. The separate legacy pool described above retains
+its previous backend selection policy.
+
+On an Apple M3 Ultra with Metal and a Galaxy A05s with Vulkan, the same
+4,096 slots ran for 180 frames with ground bounce and replacement births.
+The final 1,449 live slots matched the CPU reference individually, with
+a maximum position difference below 0.002 mm. On the Galaxy A05s, three pairs of 64 × 64 frames with 256 additive
+billboards also matched the CPU simulation pixel for pixel in RGB. Other
+blend modes, particle counts and devices can give different results.
+
+In a hybrid emitter asset, set `"spawn": {"shape":"disc","radius":0.4,"rate":60}`
+to spread births evenly across a disc perpendicular to the emission direction.
+Use `ring` for the perimeter or `sphere` for a uniform volume. These shapes
+require a positive radius in world units. The default `point` uses zero radius
+and preserves the original seeded sequence. The shared scheduler samples each
+position before dispatch, including births along an emitter's movement path.
+
 GLES3/GL33/WebGL2 do not run the compute kernel, so the existing CPU
 particle renderer is used instead. Do not report those platforms as
 GPU-supported. The dedicated test
@@ -985,8 +1003,8 @@ draws. It also checks independent source cleanup, graph
 registration, deduplication and no accidental per-source
 updates. CTest: `vfx_shared_batch_world`, target
 `aiverse_vfx_shared_batch_tests`, label `SpectraFX`.
-The focused CI workflow builds this test on Linux and macOS;
-actual CI/CTest results remain **unverified** in this session.
+<!-- internal:start -->The focused CI workflow builds this test on Linux and macOS;
+actual CI/CTest results remain **unverified** in this session.<!-- internal:end -->
 
 ## Genre-neutral cue scheduling and ECS source bridge (Stage 15)
 
@@ -1495,10 +1513,10 @@ rather than silently dropping instance parameters. No GPU VM/JIT
 translation, HLSL/MSL codegen, or GPU-side arbitrary per-instance
 parameter buffer is implied.
 
-**Status:** the user requested functional implementation first.
+<!-- internal:start -->**Status:** the user requested functional implementation first.<!-- internal:end -->
 All changes above are committed source; neither native compile,
 CTest, GUI preview nor cross-platform GPU execution was run for
-Stage 20. Do not claim source completeness or parity until verified.
+Stage 20. <!-- internal:start -->Do not claim source completeness or parity until verified.<!-- internal:end -->
 
 ## CPU VM custom particle attributes in shader materials (Stage 21 — source committed, tests deferred)
 
@@ -1647,7 +1665,7 @@ original billboard-only GPU verdict. These are **source capability
 diagnostics only**; editor previews continue to use the mature CPU
 runtime.
 
-**Verification:** tests were postponed by the user. This GPU VM
+<!-- internal:start -->**Verification:** tests were postponed by the user.<!-- internal:end --> This GPU VM
 and its shaders have **NOT** been compiled/run on Apple Silicon,
 Linux, or other platforms in this stage. No Metal image output,
 CPU/GPU numeric parity or performance evidence is available.
@@ -1981,7 +1999,7 @@ The current tests focus on graph compilation, asset caching/validation and read-
 3. Rich graph dataflow, event handlers, function modules, simulation stages, user parameters, renderer plugins, soft particles, depth collisions, advanced quality/scalability.
 4. Migration of existing RTS/FPS presentation adapters into a single SpectraFX path, native project sample games, performance and platform QA.
 
-**Mandatory for agents:** after each bounded stage, append a separate handoff commit containing code SHA, affected files, API/serialization contracts, tests actually run, limitations and exact next task. See `AGENTS.md`.
+<!-- internal:start -->**Mandatory for agents:** after each bounded stage, append a separate handoff commit containing code SHA, affected files, API/serialization contracts, tests actually run, limitations and exact next task.<!-- internal:end --> <!-- internal:start -->See `AGENTS.md`.<!-- internal:end -->
 
 
 ## Stage 24 — generation-safe GPU VM particle parameter snapshots (experimental; tests deferred)
@@ -2009,9 +2027,9 @@ correct Spawn/Update scheduling.
 unchanged; no user graph automatically executes through the Metal VM. This pass
 has no asynchronous GPU diagnostic readback or live-particle migration on device
 failure and currently uploads the active prefix of snapshots each dispatch.
-Do not claim GPU/CPU parity, performance or error-free execution. No native
+<!-- internal:start -->Do not claim GPU/CPU parity, performance or error-free execution.<!-- internal:end --> <!-- internal:start -->No native
 compile, Metal device test or CTest was performed, in accordance with the user's
-instruction to defer testing until feature work is complete.
+instruction to defer testing until feature work is complete.<!-- internal:end -->
 
 
 ## Stage 25 — GPU VM physical slot lifecycle and incremental snapshot upload (experimental)
@@ -2042,7 +2060,7 @@ compute/render encoder. GPU error handling/fallback is not yet automatic.
 **Boundary:** there is still no automatic `GraphRuntime` / `ComputeParticles`
 VM integration, no fully GPU-owned multi-source allocator, no proven shader
 compilation, no GPU/CPU numerical parity and no lossless device-failure migration.
-Tests and native builds remain deferred by user instruction.
+<!-- internal:start -->Tests and native builds remain deferred by user instruction.<!-- internal:end -->
 
 
 ## Stage 27 — integrated Metal GPU VM error diagnostics and honest fallback accounting
@@ -2075,8 +2093,8 @@ requiring lossless migration must retain or read back a complete checkpoint
 and reconstruct CPU state. **No such migration exists yet.**
 
 Status: source code committed; native C++ build, Metal shader compile,
-CTest, editor UI and GPU fault-injection tests NOT RUN. Do not claim that
-this is a production-grade recovery implementation.
+CTest, editor UI and GPU fault-injection tests NOT RUN. <!-- internal:start -->Do not claim that
+this is a production-grade recovery implementation.<!-- internal:end -->
 
 
 ## Stage 28 — diagnostic Metal GPU checkpoints + asynchronous VM error requests
@@ -2254,11 +2272,11 @@ The adapter is read-only and makes no FPS/RTS/genre assumptions.
 GPU particle handle that could selectively stop/kill particles
 or retarget a continuous emitter. Continuous ECS-attached effects
 remain with the existing shared-CPU `CueScheduler` until there is
-a generation-safe per-source GPU lifecycle API. Do not claim
+a generation-safe per-source GPU lifecycle API. <!-- internal:start -->Do not claim
 selective GPU source deletion, complete persistent ECS binding,
-or standalone production migration.
+or standalone production migration.<!-- internal:end -->
 
-**Verification:** tests are explicitly deferred by the user.
+<!-- internal:start -->**Verification:** tests are explicitly deferred by the user.<!-- internal:end -->
 CMake/CTest, Apple Silicon Metal execution, screenshot/visual parity,
 native FPS/RTS host integration and performance have **NOT RUN**.
 This is committed source, not confirmed release readiness.
@@ -2496,8 +2514,8 @@ screenshots, fallback parity or performance profiling.
 `main=9ee6ff6fbf390bd45363bc92c838f492dfe92eee` was already
 an ancestor of `feature/universal-entity-inspector-fps`, whose starting
 HEAD was `4a50d05329840e713d6179a1519fb2f16a8d8604`. No merge or
-rebase was needed or performed. The feature branch was 450 commits ahead
-of main; main was zero commits ahead of the feature branch.
+rebase was needed or performed. <!-- internal:start -->The feature branch was 450 commits ahead
+of main; main was zero commits ahead of the feature branch.<!-- internal:end -->
 
 The Metal-only `gfx::Device` API now optionally exposes
 `updateStorageBufferChecked(handle,data,size,offset)` and
@@ -2652,8 +2670,8 @@ the GPU scatter-kill index bytes and dispatches. This preview
 still only supports the strict, one-shot Metal billboard subset,
 not the CPU path's advanced Niagara-style modules.
 
-**Stage 36 verification:** GitHub connector source updates and
-file reads only. Native C++ compilation, Objective-C++/Metal
+<!-- internal:start -->**Stage 36 verification:** GitHub connector source updates and
+file reads only.<!-- internal:end --> Native C++ compilation, Objective-C++/Metal
 shader compilation, CTest, editor rendering and Metal hardware
 verification, source-generation rollback and performance tests
 have **NOT RUN**. The source remains unverified for production.
@@ -3614,11 +3632,20 @@ Scene/Game rendering in the same device frame advances preview births/time once.
 SpectraFX draws remain before PRISMA resolve and retain main's reactive coverage,
 volumes and viewport timing. Public graph-v1 assets remain supported.
 
-Native integration verification is recorded in
-`docs/agent-handoffs/inspector-spectrafx-main-2026-11-20.md`.
+<!-- internal:start -->Native integration verification is recorded in
+`docs/agent-handoffs/inspector-spectrafx-main-2026-11-20.md`.<!-- internal:end -->
 
 
 Stage 121 exposes requested/active GPU-owned preview allocation, actual backend label, estimated alive, physical capacity, logical bytes, compaction and denial counters, replay compatibility and backend-neutral MCP eligibility aliases. No runtime verification performed. Historical sections describe earlier stage snapshots, not the current backend support matrix.
+
+## Flipbook borders
+
+When the renderer reports texture dimensions, sprite particles sample
+from the first to the last texel centre on each subdivided axis of a
+flipbook. This prevents bilinear filtering from pulling in another frame
+at close range. A fixed or random row also works on a single-column sheet.
+Separate sprites keep their supplied UV rectangle. For distant views,
+author mip levels with padding between frames where necessary.
 
 ## Layered fire and smoke preview (2026-11-24)
 
@@ -3635,8 +3662,10 @@ intensity}` point lights. They move with a followed volume and illuminate the
 gas in the existing HDR raymarch. Existing assets omit the field and retain
 their earlier appearance. The example uses a 96³ grid; smaller assets retain
 the 64³ option. The FX dock enables PRISMA bloom for volume previews. The
-downloadable CC0 PHYSIS flipbooks are also available at full source resolution
-under `engine/assets/fx/physis/*_full_*`.
+example's flipbooks are the engine's CC0 PHYSIS sheets (`engine/fx/physis/smoke_8x8.png`,
+`flame_tall_16x4.png`). The same sheets at full source resolution are the optional catalog package
+`fire-smoke-flipbooks` (`python3 tools/pkg/aiverse_pkg.py add fire-smoke-flipbooks --project <project>`);
+a project that installs it names them by their project path.
 
 The Metal preview was captured at 1024×576 with a light stage. The current
 effect is still an experimental look: it lacks the finely lit internal smoke
@@ -3657,7 +3686,7 @@ Changing the source revision recreates the field. `world` keeps the original pla
 
 ## GPU checkpoint restore portability (in progress)
 
-PR #190 tracks GCC compilation of the GPU-owned restore path and a Metal restore/readback check for all eight program parameters and all eight custom attributes in a live slot.
+<!-- internal:start -->PR #190 tracks GCC compilation of the GPU-owned restore path and a Metal restore/readback check for all eight program parameters and all eight custom attributes in a live slot.<!-- internal:end -->
 
 ## Display-space additive particles
 

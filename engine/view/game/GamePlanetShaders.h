@@ -16,19 +16,20 @@
 //   centre in the detail atlas), tex3 detail atlas (RGBA8, 3 x 2 faces of (G+1)^2 texels: rgb body-local
 //   normal, a cavity), vec4 detail (x cavity strength, y rock on slopes, zw slope range), vec4 rock (rgb)
 #pragma once
+#include "../../render/WebShaderSource.h"
 #include "../../render/Shaders.h"
 
 namespace aiverse::game::shaders {
 
 #define AIVERSE_PLANET_GLSL_U0 \
     "layout(std140) uniform U0 { mat4 p_model; vec4 p_morph; vec4 p_body; vec4 p_opts; vec4 p_scale; vec4 p_tint[4];\n" \
-    "  vec4 p_cliff; vec4 p_cliffTint; vec4 p_water; vec4 p_fog; vec4 p_fogColor; vec4 p_atmo; vec4 p_sun; vec4 p_detail; vec4 p_rock; };\n"
+    "  vec4 p_cliff; vec4 p_cliffTint; vec4 p_water; vec4 p_fog; vec4 p_fogColor; vec4 p_atmo; vec4 p_sun; vec4 p_bakeST; vec4 p_bakeInfo; vec4 p_detail; vec4 p_rock; vec4 p_wave; vec4 p_swell; };\n"
 #define AIVERSE_PLANET_MSL_U0 \
     "struct PU0 { float4x4 model; float4 morph; float4 body; float4 opts; float4 scale; float4 tint[4];\n" \
-    "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 detail; float4 rock; };\n"
+    "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 bakeST; float4 bakeInfo; float4 detail; float4 rock; float4 wave; float4 swell; };\n"
 
-inline const char* kPlanetVS =
-    AIVERSE_PLANET_GLSL_U0 AIVERSE_GLSL_FRAME
+AIVERSE_WEB_SHADER_SOURCE(kPlanetVS,
+    AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_nrm;
@@ -43,6 +44,7 @@ out vec2 v_duv;
 out vec3 v_nrm;
 out vec3 v_wpos;
 out vec3 v_col;
+out float v_snow;
 out vec2 v_uv;
 out vec4 v_splat;
 out float v_sea;
@@ -56,11 +58,14 @@ void main() {
     v_sea = length(wp - p_body.xyz) - p_morph.z;   // ground height above the sea (ocean: shoreline cut per pixel)
     if (p_morph.w > 0.5) { // ocean: the same chunk projected onto the sea sphere
         n = normalize(wp - p_body.xyz);
-        wp = p_body.xyz + n * p_morph.z;
+        float swell = nereidSwell(n, p_wave, p_swell.x);
+        v_sea -= swell;
+        wp = p_body.xyz + n * (p_morph.z + swell);
     }
     v_wpos = wp;
     v_nrm = n;
     v_col = a_col.rgb;
+    v_snow = a_col.a;
     v_uv = a_uv;
     v_splat = a_splat;
 #if PLANET_DETAIL
@@ -68,16 +73,19 @@ void main() {
 #endif
     gl_Position = u_viewProj * vec4(wp, 1.0);
 }
-)";
+)");
 
-inline const char* kPlanetFS =
-    AIVERSE_PLANET_GLSL_U0 AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_NEREID_WAVES
+AIVERSE_WEB_SHADER_SOURCE(kPlanetFS,
+    "#ifndef PLANET_AO_REPLAY\n#define PLANET_AO_REPLAY 0\n#endif\n"
+    AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_NEREID_WAVES
     R"(
 uniform mediump sampler2D tex2;
 uniform sampler2D tex5;
 uniform sampler2D tex6;
 uniform sampler2D tex7;
 uniform sampler2D tex8;
+uniform sampler2D tex4;
+uniform sampler2D tex9;
 uniform sampler2D tex13;
 #if PLANET_DETAIL
 uniform sampler2D tex3;
@@ -86,6 +94,7 @@ in vec2 v_duv;
 in vec3 v_nrm;
 in vec3 v_wpos;
 in vec3 v_col;
+in float v_snow;
 in vec2 v_uv;
 in vec4 v_splat;
 in float v_sea;
@@ -140,6 +149,7 @@ void main() {
         vec3 q = v_wpos - p_body.xyz;
         float t = u_camPos.w;
         n = nereidSphereNormal(q, up, t, clamp(1.0 - length(u_camPos.xyz - v_wpos) / 160.0, 0.3, 1.0));
+        n = nereidSwellNormal(n, up, p_wave, p_swell.x, length(q));
         float depth = max(-v_sea, 0.0);
         vec3 shallow = min(p_water.rgb * vec3(0.55, 1.2, 1.1) + vec3(0.06, 0.12, 0.1), vec3(1.0));
         albedoS = mix(shallow, p_water.rgb, smoothstep(0.0, 2.5, depth)) * (0.86 + 0.2 * nereidSpherePatch(q, up, t));
@@ -147,6 +157,8 @@ void main() {
         albedoS = mix(albedoS, vec3(0.88, 0.93, 0.95), foam * 0.8);
     }
     vec3 base = rtsDecodeScene(albedoS);
+    // Fine physical leaves only; preserve ordinary terrain and ocean.
+    if (!ocean && p_rock.w > 0.5) base = mix(base, p_rock.rgb, clamp(v_snow, 0.0, 1.0));
     vec3 L = normalize(p_sun.xyz);
     vec3 V = normalize(u_camPos.xyz - v_wpos);
     float ndl = max(dot(n, L), 0.0);
@@ -155,6 +167,13 @@ void main() {
     float day = mix(p_atmo.w, 1.0, smoothstep(-0.25, 0.3, dot(up, L)));   // ambient fades on the night side
     vec3 sun = rtsDecodeScene(u_sunColor.rgb) * u_sunDir.w;
     vec3 amb = mix(rtsDecodeScene(u_groundColor.rgb), rtsDecodeScene(u_skyColor.rgb), dot(n, up) * 0.5 + 0.5) * day;
+    if (!ocean && p_bakeInfo.x > 0.5) {
+        vec2 lmUV = v_uv * p_bakeST.xy + p_bakeST.zw;
+        vec4 radiance = texture(tex4, lmUV);
+        amb = radiance.rgb * (radiance.a * p_bakeInfo.y);
+        if (p_bakeInfo.x > 2.5) sh = 0.0;
+        else if (p_bakeInfo.x > 1.5) sh = min(sh, texture(tex9, lmUV).r);
+    }
     vec3 H = normalize(L + V);
     float specK = ocean ? 0.9 : p_opts.x;
     float spec = pow(max(dot(n, H), 0.0), ocean ? 80.0 : 40.0) * specK;
@@ -190,10 +209,14 @@ void main() {
     }
 #endif
 }
-)";
+)");
 
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kPlanetMSL = "";
+#else
 inline const char* kPlanetMSL =
-    "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_PLANET_MSL_U0 AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_NEREID_WAVES
+    "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_PLANET_MSL_U0 AIVERSE_NEREID_SWELL("float3","float4") AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_NEREID_WAVES
     R"(
 struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 col [[attribute(2)]]; float3 morph [[attribute(3)]];
              float2 uv [[attribute(4)]]; float4 splat [[attribute(5)]];
@@ -201,7 +224,7 @@ struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 co
              float2 duv [[attribute(6)]];
 #endif
 };
-struct VOut { float4 pos [[position]]; float3 nrm; float3 wpos; float3 col; float2 uv; float4 splat; float2 duv; float sea; };
+struct VOut { float4 pos [[position]]; float3 nrm; float3 wpos; float3 col; float2 uv; float4 splat; float2 duv; float sea; float snow; };
 vertex VOut vs_main(VIn in [[stage_in]], constant PU0& u [[buffer(1)]], constant U1& f [[buffer(2)]]) {
     VOut o;
     float3 wp = (u.model * float4(in.pos, 1.0)).xyz;
@@ -213,11 +236,14 @@ vertex VOut vs_main(VIn in [[stage_in]], constant PU0& u [[buffer(1)]], constant
     o.sea = length(wp - u.body.xyz) - u.morph.z;   // ground height above the sea (ocean: shoreline cut per pixel)
     if (u.morph.w > 0.5) {
         n = normalize(wp - u.body.xyz);
-        wp = u.body.xyz + n * u.morph.z;
+        float swell = nereidSwell(n, u.wave, u.swell.x);
+        o.sea -= swell;
+        wp = u.body.xyz + n * (u.morph.z + swell);
     }
     o.wpos = wp;
     o.nrm = n;
     o.col = in.col.rgb;
+    o.snow = in.col.a;
     o.uv = in.uv;
     o.splat = in.splat;
 #if PLANET_DETAIL
@@ -254,6 +280,8 @@ fragment float4 fs_main(
                         texture2d<float> tex6 [[texture(6)]], sampler s6 [[sampler(6)]],
                         texture2d<float> tex7 [[texture(7)]], sampler s7 [[sampler(7)]],
                         texture2d<float> tex8 [[texture(8)]], sampler s8 [[sampler(8)]],
+                        texture2d<float> tex4 [[texture(4)]], sampler s4 [[sampler(4)]],
+                        texture2d<float> tex9 [[texture(9)]], sampler s9 [[sampler(9)]],
                         texture2d<float> tex13 [[texture(13)]], sampler s13 [[sampler(13)]]) {
     float3 n = normalize(in.nrm);
     float3 up = normalize(in.wpos - u.body.xyz);
@@ -289,6 +317,7 @@ fragment float4 fs_main(
         float3 q = in.wpos - u.body.xyz;
         float t = f.camPos.w;
         n = nereidSphereNormal(q, up, t, clamp(1.0 - length(f.camPos.xyz - in.wpos) / 160.0, 0.3, 1.0));
+        n = nereidSwellNormal(n, up, u.wave, u.swell.x, length(q));
         float depth = max(-in.sea, 0.0);
         float3 shallow = min(u.water.rgb * float3(0.55, 1.2, 1.1) + float3(0.06, 0.12, 0.1), float3(1.0));
         albedoS = mix(shallow, u.water.rgb, smoothstep(0.0, 2.5, depth)) * (0.86 + 0.2 * nereidSpherePatch(q, up, t));
@@ -296,6 +325,7 @@ fragment float4 fs_main(
         albedoS = mix(albedoS, float3(0.88, 0.93, 0.95), foam * 0.8);
     }
     float3 base = rtsDecodeScene(albedoS);
+    if (!ocean && u.rock.w > 0.5) base = mix(base, u.rock.rgb, clamp(in.snow, 0.0f, 1.0f));
     float3 L = normalize(u.sun.xyz);
     float3 V = normalize(f.camPos.xyz - in.wpos);
     float ndl = max(dot(n, L), 0.0);
@@ -304,6 +334,13 @@ fragment float4 fs_main(
     float day = mix(u.atmo.w, 1.0, smoothstep(-0.25, 0.3, dot(up, L)));
     float3 sun = rtsDecodeScene(f.sunColor.rgb) * f.sunDir.w;
     float3 amb = mix(rtsDecodeScene(f.groundColor.rgb), rtsDecodeScene(f.skyColor.rgb), dot(n, up) * 0.5 + 0.5) * day;
+    if (!ocean && u.bakeInfo.x > 0.5) {
+        float2 lmUV = in.uv * u.bakeST.xy + u.bakeST.zw;
+        float4 radiance = tex4.sample(s4, lmUV);
+        amb = radiance.rgb * (radiance.a * u.bakeInfo.y);
+        if (u.bakeInfo.x > 2.5) sh = 0.0;
+        else if (u.bakeInfo.x > 1.5) sh = min(sh, tex9.sample(s9, lmUV).r);
+    }
     float3 H = normalize(L + V);
     float specK = ocean ? 0.9 : u.opts.x;
     float spec = pow(max(dot(n, H), 0.0), ocean ? 80.0 : 40.0) * specK;
@@ -340,6 +377,7 @@ fragment float4 fs_main(
     #endif
 }
 )";
+#endif
 
 // ---- sky: one fullscreen triangle behind everything (starfield + glow of the star), and the
 // atmosphere shell (a sphere mesh drawn with additive blending, analytic rim scattering).
@@ -350,7 +388,7 @@ fragment float4 fs_main(
 #define AIVERSE_SKY_GLSL_U0 "layout(std140) uniform U0 { mat4 s_inv; vec4 s_eye; vec4 s_star; vec4 s_starColor; };\n"
 #define AIVERSE_ATMO_GLSL_U0 "layout(std140) uniform U0 { mat4 a_model; vec4 a_body; vec4 a_shell; vec4 a_color; vec4 a_sun; };\n"
 
-inline const char* kSkyVS =
+AIVERSE_WEB_SHADER_SOURCE(kSkyVS,
     AIVERSE_SKY_GLSL_U0
     R"(
 out vec2 v_ndc;
@@ -359,9 +397,9 @@ void main() {
     v_ndc = p;
     gl_Position = vec4(p, 0.9999, 1.0);
 }
-)";
+)");
 
-inline const char* kSkyFS =
+AIVERSE_WEB_SHADER_SOURCE(kSkyFS,
     AIVERSE_SKY_GLSL_U0
     R"(
 in vec2 v_ndc;
@@ -388,8 +426,12 @@ void main() {
     col += s_starColor.rgb * s_starColor.w * (pow(g, s_star.w) * 0.6 + pow(g, s_star.w * 12.0) * 2.0);
     o_color = vec4(rtsEncodeScene(AIVERSE_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
 }
-)";
+)");
 
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kSkyMSL = "";
+#else
 inline const char* kSkyMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct SU0 { float4x4 inv; float4 eye; float4 star; float4 starColor; };\n"
@@ -425,8 +467,9 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]]) {
     return float4(rtsEncodeScene(AIVERSE_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
 }
 )";
+#endif
 
-inline const char* kAtmoVS =
+AIVERSE_WEB_SHADER_SOURCE(kAtmoVS,
     AIVERSE_ATMO_GLSL_U0 AIVERSE_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
@@ -436,11 +479,11 @@ void main() {
     v_wpos = wp.xyz;
     gl_Position = u_viewProj * wp;
 }
-)";
+)");
 
 // Optical depth of the view ray through the shell, minus the part hidden by the planet; lit by the
 // star (forward scattering towards the star, a thin bright terminator ring).
-inline const char* kAtmoFS =
+AIVERSE_WEB_SHADER_SOURCE(kAtmoFS,
     AIVERSE_ATMO_GLSL_U0 AIVERSE_GLSL_FRAME
     R"(
 in vec3 v_wpos;
@@ -466,8 +509,12 @@ void main() {
     vec3 col = a_color.rgb * (k * k * 1.4 + k * 0.25) * lit * a_shell.y + vec3(1.0, 0.75, 0.5) * fwd * k * lit * 0.5 * a_shell.y;
     o_color = vec4(col, 1.0);
 }
-)";
+)");
 
+#if defined(__EMSCRIPTEN__)
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kAtmoMSL = "";
+#else
 inline const char* kAtmoMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct AU0 { float4x4 model; float4 body; float4 shell; float4 color; float4 sun; };\n" AIVERSE_MSL_FRAME
@@ -503,5 +550,6 @@ fragment float4 fs_main(VOut in [[stage_in]], constant AU0& u [[buffer(1)]], con
     return float4(col, 1.0);
 }
 )";
+#endif
 
 } // namespace aiverse::game::shaders

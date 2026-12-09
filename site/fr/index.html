@@ -22,7 +22,7 @@
 <body>
 <header class="top">
 <nav class="wrap" aria-label="Main menu">
-<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span>AIVERSE</span></a>
+<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><img class="wordmark" src="{{B}}brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
 <div class="menu">
 <a href="#systems">Systems</a>
 <a href="#genres">Genres</a>
@@ -37,34 +37,28 @@
 </header>
 
 <main>
-<section class="hero wrap">
-<div class="chips">
-<span class="chip">C++20</span><span class="chip">MIT</span><span class="chip">simulation déterministe</span><span class="chip chip-ink">MCP, agents</span><!--RELEASE_CHIP-->
-</div>
-<h1>Les jeux de tous genres se <span class="mark">décrivent</span>, ils ne s'écrivent pas de&nbsp;zéro</h1>
-<div class="hero-row">
-<p>AIVERSE est un moteur où un jeu est un dossier de données qu'un agent IA construit via MCP : règles, niveaux, UI, effets, équilibrage et builds pour six plateformes.</p>
+<section class="atrium" aria-labelledby="engine-title">
+<video muted loop playsinline preload="none" poster="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-917e18901a75.jpg" data-src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/museum-917e18901a75.mp4" aria-hidden="true"></video>
+<div class="wrap atrium-inner">
+<div class="atrium-copy">
+<div class="atrium-label">Moteur de jeu <span> / </span> C++20 <span> / </span> MIT</div>
+<h1 id="engine-title"><img src="{{B}}brand/wordmark-light.svg" width="734" height="108" alt="AIVERSE"></h1>
+<p>Explorez le musée AIVERSE, de l’atrium ensoleillé aux nervures d’une feuille de chêne.</p>
 <div class="actions">
-<a class="btn btn-ink" href="#start">Créer votre premier jeu</a>
-<a class="btn btn-line" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+<a class="btn btn-accent" href="releases.html">Télécharger le moteur ↓</a>
+<a class="btn btn-line-light" data-standalone href="../demos/museum/index.html">Ouvrir dans le navigateur ↗</a>
 </div>
+<div class="museum-downloads"><span>Télécharger la démo</span>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-MACRO-macOS-arm64.zip">macOS · Apple Silicon ↓</a>
+<a href="https://github.com/chromealex/AIVERSE/releases/download/museum-preview-2026-12-03/AIVERSE-Museum-Windows-x64.zip">Windows · x64 ↓</a></div>
 </div>
-<div class="hero-visual">
-<figure><img src="../media/docs/images/readme/city-roads.jpg" alt="Une ville avec des routes en splines et des quartiers construits par un agent dans AIVERSE" width="1280" height="800"></figure>
-<div class="console" aria-label="Exemple de session d'agent">
-<div class="console-head"><span class="dot"></span>agent, aiversemcp, session d'exemple</div>
-<div class="console-body">
-<div><b>›</b> rules_set <i>peasant.cost.gold = 75</i></div>
-<div><b>›</b> map_generate <i>2 joueurs, 128×128</i></div>
-<div><b>›</b> rules_lint <em>ok, 0 erreur</em></div>
-<div><b>›</b> scenario_run <i>tutoriel</i> <em>toutes les vérifications passent</em></div>
-<div><b>›</b> balance_matrix <i>matchs de bots</i></div>
-<div><b>›</b> build_start <i>ios, android, web</i></div>
+<div class="atrium-footer">
+<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>Dans la couronne du chêne ↗</span></a>
+<button type="button" data-pause="Pause" data-play="Lire" aria-label="Lire">▶</button>
 </div>
-</div>
-<p class="shot-caption">Ville construite par un agent avec les skills aiverse-roads et aiverse-city-blocks</p>
 </div>
 </section>
+<script src="../atrium.js" defer></script>
 
 <section class="facts" aria-label="Chiffres">
 <div class="wrap">
@@ -265,7 +259,7 @@
 <pre>./studio_mac.command</pre>
 <span style="font-size:14px;color:var(--muted)">Vous préférez ne pas compiler ? <a href="releases.html">Téléchargez un éditeur prêt</a>.</span></div>
 <div><span class="tag">02 — Créer un jeu</span><div class="box">Dans le hub, cliquez sur <strong>Créer un jeu</strong> ou créez un projet à partir d'un modèle. Jouez tout de suite contre des bots dans la fenêtre Game.</div></div>
-<div><span class="tag">03 — Connecter un agent</span><div class="box accent">La fenêtre <strong>Agent</strong> de l'éditeur affiche une configuration aiversemcp prête — collez-la dans Claude Code ou un autre client MCP. Si vous travaillez sur le code du moteur AIVERSE, ouvrez <code>AGENTS.md</code> à la racine du moteur et suivez les contrats qui y sont liés : la connexion au serveur MCP <code>aiverse</code> ne les charge pas automatiquement.</div></div>
+<div><span class="tag">03 — Connecter un agent</span><div class="box accent">La fenêtre <strong>Agent</strong> de l'éditeur affiche une configuration aiversemcp prête — collez-la dans Claude Code ou un autre client MCP.</div></div>
 </div>
 </section>
 </main>
@@ -279,16 +273,8 @@
 <a class="btn btn-line-light" href="https://t.me/aiverseengine">Telegram</a>
 </div>
 </div>
-<div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><span>AIVERSE</span></a>
-<div class="foot-cols">
-<div><span>Moteur</span><a href="#pillars">Fonctionnalités</a><a href="#genres">Genres</a><a href="#templates">Modèles</a></div>
-<div><span>Développeurs</span><a href="docs.html">Docs</a><a href="devlog.html">Devlog</a><a href="roadmap.html">Feuille de route</a><a href="releases.html">Versions</a></div>
-<div><span>Communauté</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small>AIVERSE, licence MIT</small>
-</div>
-</div>
+<!--FOOTER: shared footer of site/_layout.html, filled in by tools/site/build.py-->
 </footer>
 </body>
 </html>

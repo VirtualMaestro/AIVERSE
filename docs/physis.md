@@ -61,43 +61,17 @@ All values used by gameplay use `Fixed`; never feed presentation floats back int
 - Fire, flood and quakes are base ECS mechanics; hurricane/tornado are simplified deterministic vortex/forcing fields, **not** complete atmospheric CFD, volcano, avalanche, fluid, terrain deformation or destruction solvers.
 - Responses like traction multiplier and runoff potential are coefficients/hints. An **optional, explicit** `engine/physics/PhysisBox3D.h` adapter now applies PHYSIS wind/ gravity corrections to `physics::Scene` dynamic bodies, but no automatic Scene/WorldScene hookup is wired. Since 2026-11-21 an opt-in **nature presentation host** drives TerraWeave grass (burn/wind), SpectraFX fire/smoke, fire light and audio, and the editor shows it live without a play-test (see «Nature presentation host» below); the native game client is not hooked up yet.
 - Grid updates can run on several threads (bit-identical) and only in active chunks (see "Automatic integration, parallel update and streaming" below). Still no distributed weather, disk paging of cells or grids above 1,048,576 cells.
-- No compile/CTest/CI verification has been completed in this connector session; **code present does not mean tests passed**.
+<!-- internal:start -->- No compile/CTest/CI verification has been completed in this connector session; **code present does not mean tests passed**.<!-- internal:end -->
 
 ## Tests
 
-Use the project-wide unified runner (required by AGENTS.md):
+Use the project-wide unified runner:
 
 ```sh
 ./run-tests.sh --filter '^physis_'
 ```
 
-This performs full Debug configure/build before filtered CTest. For investigating a standalone target, see the individual handoff for exact CMake commands.
-
-## AI agent continuity
-
-- Stage 1: [Core](agent-handoffs/physis-core-2026-11-18.md)
-- Stage 2: [Climate](agent-handoffs/physis-climate-2026-11-18.md)
-- Stage 3: [Environment](agent-handoffs/physis-environment-2026-11-18.md)
-- Stage 4: [Disasters](agent-handoffs/physis-disasters-2026-11-18.md)
-- Stage 5: [Simulation/persistence](agent-handoffs/physis-integration-2026-11-18.md)
-- Stage 6: [PHYSIS / NEREID / TerraWeave ownership and reuse](agent-handoffs/physis-ownership-terra-water-2026-11-18.md)
-- Stage 7: [External water authority mode](agent-handoffs/physis-flood-authority-2026-11-18.md)
-- Stage 8: [Wind, gust and shelter](agent-handoffs/physis-wind-2026-11-18.md)
-- Stage 9: [Gravity fields](agent-handoffs/physis-gravity-2026-11-18.md)
-- Stage 10: [Hurricane and tornado events](agent-handoffs/physis-storm-2026-11-18.md)
-- Stage 11: [Forces and Box3D adapter](agent-handoffs/physis-forces-box3d-2026-11-18.md)
-- Stage 12: [Numerical bounds and native CI](agent-handoffs/physis-numerical-ci-2026-11-18.md)
-- Stage 13: [Unified environment sampling and save compatibility](agent-handoffs/physis-sampling-persistence-2026-11-18.md)
-- Stage 14: [Read-only diagnostic rasters](agent-handoffs/physis-diagnostics-2026-11-18.md)
-- Stage 13: [Unified nature field sampling and save-schema compatibility](agent-handoffs/physis-sampling-persistence-2026-11-18.md)
-
-
-- Stage 15: [Fast diagnostic ECS reads](agent-handoffs/physis-diagnostic-fastpath-2026-11-18.md)
-- Stage 16: [Snapshot-backed spatial index](agent-handoffs/physis-spatial-index-2026-11-18.md)
-- Stage 17: [PHYSIS editor debug view](agent-handoffs/physis-editor-debug-view-2026-11-18.md)
-- Main merge: [merged InputFlow/main verification](agent-handoffs/physis-main-merge-2026-11-18.md)
-- Stage 18: [Scene overlay + Inspector authoring/Undo](agent-handoffs/physis-editor-scene-inspector-2026-11-18.md)
-- Stage 19: [Field assets, Gizmos and single-Undo editing](agent-handoffs/physis-field-assets-gizmos-2026-11-18.md)Each next stage gets code commit(s) followed by a separate handoff commit with SHA, paths, real tests, gaps, and the next exact task. Agent-specific constraints: `engine/physis/AGENTS.md`.
+This performs full Debug configure/build before filtered CTest. <!-- internal:start -->For investigating a standalone target, see the individual handoff for exact CMake commands.<!-- internal:end -->
 
 ## Automatic integration, parallel update and streaming (2026-11-22)
 
@@ -300,6 +274,14 @@ flipbooks from Unity's free VFX image sequences (`engine/assets/fx/physis/`: `fl
 the whirl's tongues are aligned to their spiral motion, smoke is alpha-blended. A project overrides any
 of them with `fx/<name>.json`.
 
+On a small grid the automatic flame spacing starts at one third of a cell.
+On larger cells it stays at 1.5 metres until the cell exceeds 9 metres,
+then follows one sixth of the cell width. The shared sample and emitter
+limits still coarsen large fires. Closely spaced points use smaller flame
+and smoke footprints. Medium and higher quality add cooling coals at ground
+level. Sparks slow, drift with the wind and fade as they fall. These visual
+particles never ignite another cell or change the simulation.
+
 Sample: `templates/skirmish/maps/firestorm_valley.json` ("Firestorm Valley", map index 3): a meadow
 fire, a tornado that becomes a fire whirl, crosses the river and dies over the north-east lake, and a
 waterspout on the lake that breaks up ashore. Tests: `physis_firestorm` (growth by amount, small fire
@@ -314,9 +296,9 @@ whirl's flames follow the vortex, not individual plants.
 
 ## Cross-system ownership (PHYSIS / NEREID / TerraWeave)
 
-PHYSIS owns **climate/weather, natural event fields and environmental force/gravity policies**, but never Box3D rigid-body integration itself. NEREID (Water agent,
+PHYSIS owns **climate/weather, natural event fields and environmental force/gravity policies**, but never Box3D rigid-body integration itself. <!-- internal:start -->NEREID (Water agent,
 draft PR #23) owns water-body geometry, flow, contacts and buoyancy; TerraWeave
-(Terra agent, draft PR #24) owns terrain, biomes, vegetation and land rendering.
+(Terra agent, draft PR #24) owns terrain, biomes, vegetation and land rendering.<!-- internal:end -->
 Use the opt-in host integration plan and precise metre/centimetre conversion in
 [`physis-nereid-terraweave-integration.md`](physis-nereid-terraweave-integration.md).
 The existing PHYSIS shallow-flood prototype is **not** an authoritative
@@ -326,8 +308,8 @@ to update fire and quake but clears/skips its local shallow-flood depth. This
 opt-in switch is authored and covered by tests; cross-module NEREID/Terra
 integration and real build/CTest verification remain pending.
 
-This is a **design contract only**. Terra/NEREID integration, rendering and
-cross-system tests remain NOT IMPLEMENTED / NOT RUN on this branch.
+This is a **design contract only**. <!-- internal:start -->Terra/NEREID integration, rendering and
+cross-system tests remain NOT IMPLEMENTED / NOT RUN on this branch.<!-- internal:end -->
 
 ## Wind, gravity, storms and optional Box3D usage
 
@@ -563,7 +545,7 @@ in CTest. The last one needs `aiverse_editor_core` and runs in the editor /
 unified build; the PHYSIS-focused headless CI compiles the other two.
 Studio validation was updated to build/run all three and compile the editor.
 As of this commit, **C++ build, CTest, CI PASS, editor interaction and
-screenshot are NOT RUN / UNVERIFIED**. See the separate Stage 18 handoff.
+screenshot are NOT RUN / UNVERIFIED**. <!-- internal:start -->See the separate Stage 18 handoff.<!-- internal:end -->
 
 ## Stage 19 — individually authored WindZone, StormEvent and GravityField
 
@@ -652,8 +634,8 @@ No live PHYSIS World, Box3D body, NEREID water, or game genre state is edited.
 
 The existing `tests/physis_field_authoring_test.cpp` has new source fixtures
 for radius Undo/Redo, invalid radii, no-op edits and negative-coordinate snap.
-**Native build, CTest and graphical editor validation remain NOT RUN.** See
-`docs/agent-handoffs/physis-editor-gizmo-snapping-resize-2026-11-18.md`.
+<!-- internal:start -->**Native build, CTest and graphical editor validation remain NOT RUN.** See
+`docs/agent-handoffs/physis-editor-gizmo-snapping-resize-2026-11-18.md`.<!-- internal:end -->
 
 
 ## Stage 21 — multi-select, group transforms, duplication and deletion
@@ -691,7 +673,7 @@ Box3D, NEREID or TerraWeave mutation and no ECS save-schema change.
 Source fixtures for group Undo/Redo, atomic rejection, new ID generation,
 custom-key preservation and regular/FPS map roundtrips are in
 tests/physis_field_authoring_test.cpp. Native build, CTest and GUI QA
-NOT RUN. See docs/agent-handoffs/physis-editor-group-authoring-2026-11-18.md.
+NOT RUN. <!-- internal:start -->See docs/agent-handoffs/physis-editor-group-authoring-2026-11-18.md.<!-- internal:end -->
 
 
 ### Group rotation and uniform geometric scale (Stage 21 extension)
@@ -746,8 +728,8 @@ NEREID, TerraWeave, Box3D, FPS or RTS mutation occurs.
 
 Source fixtures cover pivot rules, reverse rectangle, ray/axis degeneracy
 and frozen-baseline Undo. Native CTest/editor QA NOT RUN; GitHub Actions
-jobs observed queued only. See the Stage 22 handoff under
-docs/agent-handoffs/physis-editor-marquee-3d-gizmos-2026-11-18.md.
+jobs observed queued only. <!-- internal:start -->See the Stage 22 handoff under
+docs/agent-handoffs/physis-editor-marquee-3d-gizmos-2026-11-18.md.<!-- internal:end -->
 
 
 ## Stage 23 — opt-in authoritative field reconciliation and command replay
@@ -830,8 +812,8 @@ network Command wire roundtrip, identity-preserving updates, add/remove,
 type replacement, replay, SimSnapshot rollback, persistent save/load,
 revision conflict, invalid network payloads, oversized command rejection
 and Simulation::submit tick scheduling. These tests were authored but have
-NOT been compiled or run. See the separate Stage 23 handoff under
-docs/agent-handoffs/physis-field-runtime-reconciliation-2026-11-18.md.
+NOT been compiled or run. <!-- internal:start -->See the separate Stage 23 handoff under
+docs/agent-handoffs/physis-field-runtime-reconciliation-2026-11-18.md.<!-- internal:end -->
 
 
 ## Stage 24 — editor live requests, verification and authenticated server admission
@@ -875,8 +857,8 @@ engine/physis/PhysisFieldRuntime.h (trusted admission policy), and
 engine/sim/Simulation.h (const module accessor).
 No new default PHYSIS schemas or water/terrain/Box3D/genre dependencies.
 CTest physis_live_edit was authored and registered in CMake/PHYSIS/Studio
-workflows; native compilation and tests have NOT RUN. See
-docs/agent-handoffs/physis-editor-live-edit-2026-11-18.md.
+workflows; native compilation and tests have NOT RUN. <!-- internal:start -->See
+docs/agent-handoffs/physis-editor-live-edit-2026-11-18.md.<!-- internal:end -->
 
 
 ## Stage 25 — reliable remote PHYSIS editing
@@ -924,8 +906,8 @@ runtime. Do not install both. No change to legacy installFromMap,
 FPS/RTS authority, NEREID Water, TerraWeave or Box3D.
 CTest physis_remote_edit added to PHYSIS and Studio CI, including
 actual net::Conn loopback, reconnect, ACL, duplicate, jitter and
-rollback source tests. NATIVE BUILD AND TESTS NOT RUN. Handoff:
-docs/agent-handoffs/physis-remote-edit-reliable-2026-11-19.md.
+rollback source tests. NATIVE BUILD AND TESTS NOT RUN. <!-- internal:start -->Handoff:
+docs/agent-handoffs/physis-remote-edit-reliable-2026-11-19.md.<!-- internal:end -->
 
 
 ## Stage 26 — durable admin journal and authenticated loopback endpoint
@@ -1007,9 +989,9 @@ authorities. This is opt-in infrastructure for authenticated native hosts.
 A new physis_admin_journal CTest target and PHYSIS/Studio CI registration
 contain source fixtures for journal corruption and restart recovery,
 write failure, challenge/response rejection and real local WebSocket
-handshake plus ECS update. **No native compilation, CTest PASS, TLS
+handshake plus ECS update. <!-- internal:start -->**No native compilation, CTest PASS, TLS
 integration or macOS GUI test has been performed.** Handoff:
-docs/agent-handoffs/physis-admin-durable-journal-2026-11-19.md.
+docs/agent-handoffs/physis-admin-durable-journal-2026-11-19.md.<!-- internal:end -->
 
 
 ### Stage 26 crash-recovery correction — persisted Queued != pending command
@@ -1035,12 +1017,12 @@ The journal and Simulation save remain separate durability domains:
 this is safe resubmission/reconciliation, NOT full cross-file
 crash-atomic exactly-once commit.
 
-Stage-specific handoff:
-docs/agent-handoffs/physis-stage26-queued-recovery-2026-11-19.md.
+<!-- internal:start -->Stage-specific handoff:
+docs/agent-handoffs/physis-stage26-queued-recovery-2026-11-19.md.<!-- internal:end -->
 
 
 ### Stage 26 crash-recovery fix for durable field receipts
-An authenticated PHYSIS editor request may be persisted in the file journal as Queued before the authoritative Simulation step. If the process crashes, its pending in-memory command queue may be gone even though the journal still says Queued. Recovery now converts Queued to Unknown, then compares the restored ECS state: matching revision + fingerprints proves Applied; a still-current revision permits the original authenticated request to be resubmitted once. This prevents premature Rejected or incorrect Applied reports after restart. Test fixtures in `tests/physis_admin_journal_test.cpp` cover both crash-before-commit and crash-after-commit-before-receipt; native CTest has NOT RUN. See `docs/agent-handoffs/physis-stage26-queued-recovery-2026-11-19.md`.
+An authenticated PHYSIS editor request may be persisted in the file journal as Queued before the authoritative Simulation step. If the process crashes, its pending in-memory command queue may be gone even though the journal still says Queued. Recovery now converts Queued to Unknown, then compares the restored ECS state: matching revision + fingerprints proves Applied; a still-current revision permits the original authenticated request to be resubmitted once. This prevents premature Rejected or incorrect Applied reports after restart. Test fixtures in `tests/physis_admin_journal_test.cpp` cover both crash-before-commit and crash-after-commit-before-receipt; native CTest has NOT RUN.
 
 ### Stage 64 — ignore stale remote ACK after Apply
 
@@ -1059,8 +1041,8 @@ V1 has no per-Query correlation nonce, so arrival after a Query is
 not cryptographic proof that a delayed Applied packet was generated
 for that Query. A future protocol version should add correlation and
 server generation. Source fixtures are authored, but native engine
-CTest has NOT RUN. See
-`docs/agent-handoffs/physis-stage64-monotonic-ack-2026-11-19.md`.
+CTest has NOT RUN. <!-- internal:start -->See
+`docs/agent-handoffs/physis-stage64-monotonic-ack-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 65 — macOS remote edit and admin journal integration GREEN
 
@@ -1078,12 +1060,11 @@ and edit, avoiding unsigned elapsed-time underflow.
 `physis_journal_posix_io`, `physis_journal_locked_io`,
 `physis_journal_crash_recovery`, `physis_admin_journal`,
 `physis_remote_edit`, `physis_field_runtime`.
-Report:
-`/Users/aleksandrfeer/Projects/AIVERSE/build/physis-validation-integration/physis-reports/20261119-102507-474`.
+
 No changes to wire format, saved ECS data, runtime Box3D or other
 agents' NEREID/TerraWeave source. Complete PHYSIS/physics/editor
-CI remains unverified. See stage handoff:
-`docs/agent-handoffs/physis-stage65-macos-integration-fixes-2026-11-19.md`.
+CI remains unverified. <!-- internal:start -->See stage handoff:
+`docs/agent-handoffs/physis-stage65-macos-integration-fixes-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 66 — forces fixed-point rounding test correction
 
@@ -1098,23 +1079,22 @@ Commit `2dda8ccfa242b14b327a01a0cd7ea7ca16ea4d90`
 updates only the test to assert exact PHYSIS policy
 `gravityForce.y == gravity.baseline.y * body.massKg`
 and a bounded two-raw-unit error against ideal -98.1 N.
-No production changes. **The corrected test has not been rerun yet.**
+No production changes. <!-- internal:start -->**The corrected test has not been rerun yet.**
 Handoff:
-`docs/agent-handoffs/physis-stage66-fixed-gravity-rounding-2026-11-19.md`.
+`docs/agent-handoffs/physis-stage66-fixed-gravity-rounding-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 67 — complete headless PHYSIS suite verified (macOS)
 
 User-provided native `--full` output **after** the Stage66
 forces Q47.16 test correction confirms **24/24 tests PASS,
-0 failed, 10.51s**, PHYSIS validation PASS. Report:
-`/Users/aleksandrfeer/Projects/AIVERSE/build/physis-validation-full/physis-reports/20261119-105206-10283`.
+0 failed, 10.51s**, PHYSIS validation PASS.
 This covers the headless PHYSIS suite with Box3D, nature fields,
 network, security and persistence. The editor-only
 `physis_authoring` and `physis_field_authoring` targets are
 registered only when `aiverse_editor_core` exists; they still
 require an editor-core enabled CMake configuration and CTest.
-Do not claim those editor tests or GUI QA passed. See handoff:
-`docs/agent-handoffs/physis-stage67-headless-green-2026-11-19.md`.
+<!-- internal:start -->Do not claim those editor tests or GUI QA passed.<!-- internal:end --> <!-- internal:start -->See handoff:
+`docs/agent-handoffs/physis-stage67-headless-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 68 — native PHYSIS editor authoring tests PASS
 
@@ -1124,8 +1104,8 @@ PASS (2.70s), **2/2, zero failures**, with EDITOR/PHYSIS label
 5.99 sec*proc. Together with prior headless/Box3D 24/24, this
 confirms 26 PHYSIS test executions over two distinct builds.
 This does not verify interactive GUI usage, full-engine CTest
-or completed cross-platform CI. Stage-specific handoff:
-`docs/agent-handoffs/physis-stage68-editor-authoring-green-2026-11-19.md`.
+or completed cross-platform CI. <!-- internal:start -->Stage-specific handoff:
+`docs/agent-handoffs/physis-stage68-editor-authoring-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 69 — actual editor build namespace correction
 
@@ -1137,8 +1117,8 @@ fully qualifies the actual transport references with
 `::aiverse::net::` and adds a compile regression in the existing
 `physis_remote_edit` native test source. There is no networking,
 permission, gameplay, save schema, Box3D, NEREID, or TerraWeave change.
-The full GUI rebuild and new source test are NOT RUN yet. Handoff:
-`docs/agent-handoffs/physis-stage69-editor-net-shadow-2026-11-19.md`.
+The full GUI rebuild and new source test are NOT RUN yet. <!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-stage69-editor-net-shadow-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 70 — corrected remote bridge ternary compilation
 
@@ -1151,7 +1131,6 @@ the operator with spaces. The qualified engine transport namespace
 remains unchanged. Post-fix native CTest and GUI build are NOT RUN;
 the previous headless 24/24 and editor authoring 2/2 remain
 historical prior-test evidence, not validation of new source.
-Handoff: `docs/agent-handoffs/physis-stage70-ternary-net-qualification-2026-11-19.md`.
 
 ### Stage 71 — macOS GUI editor native build now passes
 
@@ -1164,8 +1143,8 @@ not a GUI runtime test. PHYSIS headless 24/24 and editor authoring
 2/2 were also user-reported passing in earlier separate builds.
 No runtime C++ change this stage. Interactive Scene gizmos,
 Inspector Undo/Redo, visual overlays, admin connection, broad
-regressions and completed CI remain unverified. See
-`docs/agent-handoffs/physis-stage71-macos-gui-build-green-2026-11-19.md`.
+regressions and completed CI remain unverified. <!-- internal:start -->See
+`docs/agent-handoffs/physis-stage71-macos-gui-build-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 72 — NEREID canonical water imported from main
 
@@ -1182,8 +1161,8 @@ experimental shallow-flood solver in the same region. The host
 must explicitly install and schedule each ECS system; source
 merging is not an automatic runtime integration.
 GitHub static ancestry/CMake/catalog checks PASS, but no combined
-native build/CTest or Metal visual tests have run. Full details:
-`docs/agent-handoffs/physis-stage72-main-nereid-merge-2026-11-19.md`.
+native build/CTest or Metal visual tests have run. <!-- internal:start -->Full details:
+`docs/agent-handoffs/physis-stage72-main-nereid-merge-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 73 — native post-merge 40/40 CTest success
 
@@ -1199,8 +1178,8 @@ modules running together in the same host World, GUI interactions,
 Metal rendering or remote admin transport. Next: broader
 repository-wide CTest and explicit dual-module host smoke with
 `FloodMode::ExternalAuthority`; preserve save/rollback parity.
-Handoff:
-`docs/agent-handoffs/physis-stage73-postmerge-40-green-2026-11-19.md`.
+<!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-stage73-postmerge-40-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 74 — broad repository CTest: 148/150, targeted mitigations
 
@@ -1214,9 +1193,9 @@ skill source path and adds CMake `RUN_SERIAL TRUE` for the
 Place timing benchmark, without modifying the tick threshold or
 Place/PHYSIS physics. A small external CMake fixture verified the
 RUN_SERIAL property, not the actual Place speed.
-**Native macOS post-fix CTest remains UNVERIFIED.**
+<!-- internal:start -->**Native macOS post-fix CTest remains UNVERIFIED.**
 See the dedicated Stage74 handoff at
-`docs/agent-handoffs/physis-stage74-full-ctest-skill-place-2026-11-19.md`.
+`docs/agent-handoffs/physis-stage74-full-ctest-skill-place-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 75 — build/test visibility and Place performance follow-up
 
@@ -1235,7 +1214,6 @@ versus its strict 5.0ms threshold. This is an unrelated Place
 server performance gate, not a PHYSIS/Water simulation assertion.
 No threshold/physics code changed. Next: separate Release Place
 benchmark and phase profiling if it still exceeds 5ms.
-Handoff: `docs/agent-handoffs/physis-stage75-progress-monitor-place-2026-11-19.md`.
 
 ### Stage 76 — live terminal warnings/errors and Release Place result
 
@@ -1251,7 +1229,6 @@ tick average was not included in the short summary, and the
 isolated Debug performance test still failed at 8.110ms. No
 PHYSIS/NEREID gameplay, network or physics code changed.
 Guide: `docs/aiverse-build-monitor.md`.
-Handoff: `docs/agent-handoffs/physis-stage76-build-monitor-diagnostics-2026-11-19.md`.
 
 ## PHYSIS Stage 78 — optional per-entity Nature Contacts (2026-11-19)
 
@@ -1281,7 +1258,6 @@ PHYSIS/NEREID/SpectraFX PASS predates these commits and must NOT
 be cited as testing Nature Contacts. Review possible compile or
 runtime errors in the new test rather than claiming readiness.
 
-Handoff: `docs/agent-handoffs/physis-stage78-ecs-nature-contacts-2026-11-19.md`.
 
 ### Stage 79 — structural environmental impacts without genre coupling
 
@@ -1312,8 +1288,8 @@ a newer PHYSIS climate tick.
 Native test `physis_nature_stress` and prior Stage78
 `physis_nereid_contacts` are registered but **NOT RUN** on
 the latest branch. Do not label them passing based on Stage73's
-older 40/40 result. Follow
-`docs/agent-handoffs/physis-stage79-nature-stress-2026-11-19.md`.
+older 40/40 result. <!-- internal:start -->Follow
+`docs/agent-handoffs/physis-stage79-nature-stress-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage79 compile-safety follow-up
 
@@ -1330,8 +1306,8 @@ The expected native Stage79 test outcome remains
 - Initial user-native AppleClang compile FAILED in `tests/physis_nereid_nature_contacts_test.cpp:103–104` with two `no matching member function for call to 'get'` errors. Test bound `const auto& world=sim->world()`, while `World::get<T>(Entity)` in `engine/core/ECS.h` is non-const.
 - Implementation commit `4d9c1adb94f88c7aefef58e3320afda9297e0b48`: replace two reads with `world.tryGetConst<T>(entity)`, check both pointers, copy their component values. Existing mutable test setup continues using `get<T>`. No runtime ECS, PHYSIS, NEREID, Box3D, save schema or renderer changes.
 - **Post-fix user-reported macOS native monitor: `AIVERSE: PASS`, 00:00:20, 0 warnings, 0 errors**. Report: `build/physis-nereid-validation/aiverse-reports/20261119-181448-67558`. The pasted output contains no CTest per-test lines: exact number of tests completed must be retrieved from this report's `ctest.log`/`summary.json`.
-- Prior combined PHYSIS/NEREID/SpectraFX 40/40 was on older source. Full current-branch repository-wide tests, interactive editor, Box3D/TerraWeave fracture handoff and CI are not verified. PR #25 stays Draft.
-- Standalone handoff: `docs/agent-handoffs/physis-stage80-const-world-native-2026-11-19.md`.
+- Prior combined PHYSIS/NEREID/SpectraFX 40/40 was on older source. <!-- internal:start -->Full current-branch repository-wide tests, interactive editor, Box3D/TerraWeave fracture handoff and CI are not verified.<!-- internal:end --> <!-- internal:start -->PR #25 stays Draft.<!-- internal:end -->
+<!-- internal:start -->- Standalone handoff: `docs/agent-handoffs/physis-stage80-const-world-native-2026-11-19.md`.<!-- internal:end -->
 
 ### Stage 81 — Stage78/79 confirmed native macOS CTest 2/2 PASS (2026-11-19)
 
@@ -1350,7 +1326,6 @@ This supersedes Stage80's note that the named test results were
 not yet available. **It does not establish full AIVERSE suite or
 TerraWeave/Box3D physical falling integration.**
 No code change; documentation checkpoint only.
-Handoff: `docs/agent-handoffs/physis-stage81-nature-tests-green-2026-11-19.md`.
 
 ### PHYSIS Stage 82 — persistent fracture event handoff (2026-11-19)
 
@@ -1385,9 +1360,9 @@ with ECS ack; host must deduplicate/resynchronize on rollback.
 NEREID still owns water. Grass uses per-cluster probes.
 
 Prior Stage81 user macOS 2/2 nature tests PASS confirmed;
-Stage82 native compile/CTest **NOT RUN**. PR #25 remains
-Draft. Handoff:
-`docs/agent-handoffs/physis-stage82-fracture-outbox-2026-11-19.md`.
+Stage82 native compile/CTest **NOT RUN**. <!-- internal:start -->PR #25 remains
+Draft.<!-- internal:end --> <!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-stage82-fracture-outbox-2026-11-19.md`.<!-- internal:end -->
 
 ## MCP map configuration
 
@@ -1426,5 +1401,90 @@ along the spread direction, tailwind ×2 at 20 m/s, headwind ×¼). Zero wind is
 unchanged; wind+fire replays from before differ.
 
 Tests: `physis_nature_presentation`, `physis_nature_cues`, `physis_nature_preview`,
-extended `physis_disasters`. Handoff:
-`docs/agent-handoffs/physis-nature-host-2026-11-21.md` (macOS build/visual QA NOT RUN).
+extended `physis_disasters`. <!-- internal:start -->Handoff:
+`docs/agent-handoffs/physis-nature-host-2026-11-21.md` (macOS build/visual QA NOT RUN).<!-- internal:end -->
+
+### Stage 20I1 — PHYSIS authoritative snow columns and terrain/MACRO adapters
+
+Native opt-in: `physis::InstallOptions::enableSnowpack=true`, with `SnowpackConfig` rates in integer mm/hour (snowfall SWE at normalized intensity 1, melt SWE per positive Celsius degree, geometrical compaction depth, mobile SWE drift), density in permille relative to water, wind thresholds in m/s. Native install binds the actual Simulation tick rate; standalone World users call `initializeSnowpack(world,config)` before the first tick and use the existing PHYSIS advance path once per committed tick. A map opts in via `physis.snowpack` with explicit `topology:"plane"`:
+
+```json
+{"topology":"plane","snowfallMmPerHour":8,"meltMmPerHourPerC":2,
+ "compactMmPerHour":1,"driftMmPerHour":15,"freshDensityPermille":120,
+ "packedDensityPermille":600,"windStartMps":5,"windFullMps":20}
+```
+
+`Surface::snowpack` remains the single authoritative SWE value. Optional `SnowpackLayer` stores physical depth, four rational sub-quantum rate carries, accepted/rejected snowfall, actual melt SWE, completed layer tick. Separate version-1 component/resource schemas are registered only when enabled; the existing Surface codec and default manifest stay unchanged. Restore validator checks configured tick rate/parameters, layer ownership, depth/mass/carry/tick consistency. The old per-material accumulation/melt rates are replaced only in the opt-in model; material freezing point, legacy wetness/ice and atmosphere remain. Local mass ledger is exact in Q47.16: after = before + accepted snowfall - melted SWE; wind redistributes that mass between equal-area cells, using the dominant local atmospheric wind component, cold/density mobility and one cardinal outgoing edge per donor. No same-tick cascading; inactive/destroyed/boundary edges closed. Deterministic row-major capacity contention; maximum 10 m SWE/cell, 262,144 cells; transient per-grid work is allocated for the serial snow pass. Compaction changes depth without adding/removing SWE. This is a bounded degree-day and density proxy, not a thermodynamic or avalanche solver. No local wind-zone/shelter gust, slope/footstep/vehicle compaction, sublimation or NEREID water-body modification; melt is tick-stamped input available to a later water-owner adapter.
+
+`physis::snowSurfaceAt` returns committed SWE, physical depth, density and current-tick melt, distinguishing stale dormant layers. `terraweave::sampleSnowTerrainSurface` composes actual owner-provided substrate height (signed cm) + depth (Fixed m); no write to soil/terrain, no replacement of authored height, no automatic mesh/collider update. `render::macro::applySnowpackCoating` copies an explicitly active authored compatible material and replaces its single optical layer with a snow coating when present; defaults full nominal coverage at 2 cm physical depth, patch scale 5 cm, optical thickness capped at 5 cm, zero snow restores immutable authored base. Does not enable Off or change active slab transmission; no physical snow depth is written into MACRO displacement. Host must explicitly consume the adapters; live terrain mesh/collider/renderer material publication and per-surface masks remain pending. The native adapter is planar-only (planet maps rejected); pure column/transfer policy is coordinate-neutral but unequal-area planet flux and seam/body-aware topology require the next integration. No render time, particle count or camera-dependent physics.
+
+Verification: exact repository Fixed.h, PhysisSnowpack.h and retained standalone oracle compiled in Linux Clang C++20 with warnings-as-errors and UBSan, both native and portable Fixed multiplication PASS. One simulated hour at 20/60 Hz identical (SWE raw 524, depth raw 4367); 160,000 random column updates per variant, exact integer mass conservation. 15 source/identity checks PASS. Authored native `physis_snowpack` fixture for ECS COW/replay, save/load validation, closed streaming, parser and read-only adapters; full engine/CMake CTest, native Mac, Studio, catalog, geometry/visual acceptance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i1-2026-12-01.md`.<!-- internal:end -->
+
+### Stage 20I2 — canonical planetary snow columns
+
+Planetary hosts explicitly install `physis::installPlanetSnowpack` (`engine/world/PhysisPlanetSnowIntegration.h`) with immutable sparse `PlanetSnowSeed` coverage (body ID, face, x, y), a canonical Surface provider and a deterministic weather provider. Native scheduling uses the Simulation tick rate and completed tick. `initializePlanetSnowpack` / `advancePlanetSnowpack` are also available at serialized World barriers. No automatic map opt-in; the old planar map snowpack block continues to reject planet maps. Existing planar PHYSIS and its save schema are unchanged. `readMappedPlanetSnowWeather` can consume a committed, active PHYSIS atmosphere cell explicitly associated with the requested planet site by its host; the host supplies body-local 3D wind. No automatic XZ projection, new atmosphere solver or implicit body association.
+
+`PlanetSnowCell` owns exact integer water-equivalent volume and geometric bulk volume, in units of cm² × Q47.16 metres (one unit = 1/(10000 × 65536) m³). Area comes from two canonical CubeSphere reference-shell chord triangles, vertices quantized to mm and area rounded to cm². It is an approximate reference footprint, not exact curved or terrain-slope area; stable under terrain edits. Bounded coverage: 1..4096 sparse cells, reference radius <=1500 simulation metres, positive area <=100000000000 cm² per cell, total <=1000000000000 cm², 10 m SWE capacity. Existing local snow rate/temperature/density policies and rational carries operate on exact volumes, retaining incoming fractions smaller than one SWE depth quantum. Bulk compaction changes volume/height, not mass. Portable overflow-safe proportional transfer and exact water ledger (after = before + accepted - melted); one frozen donor budget and deterministic ordering; canonical cardinal seam neighbors and body-local tangent wind, no cross-body transfer or same-tick cascading. Missing sparse cells are closed. Bulk is normalized to authored density bounds after transport; exact mass conservation is for the quantized water volume, not bulk or analytic sphere area.
+
+Separate opt-in component/resource schemas `physis.planet_snow_cell` / `physis.planet_snowpack_state` v1 persist columns, rates, coverage and tick. Staged load validates authored keys, config, reference radius/resolution/area and bounds; scheduler rejects mismatched completed ticks. A rejected snow batch publishes no snow writes (not a rollback of unrelated earlier systems). World staging/copy, transient planning arrays and sparse lookup require performance profiling. `samplePlanetSnowpack` exposes committed rounded SWE/depth, exact water/melt volume and radial snow top at the cell centre. `terraweave::samplePlanetSnowTerrain` samples the existing canonical ground at a supplied grounded point in the same body/cell and adds snow along radial up. MACRO's existing `applySnowpackCoating` consumes the returned snow sample without becoming simulation authority. Terrain corners/colliders remain unchanged. No live geometry/collision update, seam-blended mesh, automatic Studio authoring, contact compaction or NEREID meltwater delivery yet.
+
+Verification: exact area kernel and standalone oracle Git blobs built with Linux Clang C++20, warnings-as-errors and UBSan, default and portable Fixed multiplication PASS. Each variant: 100000 full-width proportional transfer comparisons to a 128-bit reference, 160000 randomized unequal-area columns with exact water conservation, sub-quantum melt, compaction, 20/60 Hz hour parity (water=646913108, bulk=5390942567). 15 source/identity checks PASS, legacy planar core files unchanged. Native `physis_planet_snowpack` fixture authored for all six faces, reciprocal seams, unequal area, two bodies, stale/wrong-site weather rejection, no cascade, radial sampling, edited substrate, COW/replay/save/restore; full engine/CMake CTest, native topology fixture, Metal/Vulkan, Studio, catalog, geometry/visual/performance acceptance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i2-2026-12-01.md` / `docs/handoffs/macro-stage20i2-planet-snow-2026-12-01.md`.<!-- internal:end -->
+
+### Stage 20I3 — dynamic planar and planetary snow-top publication
+
+PHYSIS remains the only snow authority. No snowfall/rate/SWE/planet volume schema or canonical Earthworks/Surface mutation was added. `TerraWeaveSnowLattice.h` is a standalone centimetre-depth, Q16 cell-centre bilinear sampler with zero outside coverage. `freezeSnowHeightField` captures validated committed PHYSIS physical depth (not SWE or optical thickness), including dormant depth, into a compact immutable grid. `SnowTerrainBinding::reconcile` compares quantized content (not camera, wall time or tick alone); unchanged geometry skips reuploads. Changed row runs include the full interpolation halo; changed topology, restore-force or >4096 runs conservatively invalidate all resident tiles.
+
+Opt-in native host: pass a persistent `SnowTerrainBinding*` and a long-lived reader-exclusion proof to `publishNativeTerraWeaveFrame` / Auto. `TerrainMutationCoordinator::setHeightOverlay` queues only affected resident tiles after initial activation, then `composeTerrainHeightOverlay` adds offsets to the existing full-resolution substrate patch and recreates its matching visible and SpatialWorld triangle geometry, preserving soil revision. A separate monotonic surface epoch tags dirty notifications, collision and existing GI/Box3D listeners. Derived collision publication uses the existing checked SpatialWorld copy/commit path; GPU replacements require the existing real idle barrier. No readers/steps/draws during partially published batches, and downstream Box3D/GI owners must independently confirm readiness. Existing NavMesh source samples the same frozen height offset at column centres (not exact triangle contacts). Existing adaptive visual LOD is disabled while this full-height owner is active; a cut/cavern owner cannot be combined implicitly. Zero snow restores exact substrate heights, not the disabled/adaptive mode. No automatic foliage/grass/Horizon snow geometry or dynamic MACRO material publication. Native caller must explicitly install/use this path; the default driver is unchanged.
+
+Planet: `freezePlanetSnowSurface` derives a separate immutable Surface from the committed sparse PHYSIS planet columns and current substrate. Each canonical CubeSphere corner averages the incident cell depths (zero for unregistered cells); all 2/3 seam aliases get the same 1/16m radial offset. The derived mesh is geometric smoothing, not exact mass-volume reconstruction. Source Surface and its corners remain untouched; topology tables shared, identical offsets + substrate reuse geometry identity, complete melt returns the original substrate pointer. Copy bounded to 8,000,000 source corners. `GameView::bindPlanetSnowSurface` uses existing height/chunk invalidation and retains the bound snapshot through ordinary draw sync; stale substrate/failed publication quarantines drawing. Changed bodies require coarse corner terrain (no independently synthesized/authored detail or cave cuts). Collision uses the host's EXISTING body-local `PlanetTerrainCollision` publishers via `PlanetSnowTerrainPublication` with monotonic owner epoch and complete pin sets (including previously snowy bodies on melt). Exclusive readers must stay stopped until ready; per-owner publication reuses existing transactional creation, multi-body/render failures are retry/quarantine, not global rollback. GameCore movement, authoritative terrain queries and soil are unchanged; coarse LOD and vegetation are not contact-exact. No implicit weather/host setup or second overlapping physics scene.
+
+Verification: exact standalone lattice header and retained oracle compiled on Linux Clang and GCC C++20 with warnings-as-errors and UBSan. Each PASS: 400000 randomized points, 90349 changed points covered by dirty halo, negative seams, melt, extreme extents, fragmentation. Total 800000 samples. 20 source/identity checks PASS; PHYSIS and canonical Surface source files absent from diff. Native mock-RHI/SpatialWorld regression added to `terraweave_review_fixes`, corner seam/melt fixture added to `physis_planet_snowpack`, optional real Box3D raycast/retry fixture `terraweave_planet_snow_collision` authored (renderer callback is a test oracle only). Full engine build, CMake CTest, actual Mac/Metal/Vulkan/Box3D/GameView/Studio, skill catalog and live visual/performance acceptance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i3-2026-12-01.md`.<!-- internal:end --> Next: pressure/contact-driven compaction and footprints, live snow materials/vegetation/LOD, NEREID meltwater delivery.
+
+### Stage 20I4 — pressure contacts and sparse fine snow imprints
+
+PHYSIS still owns the water-equivalent mass; snow contact changes geometric bulk/depth only. Opt-in native host calls `installPlanarSnowContacts` or `installPlanetSnowContacts` after existing snow/climate and actual contact producers, before persistence seals; explicit standalone initialize/advance APIs are also available. One shared `SnowLoadContact` ECS input per preallocated sample entity, with canonical snow-column Entity generation, local sub-bin u/v, completed tick, actual normal load in mN, covered area in cm² and active flag. No automatic contacts from actor Transform, camera, wheel visuals or particles. The producer owns real support/contact geometry, distributes load among feet/wheels/pads and splits footprints at coarse-cell/planet chart boundaries. `locatePlanarSnowContact` and `locatePlanetSnowContact` map actual supplied positions, the planet path also requires expected stable body ID. `rasterizeSnowContactRectangle` resolves a bounded half-open Q16 local rectangle to <=256 occupied bins, quantizes covered area to cm² and preserves its integer normal load exactly via prefix differences. `publishSnowContactSamples` writes existing sample slots and disables unused ones. Repeated real contacts form tracks; no guessed path across an airborne gap. Arbitrary rotated/mesh contact rasterization and automatic physics producers are not included.
+
+`SnowContactConfig`: default 64 subdivisions per side (2..1024, sparse), yield 5 kPa, full response 120 kPa, indentation rate 150 mm/s, cap 250 mm, fillPermille 1000; native fixed tick rate bound to snow owner. These are authored response coefficients, not a measured constitutive snow model. Pressure = normalLoadMilliN * 10 / coveredAreaCm2 in Pa, scaled by fraction of bin covered. Multiple same-bin samples combine loads once per tick with capped covered area (approximate union for overlap). Sub-bin integer areas partition each parent area exactly; planet uses uniform parametric subareas of the existing approximate reference footprint. Limits: 4096 sample entities, 32768 sparse track records, 4096 touched parent columns, parent area <=1e11 cm² with >=1 cm² per bin. No dense per-cell fine allocation. The fixed-point indentation kernel retains fractional rate carries and caps bulk loss by existing packed-density floor; actual SWE/water volume is unchanged. Planet writes exact existing AreaSnowColumn.bulk only; plane writes ceil Q16 SnowpackLayer.depth and persists a bounded fractional geometric-loss remainder (not a second water ledger). Climate still operates on rounded planar depth; exact conservation is water mass, not a full physical fine-volume reconstruction. Local shape recovery uses actual accepted fresh snowfall, clamps on shrinking/fully melted snow and does not restore physical bulk. Inactive planar chunks retain their traces without new contact compaction. Stale input ignored; future/bad current samples reject the batch; stable sorted planning and staged World publication. No automatic eviction at caps.
+
+Separate opt-in schemas `physis.snow_load_contact` / `physis.snow_contact_state` v1 serialize bounded track/remainder state, configuration and tick; staged load validates owner identity, sites and area bounds. Existing PHYSIS climate/plane/planet snow schemas are unchanged when disabled. Planar immutable `SnowHeightField` now captures same-tick sparse fine residual. Global cell-centre bilinear interpolation across negative coordinates, climate and tile boundaries, approximate area-weighted mean correction (coarse depth already includes compaction) and nonnegative clamp. Fine and mean changes/removals enter existing dirty halos even when coarse centimetre samples are unchanged. Existing mesh/SpatialWorld collision publication consumes identical offset samples; actual track visibility/contact resolution depends on terrain tessellation (not automatic adaptive subdivision). Planet exact bulk compaction reaches existing coarse snow-top geometry; `samplePlanetSnowTrackRelief` exposes fine residual inside canonical cell with a zero-at-edge taper. Fine planetary mesh/collision and continuous across-face footprint reconstruction are still pending. IMPRINT gameplay traces remain a separate mechanic, no duplicate snow authority.
+
+Verification: exact standalone pressure kernel, sparse track lattice and retained oracle compiled on Linux Clang C++20 with UBSan and GCC C++20/portable Fixed multiply with UBSan, warnings-as-errors. Both PASS with identical output: 20/60 Hz indentation=9830 Q16 raw, 100000 randomized bounded bulk updates (94497 compacted), unchanged SWE, 400000 relief samples (201115 changed covered by dirty halo) per variant. 19 source/identity checks PASS; canonical snow/Surface files unchanged. Native `physis_snow_contacts` and extended `terraweave_review_fixes` fixtures authored for ECS sample/rectangle, replay/save, stale/future guard, fill/melt, same-body planet compaction and actual mock-RHI/SpatialWorld fine-only invalidation. Full engine/CMake CTest, real native contacts/Box3D, GPU, Studio, catalog, visual/performance acceptance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i4-2026-12-01.md` / `docs/handoffs/macro-stage20i4-snow-contacts-2026-12-01.md`.<!-- internal:end -->
+
+### Stage 20I5A — native contact loads, snow materials and grass burial
+
+Opt-in single-authority `engine/physics/PhysisSnowBox3D.h` reads real touching Box3D manifolds after the existing Scene step and before collider replacement. It uses `totalNormalImpulse` across substeps, projects the ground-to-body normal onto local up, quantizes impulse once and combines points into canonical snow bins. Explicit live ground-owner filter, scene and climate/contact tick guards, awake dynamic sources, sensor and unsupported normal rejection. Native handles stay outside ECS. The host supplies per-source effective contact area; integer allocation distributes it once across occupied bins by load with capacity bounds and reports actual versus requested area. No measured pressure footprint, no cached sleeping impulse, no inferred gait or automatic native installation. Planar and expected-body planetary site resolvers use existing PHYSIS columns; motor proxies can submit an explicitly supplied normal load only from their actual grounded state. Record quantized samples for replay; do not treat float physics as deterministic lockstep. Publish through existing persistent SnowLoadContact slots before compaction.
+
+The planar native SnowTerrainBinding now enables snow optics and grass burial using the same immutable height offset. TerrainPatch retains optional centimetre depths at its existing physical vertices; classify each original triangle into six buckets (0..5 cm), emit it once into a bounded material group. Compatible active normal-mapped opaque MACRO materials use shared `applySnowDepthCoating` on a copy of the authored profile; no invented SWE or new shader. Ordinary opaque PBR can use an explicitly approximate untextured factor proxy, unsupported graph/transparent/slab/team materials remain unchanged. Dry restores the authored material, and uniform flat quads remain indexed. Native frame/auto driver accepts an optional authored material provider. Grass samples the same frozen snow offset, keeps roots at original substrate, omits conservatively fully buried blades/heads at existing LODs, preserves fire/wind and authoritative coverage, dirties only intersecting patches. Partial burial relies on terrain occlusion; no plant mortality/canopy snow or new fine tessellation. Existing PHYSIS SWE and planetary water/bulk owners unchanged.
+
+Exact standalone C++20 policies compiled and run on Linux Clang and GCC (portable Fixed on GCC), warnings-as-errors and UBSan: both PASS, identical 100000 area allocations, 1649666 bins, 91785 clipped requests, 2848500 triangle buckets per variant; load unit and burial checks. 20 source/identity checks PASS. Authored optional real `physis_snow_box3d` fixture and extended `terraweave_review_fixes` material/burial regressions; native CTest, full build, actual renderer/Box3D, Metal/Vulkan, Studio, catalog, visual/performance NOT RUN. Fine planar tessellation, planet fine seam tracks/material rendering, sleeping/load policy and automatic native app wiring remain. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5a-2026-12-02.md` / `docs/handoffs/macro-stage20i5a-snow-native-2026-12-02.md`.<!-- internal:end -->
+
+### Stage 20I5B1 — physically triggered nested snow terrain
+
+Opt-in `SnowTerrainBinding(SnowRefinementConfig)` derives a complete immutable `SnowRefinementPlan` from the committed, centimetre-quantized sparse snow-track depressions and their conservative interpolation support. No camera, distance, visual LOD, or current pin set participates in the physical resolution decision. Default factor=1 retains the previous uniform geometry. Explicit factor=2..8 uses nested resolution (base-1)*factor+1 <=129, maxMarkedTiles <=4096, and a caller-reserved stable disjoint collider-ID block per tile at least 2*(fine-1)^2 and <=65534. Example: 16m tile, base 33, factor 4 -> fine 129 and reserve >=32768 IDs per tile. Reject incompatible base/factor or coverage budget overflow rather than silently choose view-dependent precision.
+
+Fine tiles whose track support touches a common edge request identical fine segments on both sides; a fine/coarse edge retains precisely the coarse vertices/segments. `visitSnowNestedTriangles` collapses unused fine boundary vertices to canonical coarse indices and omits zero-area triangles, preserving +Y winding and complete projected coverage. Compose physical heights from existing Earthworks and snow offset, emit one actual triangle list for model, SpatialWorld, existing Box3D publisher and LumaWeave GI. MACRO material buckets use the same stitched vertex indices, not a second tessellator. Existing uniform/non-snow/cave paths remain unchanged; no implicit cave composition. Coarse vs refined geometry remains an approximation of the continuous depth field. Fine geometry is whole marked tiles, not per-blade or arbitrary sub-tile tessellation; actual resolution is capped by configured base/factor and may still undersample very narrow marks. Existing NavMesh samples the continuous frozen height offset; it is not exact triangle contacts.
+
+Runtime preflights all physical pin reservations, retained leases, unused reserved ID space and old/new triangle high-water (<=4M) before publishing any tile in this call. Reservation and nested grid policy remain immutable for coordinator lifetime; host must hold reader exclusion across partial publication, allocate unique stable blocks for gameplay pins and keep original terrain owner disabled. Changes to track halo or edge mask queue affected resident replacements; no track means base resolution; restore-force rehydrates. Native frame driver uses the existing binding argument. Per-tile copy/commit and RHI idle gates remain correctness-first; no measured performance claim or automatic app enablement. No new authoritative snow mass/state.
+
+Exact standalone C++20 topology kernel and oracle compiled with Linux Clang and GCC -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all; both PASS: 736 stitched meshes, 3709504 triangles, 2000 randomized plans each, exact boundary segment multiplicity, +Y projected winding, projected area and symmetric seam flags. 17 source/identity checks PASS. Native review fixture authored for real PHYSIS pressure contacts, 3D fine/fine and fine/coarse edges, reserved range refusal, matching mesh/GI triangle counts and rollback. Full native/CTest, Box3D, Metal/Vulkan, Studio, catalog, actual visual/performance NOT RUN. Planet fine seam tracks/material rendering, tree/canopy cover, sleeping support and meltwater owner routing remain. <!-- internal:start -->See docs/agent-handoffs/physis-snowpack-stage20i5b1-2026-12-02.md.<!-- internal:end -->
+
+
+### Stage 20I5B2a — seam-continuous planetary contact relief
+Opt-in `engine/world/TerraWeavePlanetSnowTrackField.h` freezes the same-tick committed planetary snow/contact ECS into immutable sparse per-body depressions and area-weighted mean corrections in Q16 metres. `PlanetTrackChart` uses the actual `game::kSphereFaces` basis, integer half-grid nodes averaging incident physical bins (two at an edge midpoint, three at a cube vertex, four at an ordinary bin corner), and bilinear interpolation; exact shared chart coordinates match across rotated/reversed face seams. No dense fine sphere, invented diagonal through a cube corner, new persisted state, or camera/genre-dependent physics. Missing bins are zero. `PlanetSnowTrackField::snowDepth` applies a bounded residual to owner-supplied coarse depth; positive correction is limited by existing depth, so dry surfaces remain dry. Derived geometric smoothing is not exact fine-volume reconstruction. `PlanetTrackChart::plan` marks all parent cells touched by depression or mean support including face seams, returns reciprocal fine-edge masks, and rejects invalid input or more than 4096 marked cells across the entire field. Existing tapered PHYSIS query is unchanged for compatibility. Live fine mesh, collision, GI and MACRO material publication remain pending in 20I5B2b; this source does not install a runtime owner. Standalone exact C++20 kernel and test blobs: Linux Clang/GCC UBSan both PASS, each 144961 seam alias comparisons, 41760 boundary nodes, 4814 exact representable bin centres and 20 plans. Native PHYSIS contact regression and CTest target authored, full native/engine/GPU/Studio/catalog/performance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5b2a-2026-12-02.md`.<!-- internal:end -->
+
+
+### Stage 20I5B2b1 — shared physical planetary snow triangles and Box3D source
+Opt-in `freezePlanetSnowFineSurface(world,substrate,PlanetSnowFineConfig,previous)` captures the existing committed coarse snow and contact field at the same tick. Default physical factor 16; explicit powers of two 2..128, maximum 4096 marked cells and 4M fine triangles across bodies. No camera dependence. The shared nested chart kernel keeps the old planar ratio limit of 8. Fine vertices interpolate the actual existing coarse chord triangles with the original diagonal, apply the bounded radial contact residual and retain Q16 physical depth and cell UV; unrefined edges collapse to coarse vertices. Exact rational CubeSphere alias selection and all shared sampled boundary positions/depths checked before returning a snapshot; corners shared with unmarked cells must stay coarse. Reject inverted/degenerate geometry and out-of-range vertices. Immutable per-cell meshes are reused when identical. The existing coarse 1/16m snow corner quantization remains the baseline, so very shallow or undersampled tracks may not affect geometry; this is not exact fine mass reconstruction or a curved replacement terrain authority.
+`PlanetTerrainCollision::publish` optionally consumes the snapshot's `PlanetSnowFineMeshSet`. Replace (not overlay) existing cell triangles within the same tile owner, weld exact body-local positions, keep untouched tile handles and reject over 65536 vertices/131072 triangles per tile or float-degenerate triangles before native writes. Existing per-body transactional creation and old handle retirement preserved; no overlapping second physics scene. `PlanetSnowTerrainPublication::publish` requires explicit fine-consumer opt-in, tracks fine identity with the monotonic epoch, requires affected and previously affected body pins, and passes the same immutable snapshot to the render callback. **GameView currently rejects/quarantines fine snapshots**: actual renderer/GI/MACRO material binding must consume this geometry in 20I5B2b2 before a game enables fine publication. No claim of live rendering or complete cross-system acceptance.
+Exact standalone Linux Clang and GCC C++20 with warnings-as-errors and UBSan: both mesh oracles PASS, each 672 stitched meshes, 4146624 triangles, 3132 shared synthetic cube edge segments. Both original planar topology oracles rerun PASS after refactor, each 736 meshes, 3709504 triangles, 2000 randomized plans. Authored optional real Box3D contact-seam/raycast/rollback fixture; full native/engine/CMake, actual CubeSphere+ECS adapter, GameView, GPU, Studio, catalog, visual/performance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5b2b1-2026-12-02.md`.<!-- internal:end -->
+
+
+### Stage 20I5B2b2a — exact planetary snow leaf render publication
+`PlanetSnowRegionMesh.h` / `buildPlanetSnowSurfaceRegion` project the immutable fine set and existing coarse Surface into bounded chart regions (up to 16x16 cells). Fine cells replace coarse triangles, exact Q16 positions/depth are welded by chart coordinate; mismatched samples, invalid triangles and region caps (65536 vertices, 131072 triangles) reject. Complete six-face coverage is checked, including rejection of missing odd-size quadtree strips. `PlanetRenderer::bindFineSnowMesh(fine,substrate,exclusive)` stages all physical leaves of each affected body, compares actual boundary segments and depth/position across canonical CubeSphere aliases, converts the exact body-local positions to float as Box3D does, preserves the existing terrain color/splat/fog attributes, computes area-weighted normals from the actual triangles, and uploads indices without skirts or geomorph. Explicit aggregate 4096 leaves, 4M total triangles, 256 MiB candidate GPU buffers and 262144 unmatched boundary-segment cap; old+candidate fine buffers may coexist until commit. On any failure discard staged allocations, keep old leases; on success replace after exclusive resource-idle proof. No reuse across changed complete fine identity yet. Same immutable identity/substrate avoids reuploads; physical edits mark stale, shutdown/world reset retire buffers, cave selection/capture/cut and authored/synthesized detail composition refused. Affected body draw uses only its physical leaf buffers with conservative frustum bounds and no parent/far-sphere/horizon fallback, ocean projection consumes the same buffers. Ordinary bodies retain old CDLOD. `GameView::bindPlanetSnowSurface` now accepts the fine snapshot through the existing barrier, validates geometry/substrate identity, invalidates pending frame leases, and quarantines failure/stale bindings; clearing fine restores ordinary render. Host still must opt in to fine collision publication with exclusive readers. Whole-body leaf rendering is correctness-first and can be costly or refused on large/odd topologies. Existing material shading is unchanged; normals may differ between leaves, and camera/picking/vegetation queries still use coarse PlanetSurface. Actual MACRO optical shader/material buckets and LumaWeave geometry publication remain pending 20I5B2b2b. No actual native draw/visual or end-to-end physics/render proof yet.
+Exact standalone region helper/test built and run on Linux Clang and GCC C++20 with -O2 warnings-as-errors and UBSan: both PASS, each 600 mixed regions, 1692484 exact source triangle comparisons and 851642 welded vertices, coverage holes/duplicates and malformed/budget refusal. Previous nested grid and cell mesh dependency hashes matched. Authored `planet_snow_leaf_publication` recording-RHI native fixture for actual upload bytes, identity reuse, failed allocation rollback, stale geometry/idle refusal and clearing. Native fixture and full engine compile, CMake/CTest, real GameView/Box3D/Metal/Vulkan, Studio, catalog, visual/performance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5b2b2a-2026-12-02.md`.<!-- internal:end -->
+
+
+### Stage 20I5B2b2b1 — physical planetary snow GI and optical proxy
+`engine/world/PlanetSnowGiPublication.h` replaces explicit existing host-owned terrain GI chunk IDs through the existing GiGeometryScene and CPU/GPU target publication API. The host supplies complete six-face region covers, ownership/no-overlap proof, frozen body-local -> GI projection, actual linear substrate albedo per triangle, and reader/target/frame proof. Uses the identical fixed physical region triangles (fine replaces coarse), caps aggregate work (default 1M triangles, max 4M, 4096 regions), rejects malformed geometry/IDs, conflicting epoch and foreign chunk identity, and stages the existing scene before target acknowledgement. Unrelated chunks retain identities; target refusal leaves the live GI scene unchanged. Frame revision changes require explicit host reprojection of unrelated sources and full probe invalidation. Dry/current snapshots rebuild existing slots rather than restoring stale baseline. Scope is fixed for adapter lifetime; host owns initial baseline and retirement. `PlanetSnowTerrainPublication::publish` adds optional GI callback receiving the same snapshot and epoch after collision/renderer. Once opted in it cannot be omitted, including melt; readers must remain excluded until global readiness (no multi-owner rollback).
+`MacroSnowOpticalWeight.h` shares the existing bounded far-opacity approximation from MACRO coating depth. Fine planet vertices carry quantized opacity in the existing color alpha byte; existing GLSL/MSL planet shading blends a linear snow tint after authored triplanar shading, only on exact fine bodies and never on ocean/ordinary terrain. No vertex/uniform size change. GI uses the mean of the three exact alpha bytes for diffuse color with the same tint and supplied substrate albedo. Planar PBR fallback reuses the helper. This is an optical proxy, NOT real MACRO grain replay or BRDF; coarse-only planetary appearance remains legacy. Exact picking/ground queries still pending. Native host must explicitly bind GI; no automatic application wiring or live probe proof. Existing `CavePlanetGiViewFrame::capture(...).projector()` can supply the actual LENS/body transform without another projection implementation.
+Actual isolated Linux Clang/GCC C++20 UBSan both PASS: each 200001 depth samples and all 16777216 alpha triplets, monotonicity, quantization bound, mean/permutation, invalid input and dry preservation. Exact Git blobs verified. Authored native GI scene/BVH target-refusal/rebase/melt/lease fixture, recording-RHI alpha check and optional Box3D multi-owner GI acknowledgement regression, **NOT RUN**. Full engine, native CTest, actual GI/Metal/Vulkan shaders, Studio, catalog, visual/performance NOT RUN. <!-- internal:start -->See `docs/agent-handoffs/physis-snowpack-stage20i5b2b2b1-2026-12-02.md`.<!-- internal:end -->
