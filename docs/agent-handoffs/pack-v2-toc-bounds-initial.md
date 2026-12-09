@@ -14,4 +14,12 @@ Test evidence, Windows 11, MSVC 19.44 Debug, Ninja:
 - With the Pack.cpp change reverted, the same test fails: the pack opens.
 - `aiverse_tests pack` (all tests with "pack" in the name): 281 checks, 0 failed. `aiverse_volume_test`: passes.
 
+Fork CI (verify workflow, targets aiverse_tests and aiverse_volume_test, ctest `^(aiverse_tests|volume_blocks)$`):
+
+- linux-gcc and linux-clang at b78c865248: passed.
+- linux-clang ASan+UBSan at b78c865248 with the open sysDeath use-after-free fix (PR #363) merged in, because without it `mech_tactics` aborts aiverse_tests under ASan on main: passed.
+- linux-clang ASan+UBSan with only the new test on upstream main (no fix): aiverse_tests aborts in `pack_v2_chunk_table_offset_cannot_wrap` with `Pack.cpp:145:30: runtime error: addition of unsigned offset ... overflowed`, the read before the TOC buffer.
+
 Not run: macOS, Android, web.
+
+Next step: review and merge. This branch and pack-untrusted-sizes add entries at the same places in tests/tests.cpp, feature-policy.json and systems.json; the second to merge needs a rebase.

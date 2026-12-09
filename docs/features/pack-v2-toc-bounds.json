@@ -73,7 +73,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC Debug: see the handoff. Not run: macOS, Android, web.",
+      "note": "Windows MSVC Debug and fork CI linux-gcc, linux-clang and linux-clang ASan+UBSan: see the handoff. Not run: macOS, Android, web.",
       "evidence": []
     },
     "dependencies": {
@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "aiverse_tests pack_v2_chunk_table_offset_cannot_wrap: a v2 pack with chunk table offset 2^64-1 fails open with \"corrupt chunk table\". Without the fix the pack opens (MSVC) and ASan reports the read before the buffer. Evidence is in the handoff; no test report file is recorded.",
+      "note": "aiverse_tests pack_v2_chunk_table_offset_cannot_wrap: a v2 pack with chunk table offset 2^64-1 fails open with \"corrupt chunk table\". Without the fix the pack opens (MSVC) and UBSan reports the pointer overflow in the read before the buffer. Evidence is in the handoff; no test report file is recorded.",
       "evidence": []
     },
     "handoff": {
