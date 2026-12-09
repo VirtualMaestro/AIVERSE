@@ -214,7 +214,7 @@ void BattleControl::update(uint64_t) {
     while (auto s = N.listener.accept()) { if (N.peers.size() < 16) N.peers.push_back({std::move(s), {}, {}}); }
     for (auto& p : N.peers) {
         uint8_t buf[4096];
-        int n;
+        int n = 0;
         while (p.sock && (n = p.sock->recv(buf, sizeof(buf))) > 0) p.in.append(reinterpret_cast<char*>(buf), size_t(n));
         if (p.sock && n < 0) p.sock.reset();
         if (p.in.size() > (1u << 20)) p.sock.reset();     // a line that big is not ours
