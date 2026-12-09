@@ -1949,6 +1949,14 @@
       },
       "api_paths": []
     },
+    "pack-untrusted-sizes": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "pack-untrusted-sizes"
+      },
+      "api_paths": []
+    },
     "werror-missing-initializers": {
       "requires": [],
       "roadmap": {
