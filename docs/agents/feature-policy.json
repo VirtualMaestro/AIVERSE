@@ -1,6 +1,14 @@
 {
   "schema": 1,
   "features": {
+    "msvc-pcg32-c4146": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "msvc-pcg32-c4146"
+      },
+      "api_paths": []
+    },
     "spatium-adaptive-queries": {
       "requires": [],
       "roadmap": {
