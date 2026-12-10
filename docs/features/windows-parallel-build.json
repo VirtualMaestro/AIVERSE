@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "New source test aiversebuild_windows_build_is_parallel checks the flags in buildWindows and build.bat. Written, not run yet.",
+      "note": "aiversebuild_windows_build_is_parallel ran in aiverse_tests (Windows, MSVC Release) and passed; no recorded test report under docs/evidence, so the status stays not_run.",
       "evidence": [
         "docs/agent-handoffs/windows-parallel-build-initial.md"
       ]
