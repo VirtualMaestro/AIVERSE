@@ -4317,6 +4317,16 @@
           "textEn": "Windows Explorer shows the project file type and the application that registered it."
         },
         {
+          "id": "studio-windows-early-close-exit",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Закрытие Studio до готовности WebView2 завершается с кодом 0",
+          "titleEn": "Closing Studio before WebView2 is ready exits with code 0",
+          "text": "Если закрыть окно Studio на Windows до готовности WebView2, процесс писал в журнал ошибку создания WebView2 и завершался с кодом 1. Теперь такое закрытие считается обычным: без ошибки в журнале, код выхода 0.",
+          "textEn": "Closing the Studio window on Windows before WebView2 was ready logged a WebView2 creation error and exited with code 1. Such a close now counts as a normal close: no error in the log, exit code 0."
+        },
+        {
           "status": "in-progress",
           "target": null,
           "title": "Studio на Windows",
