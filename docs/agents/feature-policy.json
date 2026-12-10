@@ -1,6 +1,14 @@
 {
   "schema": 1,
   "features": {
+    "windows-parallel-build": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "windows-parallel-build"
+      },
+      "api_paths": []
+    },
     "spatium-adaptive-queries": {
       "requires": [],
       "roadmap": {

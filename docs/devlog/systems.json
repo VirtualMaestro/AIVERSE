@@ -4562,6 +4562,16 @@
       ],
       "roadmap": [
         {
+          "id": "windows-parallel-build",
+          "status": "in-progress",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Сборка Windows: параллельная компиляция в Visual Studio",
+          "titleEn": "Windows build: parallel compilation with Visual Studio",
+          "text": "aiversebuild собирал игру под Windows по одному файлу (один cl.exe). Теперь MultiToolTask, -j и предел cl.exe по объёму памяти; рабочие процессы MSBuild после сборки не остаются. То же в build.bat.",
+          "textEn": "aiversebuild built a Windows game one file at a time (one cl.exe). Now MultiToolTask, -j and a memory-based cl.exe cap; no MSBuild worker nodes stay after the build. The same in build.bat."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",
