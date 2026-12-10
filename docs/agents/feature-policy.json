@@ -1,6 +1,14 @@
 {
   "schema": 1,
   "features": {
+    "windows-output-runtime-only": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "windows-output-runtime-only"
+      },
+      "api_paths": []
+    },
     "spatium-adaptive-queries": {
       "requires": [],
       "roadmap": {
