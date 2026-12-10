@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "New source test aiversebuild_windows_output_is_runtime_only checks buildWindows. Its checks were replicated outside the test binary: they hold on this code and fail on the previous code. The test binary itself was not built.",
+      "note": "aiversebuild_windows_output_is_runtime_only ran in aiverse_tests (Windows, MSVC Release) and passed; no recorded test report under docs/evidence, so the status stays not_run.",
       "evidence": [
         "docs/agent-handoffs/windows-output-runtime-only-initial.md"
       ]
