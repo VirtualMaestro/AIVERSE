@@ -44,7 +44,9 @@ async function scenario(map,broken){
     page.on("requestfailed",r=>log.push(ts()+"FAILED "+r.url()+" "+(r.failure()?.errorText??"")));
     page.on("framenavigated",f=>log.push(ts()+"nav "+f.url()));
     page.on("console",m=>log.push(ts()+"console "+m.type()));
-    page.on("requestfailed",r=>errors.push("request failed: "+r.url()+" "+(r.failure()?.errorText??"")));
+    // Chromium may report a fully read fetch body as net::ERR_ABORTED (seen on index.data while the
+    // game still loaded from it). A real load failure still fails below: no map frame, no draws.
+    page.on("requestfailed",r=>{const e=r.failure()?.errorText??"";if(e!=="net::ERR_ABORTED")errors.push("request failed: "+r.url()+" "+e);});
     await page.addInitScript(()=>{
         globalThis.__exceptionDraws=0;
         const proto=globalThis.WebGL2RenderingContext?.prototype;
