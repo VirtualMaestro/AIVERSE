@@ -6,6 +6,12 @@
 #include "spatium_gpu_maintenance_fixture.h"
 #include "spatium_gpu_temporal_fixture.h"
 #include "spatium_gpu_neighbor_fixture.h"
+#include "spatium_gpu_hzb_fixture.h"
+#include "spatium_gpu_ray_fixture.h"
+#include "spatium_gpu_lights_fixture.h"
+#include "spatium_gpu_jfa_fixture.h"
+#include "spatium_gpu_ploc_fixture.h"
+#include "spatium_gpu_cwbvh_fixture.h"
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -94,6 +100,12 @@ inline int run(gfx::Device& d) {
         runMaintenance(d);
         runTemporal(d);
         runNeighbor(d);
+        runHzb(d);
+        runRays(d);
+        runClusteredLights(d);
+        runJumpFlood(d);
+        ploc(d);
+        cwbvh(d);
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"SPATIUM native GPU FAIL: "<<e.what()<<'\n';
