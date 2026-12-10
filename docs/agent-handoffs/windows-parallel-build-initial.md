@@ -26,17 +26,24 @@ order-upgrade demo, cold Release, Windows 11, i9-14900HX (32 logical processors)
 | `-j 32` only | 18.4 min | 11 | 14.4 GB |
 | MultiToolTask, CL_MPCount=16, no `-j` | 8.7 min | 16 | 20.8 GB |
 | `-j 32` + MultiToolTask + CL_MPCount=16 | 7.0 min | 16 | 20.7 GB |
+| **this commit's aiversebuild, no `--jobs` (cap 21)** | **6.7 min** | 21 | 24.6 GB |
 
-These numbers support the choice of flags; they are not test results for this commit. Without `--jobs` this commit picks a cap of 21 on that machine (32 GB / 1.5), which was not measured.
+The last row is this commit's aiversebuild (MSVC Release build of the tool), a cold Release build of the order-upgrade demo: exit 0, the game exe produced, `CL_MPCount=21` in the build command, no MSBuild, cl or link processes left 30 s after the build. Serial again at the end of the series: 27.1 min (drift 4%).
+
+Also measured with the same flags: cold Debug 4.6 min (serial Debug 23.8 min); rebuild with no change 0.3 min.
 
 ## Tests
 
 New source test `aiversebuild_windows_build_is_parallel` checks that `buildWindows` and the generated `build.bat` carry the VS globals, `CL_MPCount`, `MSBUILDDISABLENODEREUSE` and `-j`.
 
-## Not run
+## Run and not run
 
-This commit was not compiled and no test was run. Not checked: a Windows game build at this commit, the cap of 21, a machine with 16 GB or less, `build.bat` on a real machine.
+- Run: MSVC Release build of aiversebuild at this commit; cold Windows Release game build with it (table above).
+- Run: the checks of `aiversebuild_windows_build_is_parallel` replicated outside the test binary against this `main.cpp` (all hold). The test itself was not run: it lives in the editor test binary, which was not built.
+- Run: the `CL_JOBS` lines of `build.bat` under cmd.exe (32 logical processors give 16; the quoted `CMAKE_VS_GLOBALS` argument keeps its `;`).
+- Not checked: a machine with 16 GB or less, a full `build.bat` build, the Mac quick gate.
+- Known: a Debug build leaves one `mspdbsrv.exe` (the MSVC PDB server) running after the build; it exits on its own after idle. Not changed here.
 
 ## Next step
 
-Windows MSVC build of aiversebuild, a cold Release game build with the default cap (time, peak cl.exe, peak memory, no MSBuild nodes left), the new test, then the Mac quick gate on the merged tree.
+Build and run the editor tests (the new test), then the Mac quick gate on the merged tree.
