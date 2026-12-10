@@ -36,7 +36,7 @@ async function scenario(map,broken){
         if(broken&&firstFrame.test(msg))errors.push("invalid map rendered as a match");
     });
     page.on("pageerror",e=>errors.push(String(e)));
-    page.on("requestfailed",r=>errors.push("request failed: "+r.url()));
+    page.on("requestfailed",r=>errors.push("request failed: "+r.url()+" "+(r.failure()?.errorText??"")));
     await page.addInitScript(()=>{
         globalThis.__exceptionDraws=0;
         const proto=globalThis.WebGL2RenderingContext?.prototype;
