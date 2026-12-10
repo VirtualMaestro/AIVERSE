@@ -36,6 +36,14 @@ async function scenario(map,broken){
         if(broken&&firstFrame.test(msg))errors.push("invalid map rendered as a match");
     });
     page.on("pageerror",e=>errors.push(String(e)));
+    const t0=Date.now(); const ts=()=>"+"+(Date.now()-t0)+"ms ";
+    page.on("crash",()=>{log.push(ts()+"PAGE CRASH");errors.push("page crashed");});
+    page.on("request",r=>log.push(ts()+"req "+r.method()+" "+r.url()+" "+r.resourceType()));
+    page.on("response",r=>log.push(ts()+"resp "+r.status()+" "+r.url()+" "+JSON.stringify(r.headers())));
+    page.on("requestfinished",r=>log.push(ts()+"done "+r.url()));
+    page.on("requestfailed",r=>log.push(ts()+"FAILED "+r.url()+" "+(r.failure()?.errorText??"")));
+    page.on("framenavigated",f=>log.push(ts()+"nav "+f.url()));
+    page.on("console",m=>log.push(ts()+"console "+m.type()));
     page.on("requestfailed",r=>errors.push("request failed: "+r.url()+" "+(r.failure()?.errorText??"")));
     await page.addInitScript(()=>{
         globalThis.__exceptionDraws=0;
@@ -55,7 +63,7 @@ async function scenario(map,broken){
         await page.goto("http://127.0.0.1:"+server.address().port+"/index.html?map="+map+"&spectate",{waitUntil:"commit",timeout:180000});
         const deadline=Date.now()+180000;
         while(!marker){
-            if(errors.length)throw new Error(errors.join("\n"));
+            if(errors.length){await page.waitForTimeout(3000);throw new Error(errors.join("\n"));}
             if(Date.now()>deadline)throw new Error("missing "+label+" engine milestone");
             await page.waitForTimeout(200);
         }
