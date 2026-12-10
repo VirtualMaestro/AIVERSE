@@ -98,7 +98,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Source test aiversebuild_windows_build_is_parallel extended; not run locally (fork CI). Manual Windows Debug build runs are recorded in the handoff. No test report file is recorded.",
+      "note": "Source test aiversebuild_windows_build_is_parallel extended; aiverse_tests passed in fork CI on Linux x64 gcc (run linked in the handoff). Manual Windows Debug build runs are recorded in the handoff. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/windows-build-pdb-server-idle-initial.md"
       ]

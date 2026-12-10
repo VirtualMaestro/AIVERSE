@@ -16,6 +16,8 @@ A Debug Windows game build (`aiversebuild --target windows --config Debug`, also
 ## Tests
 
 - Source test `aiversebuild_windows_build_is_parallel` (`tests/tests_services_build.inc`) now also checks that `buildWindows` and `build.bat` set `_MSPDBSRV_=-shutdowntime 30`.
+- Restart after an idle exit: `_MSPDBSRV_=-shutdowntime 5`, `cl /c /Zi`, 10 s idle (server gone), `cl /c /Zi` again: exit code 0 both times, the second compile started a new server (new process id), which exited again after 10 s.
+- Fork CI, Linux x64 gcc, `aiverse_tests` (includes the source test): passed, https://github.com/VirtualMaestro/AIVERSE/actions/runs/48657556398
 - `cl /c /Zi` of a one-line file: with no variable `mspdbsrv.exe` exited after about 10 minutes (600 s default, 10 s polling); with `_MSPDBSRV_=-shutdowntime 5` it exited about 5 s after the compile.
 - Cold Debug build of `demos/order-upgrade`, Windows 11, MSVC 2022, `aiversebuild --target windows --config Debug`, no other `mspdbsrv.exe` running before each run:
 
@@ -28,7 +30,7 @@ Build times of single cold runs vary; the two numbers are not a speed comparison
 
 ## Not run
 
-`aiverse_tests` locally (fork CI runs it), macOS and Linux (the change is in the Visual Studio path only), the exported `build.bat` on a machine without the compiler found by aiversebuild.
+`aiverse_tests` on Windows MSVC locally (passed in fork CI on Linux), macOS and Linux (the change is in the Visual Studio path only), the exported `build.bat` on a machine without the compiler found by aiversebuild.
 
 ## Next step
 
