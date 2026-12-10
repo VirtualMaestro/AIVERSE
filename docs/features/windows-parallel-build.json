@@ -64,7 +64,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Cold Release game build (order-upgrade demo, Windows, 32 logical processors, 32 GB): 28.1 min serial before, 6.7 min with this commit's aiversebuild (default cap 21, peak 24.6 GB committed, no processes left). See the handoff.",
+      "note": "Cold Release game build (order-upgrade demo, Windows, 32 logical processors, 32 GB): 28.1 min serial before, 7.1 min with this branch's aiversebuild (default cap 15, peak 21.7 GB committed, no processes left); Debug 23.8 -> 4.7 min. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/windows-parallel-build-initial.md"
       ]

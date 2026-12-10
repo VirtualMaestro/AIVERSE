@@ -160,13 +160,13 @@ unsigned androidCompileJobs(const Options& o) {
 }
 
 // Parallel cl.exe processes for the Visual Studio build (MultiToolTask CL_MPCount, a cap across the whole
-// build with EnforceProcessCountAcrossBuilds). The default is one per core; a Release engine build measured
-// about 0.7 GB committed per extra cl.exe. Without --jobs: about 1.5 GB of physical memory per cl.exe.
+// build with EnforceProcessCountAcrossBuilds). The default is one per core; a Debug engine build with 21 cl.exe
+// peaked at 28.6 GB committed on a 32 GB machine. Without --jobs: about 2 GB of physical memory per cl.exe.
 unsigned msvcCompileJobs(const Options& o) {
     if (o.jobsGiven) return std::max(1u, o.jobs);
     const double gib = physicalMemoryGiB();
     if (gib <= 0) return o.jobs;
-    return std::clamp(unsigned(gib / 1.5), 1u, o.jobs);
+    return std::clamp(unsigned(gib / 2.0), 1u, o.jobs);
 }
 
 // game.json "module": "scene": the project has no game module. It ships the minimal scene client

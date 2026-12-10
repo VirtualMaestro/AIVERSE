@@ -1,6 +1,6 @@
 # Windows build: compile a game in parallel with Visual Studio
 
-Base: main at 4f4790e0c5. Code in this commit (`tools/aiversebuild/main.cpp`, `tests/tests_services_build.inc`).
+Base: main at 4f4790e0c5. Code: `tools/aiversebuild/main.cpp`, `tests/tests_services_build.inc` (branch `perf/windows-build-parallel`; the cap divisor changed in the third commit, the measured binary is that commit's code).
 
 ## Problem
 
@@ -10,7 +10,7 @@ On a Windows host `buildWindows` ran `cmake --build <dir> --target aiverse_clien
 
 - Configure: `"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true"`. MultiToolTask runs the files of one project in parallel; EnforceProcessCountAcrossBuilds makes `CL_MPCount` one cap across all projects of the build.
 - Build: `-j <jobs> -- /p:CL_MPCount=<n>`. `-j` alone does not cap MultiToolTask, and its default (one cl.exe per logical processor) needs about twice the memory of the measured cap of 16.
-- `n` comes from the new `msvcCompileJobs`, shaped like `androidCompileJobs`: `--jobs` given: used as is; otherwise physical memory / 1.5 GB, at least 1, at most the job count. A Release build measured about 0.7 GB committed per extra cl.exe.
+- `n` comes from the new `msvcCompileJobs`, shaped like `androidCompileJobs`: `--jobs` given: used as is; otherwise physical memory / 2 GB, at least 1, at most the job count. With 1.5 GB (cap 21 on 32 GB) a Debug build peaked at 28.6 GB committed for only 2% more speed, so the cap was lowered.
 - `MSBUILDDISABLENODEREUSE=1` is set for the build: with `-j`, MSBuild otherwise leaves its worker nodes running after the build. `-- /nodeReuse:false` did not stop that; the variable did (no nodes left).
 - `build.bat` (exported when no Windows compiler is found): `setlocal`, the same configure flag, `set MSBUILDDISABLENODEREUSE=1`, `-j %NUMBER_OF_PROCESSORS%` and `CL_MPCount` = half the logical processors (at least 1). The script runs on an unknown machine, so the cap is based on processor count, not memory.
 
@@ -26,11 +26,12 @@ order-upgrade demo, cold Release, Windows 11, i9-14900HX (32 logical processors)
 | `-j 32` only | 18.4 min | 11 | 14.4 GB |
 | MultiToolTask, CL_MPCount=16, no `-j` | 8.7 min | 16 | 20.8 GB |
 | `-j 32` + MultiToolTask + CL_MPCount=16 | 7.0 min | 16 | 20.7 GB |
-| **this commit's aiversebuild, no `--jobs` (cap 21)** | **6.7 min** | 21 | 24.6 GB |
+| aiversebuild of this branch with a 1.5 GB divisor (cap 21) | 6.7 min | 21 | 24.6 GB |
+| **aiversebuild of this branch, no `--jobs` (cap 15)** | **7.1 min** | 15 | 21.7 GB |
 
-The last row is this commit's aiversebuild (MSVC Release build of the tool), a cold Release build of the order-upgrade demo: exit 0, the game exe produced, `CL_MPCount=21` in the build command, no MSBuild, cl or link processes left 30 s after the build. Serial again at the end of the series: 27.1 min (drift 4%).
+The last row is this branch's aiversebuild (MSVC Release build of the tool), a cold Release build of the order-upgrade demo: exit 0, the game exe produced, `CL_MPCount=15` in the build command, no MSBuild, cl or link processes left 30 s after the build. Serial again at the end of the series: 27.1 min (drift 4%).
 
-Also measured with the same flags: cold Debug 4.6 min (serial Debug 23.8 min); rebuild with no change 0.3 min.
+Debug, cold: serial 23.8 min; this branch (cap 15) 4.7 min, peak 23.5 GB committed; cap 21 4.5 min, peak 28.6 GB. Rebuild with no change: 0.3 min.
 
 ## Tests
 
