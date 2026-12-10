@@ -35,7 +35,7 @@ Debug, cold: serial 23.8 min; this branch (cap 15) 4.7 min, peak 23.5 GB committ
 
 ## Tests
 
-- Run: `aiverse_tests aiversebuild_windows_build_is` (Windows, MSVC Release, Ninja) on a local tree with #379 and #380 combined: `aiversebuild_windows_build_is_parallel` passed, 10 checks, 0 failed.
+- Run: `aiverse_tests aiversebuild_windows` (Windows, MSVC Release, Ninja) on a local tree with #379 and #380 combined: `aiversebuild_windows_build_is_parallel` passed, 10 checks, 0 failed.
 New source test `aiversebuild_windows_build_is_parallel` checks that `buildWindows` and the generated `build.bat` carry the VS globals, `CL_MPCount`, `MSBUILDDISABLENODEREUSE` and `-j`.
 
 ## Run and not run
