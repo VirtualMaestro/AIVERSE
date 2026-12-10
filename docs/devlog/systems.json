@@ -2698,12 +2698,12 @@
         {"id":"process-simulation","status":"in-progress","title":"Дискретно-событийная симуляция процессов","titleEn":"Discrete-event process simulation","text":"Изолированные сценарии очередей, ограниченных ресурсов и статистики; первый потребитель — Hospital SDK.","textEn":"Isolated scenarios for queues, constrained resources and statistics; Hospital SDK is the first consumer."},
         {
           "id": "spatium-adaptive-queries",
-          "status": "in-progress",
-          "target": null,
+          "status": "done",
+          "date": "2026-12-10",
           "title": "SPATIUM: новые пространственные алгоритмы",
           "titleEn": "SPATIUM: new spatial algorithms",
-          "text": "Новые алгоритмы: построение и перестройка BVH методом PLOC на видеокарте, сжатый широкий BVH, кластерное отсечение источников света, jump flooding, LOD на квадродереве, OBB, PVS, пакеты лучей, BVH с движением, инкрементальный sweep-and-prune, разреженные объёмы, тетраэдризация Делоне, k-d-дерево и ограничивающие сферы. GPU-запросы оставляют результаты в видеопамяти; совпадение с CPU-эталоном и производительность проверяются отдельно.",
-          "textEn": "New algorithms: GPU PLOC BVH building and refit, a compressed wide BVH, clustered light culling, jump flooding, quadtree LOD, OBBs, PVS, ray packets, motion BVHs, incremental sweep-and-prune, sparse brick volumes, Delaunay tetrahedralization, k-d trees and bounding spheres. GPU queries keep their results in video memory; parity with the CPU reference and performance are verified separately."
+          "text": "Новые алгоритмы: построение и перестройка BVH методом PLOC на видеокарте, сжатый широкий BVH, кластерное отсечение источников света, jump flooding, LOD на квадродереве, OBB, PVS, пакеты лучей, BVH с движением, инкрементальный sweep-and-prune, разреженные объёмы, тетраэдризация Делоне, k-d-дерево и ограничивающие сферы. GPU-запросы оставляют результаты в видеопамяти. Совпадение с CPU-эталоном проверено на Linux, Vulkan и OpenGL ES; проверка на Metal и Android впереди.",
+          "textEn": "New algorithms: GPU PLOC BVH building and refit, a compressed wide BVH, clustered light culling, jump flooding, quadtree LOD, OBBs, PVS, ray packets, motion BVHs, incremental sweep-and-prune, sparse brick volumes, Delaunay tetrahedralization, k-d trees and bounding spheres. GPU queries keep their results in video memory. Parity with the CPU reference is verified on Linux, Vulkan and OpenGL ES; Metal and Android checks are still ahead."
         },
         {
           "id": "spatium-private-copies",
