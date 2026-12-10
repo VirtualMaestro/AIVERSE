@@ -994,8 +994,7 @@ private:
         const std::wstring userData = (studioDataDir() / L"WebView2").wstring();
         auto* envDone = makeCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
             IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, [this](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
-                // Closed before WebView2 was ready: WM_DESTROY already ended the session with exit code 0.
-                if (destroying_) return S_OK;
+                if (destroying_) return S_OK; // window already closed
                 if (FAILED(hr) || !env) {
                     fatal("Microsoft Edge WebView2 Runtime is not installed.\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703");
                     PostQuitMessage(1);
@@ -1005,8 +1004,7 @@ private:
                 env_.reset(env);
                 auto* controllerDone = makeCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
                     IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, [this](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
-                        // The window closed while the controller was created (E_ABORT); that is a normal close.
-                        if (destroying_) {
+                        if (destroying_) { // window already closed (E_ABORT), or a controller that arrived too late
                             if (controller) controller->Close();
                             return S_OK;
                         }
