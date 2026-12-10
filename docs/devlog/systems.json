@@ -4842,6 +4842,16 @@
           "textEn": "aiversebuild built a Windows game one file at a time (one cl.exe). Now MultiToolTask, -j and a memory-based cl.exe cap; no MSBuild worker nodes stay after the build. The same in build.bat."
         },
         {
+          "id": "windows-build-pdb-server-idle",
+          "status": "done",
+          "date": "2026-12-10",
+          "target": null,
+          "title": "Сборка Windows: сервер PDB не остаётся после сборки",
+          "titleEn": "Windows build: the PDB server does not linger after the build",
+          "text": "Debug-сборка игры под Windows запускает сервер PDB mspdbsrv.exe, который оставался ещё 10 минут после сборки и занимал около 290 МБ памяти. Теперь aiversebuild и build.bat задают ему выход через 30 секунд простоя.",
+          "textEn": "A Debug Windows game build starts the PDB server mspdbsrv.exe, which stayed for 10 minutes after the build and held about 290 MB of memory. aiversebuild and build.bat now make it exit after 30 idle seconds."
+        },
+        {
           "id": "windows-output-runtime-only",
           "status": "done",
           "date": "2026-12-10",
