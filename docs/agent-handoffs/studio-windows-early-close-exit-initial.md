@@ -1,12 +1,12 @@
 # Studio (Windows): closing before WebView2 is ready exits with code 0
 
-Base: main at 93d523a30f. Branch `fix/studio-early-close-exit-code`, code commit a33f03724b (`apps/studio-native/win/Main.cpp`).
+Base: main at 93d523a30f. Branch `fix/studio-early-close-exit-code`, code commit a33f03724b (`apps/studio-native/win/Main.cpp`), comment-only follow-up 58f98f4cde (built; the runs below are on a33f03724b).
 
 ## Problem
 
-When the Studio window on Windows is closed before WebView2 is ready (about the first second after start), the process exits with code 1 and `studio.log` gets `AIVERSE Studio: The WebView2 control could not be created`.
+When the Studio window on Windows is closed before WebView2 is ready (measured: 100 ms after the window appears fails, 3000 ms is clean), the process exits with code 1 and `studio.log` gets `AIVERSE Studio: The WebView2 control could not be created`.
 
-Cause: `DestroyWindow` of the main window aborts the pending `CreateCoreWebView2Controller`. WebView2 calls the completion handler with `E_ABORT` from inside `DestroyWindow`, after the `WM_DESTROY` handler has returned and posted `PostQuitMessage(0)`. `IsWindow(main_)` is still true at that point. The handler took the abort for a startup failure: `fatal(...)` (log line and a message box owned by the dying window) and `PostQuitMessage(1)`, which replaced the exit code.
+Cause: `DestroyWindow` of the main window aborts the pending `CreateCoreWebView2Controller`. WebView2 calls the completion handler with `E_ABORT` from inside `DestroyWindow`, after the `WM_DESTROY` handler has returned and posted `PostQuitMessage(0)`. `IsWindow(main_)` is still true at that point. The handler took the abort for a startup failure: `fatal(...)` (observed: the log line; it also calls `MessageBoxW` with the main window as owner, no box was seen) and `PostQuitMessage(1)`, which replaced the exit code.
 
 ## Change
 
@@ -32,6 +32,8 @@ A temporary log line in the controller handler (not committed) showed the call o
 No unit test: the decision lives in the Win32 window procedure and the WebView2 callbacks of the Studio host, which have no test harness; the scenario above is the regression evidence.
 
 ## Not run
+
+Guarded but not exercised: the environment handler guard (the 0 ms runs were not traced, so which handler saw the close is unknown) and the late-success branch that closes a controller arriving after `WM_DESTROY`.
 
 MinGW (plain Win32 and a `bool` member, no compiler-specific code), macOS and Linux (Windows-only file), a run with the WebView2 Runtime missing.
 
