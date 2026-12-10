@@ -2267,6 +2267,14 @@
         "id": "emscripten-6-ci-release"
       },
       "api_paths": []
+    },
+    "nav-werror-vialink": {
+      "requires": [],
+      "roadmap": {
+        "system": "navigation",
+        "id": "nav-werror-vialink"
+      },
+      "api_paths": []
     }
   },
   "claims": []
