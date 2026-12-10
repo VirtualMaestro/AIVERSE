@@ -14,8 +14,9 @@ const types={".html":"text/html",".js":"text/javascript",".wasm":"application/wa
 const server=http.createServer((req,res)=>{
     try{
         const file=fs.realpathSync(path.resolve(root,decodeURIComponent(new URL(req.url,"http://localhost").pathname).replace(/^\/+/, "")));
-        if(!file.startsWith(root+path.sep)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
-        res.writeHead(200,{"Content-Type":types[path.extname(file)]??"application/octet-stream","Cache-Control":"no-store"});
+        const stat=fs.statSync(file);
+        if(!file.startsWith(root+path.sep)||!stat.isFile()){res.writeHead(404);res.end();return;}
+        res.writeHead(200,{"Content-Type":types[path.extname(file)]??"application/octet-stream","Content-Length":stat.size,"Cache-Control":"no-store"});
         fs.createReadStream(file).on("error",()=>res.destroy()).pipe(res);
     }catch{res.writeHead(404);res.end();}
 });
