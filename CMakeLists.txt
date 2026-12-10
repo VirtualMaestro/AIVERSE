@@ -2237,7 +2237,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS OR AIVERSE
     if(NOT MSVC)
         target_compile_options(aiverse_xatlas PRIVATE -w)
     endif()
-    add_library(aiverse_bake STATIC engine/bake/Bvh.cpp engine/bake/Baker.cpp engine/bake/BakerProbes.cpp
+    add_library(aiverse_bake STATIC engine/bake/Baker.cpp engine/bake/BakerProbes.cpp
         engine/bake/BakeScene.cpp engine/bake/CapturedBake.cpp engine/bake/LightmapUnwrap.cpp engine/bake/LightmapWrite.cpp engine/bake/Denoise.cpp)
     target_link_libraries(aiverse_bake PUBLIC aiverse_models aiverse_xatlas Threads::Threads)
     target_include_directories(aiverse_bake PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -6892,7 +6892,8 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         morton_snapshot morton_delta morton_measured_route legacy_clip_envelope
         morton_batch_workload morton_batch_trial_budget device_background_budget
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
-        presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists incremental_visibility hzb)
+        presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists incremental_visibility hzb
+        cpu_occlusion swept_events treelet curves shadow_casters portals interest)
         add_executable(aiverse_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(aiverse_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(aiverse_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
@@ -6904,6 +6905,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(${_spatium_test_name} PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
     endforeach()
     target_link_libraries(aiverse_spatium_trees_lists_tests PRIVATE Threads::Threads)
+    add_executable(aiverse_spatium_migrations_tests tests/libraries/spatium_migrations.cpp)
+    target_include_directories(aiverse_spatium_migrations_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
+    target_compile_features(aiverse_spatium_migrations_tests PRIVATE cxx_std_20)
+    add_test(NAME spatium_migrations COMMAND aiverse_spatium_migrations_tests)
+    set_tests_properties(spatium_migrations PROPERTIES LABELS "SPATIUM")
     # Timings are diagnostic measurements, not fixed speedup thresholds.
     add_executable(aiverse_spatium_performance_bench tests/libraries/spatium_performance_bench.cpp)
     target_include_directories(aiverse_spatium_performance_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

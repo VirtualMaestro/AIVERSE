@@ -6728,3 +6728,29 @@ Paths
 Сравнить минимум Iris, Ama и Luca с эталонами MetaHuman в покое, анфас, в три четверти и профиль при сопоставимых масштабе и двух схемах света. Сохранить реальные кадры Studio без ретуши. Проверить индивидуальность лиц после редактирования, сохранения и повторной загрузки. Зафиксировать оставшиеся различия и замеры времени кадра, GPU, памяти и загрузки. Обновить оба пакета, тесты и документацию ветки. Прохождение тестов само по себе не подтверждает визуальный уровень.
 
 Только после подтверждения качества статики вернуться к взгляду, морганию, улыбке и речи. Снять видео в Studio на тех же персонажах, проверить сохранение формы лица в движении и повторить замеры.
+
+## SPATIUM migration: garment point grid (2026-12-10)
+
+`cullMetaHumanBodyUnderClothing` (`engine/character/vivid/MetaHumanAdapter.cpp`) no longer keeps a
+private `std::map<tuple<int,int,int>,...>` point grid: it uses the SPATIUM point bucket grid
+`spatial::CenterCellClusters<3,float>` (`engine/spatial/CenterCellClusters.h`) with the same cell
+(query radius), same floor keys and the same 3x3x3 neighbourhood. Non-finite garment positions are
+skipped instead of being keyed by an out-of-range float-to-int conversion. Neighbourhood parity:
+`tests/libraries/spatium_migrations.cpp`. `vivid_metahuman_adapter` runs in the SPATIUM stage 42 full
+CTest; see that handoff for the result.
+
+## SPATIUM migration: groom collision cell lists (2026-12-10)
+
+`GroomSelfCollision` and `GroomSegmentCollision` keep their (cell, id) memberships in the SPATIUM
+`spatial::SortedCellEntries<3,size_t>` (`engine/spatial/SortedCellEntries.h`) instead of private
+`Entry` vectors (`GroomParticleWorkspace::entries`, `GroomSegmentWorkspace::cells`; `Entry` types
+removed). Sort order, cell visiting, run enumeration, budgets, float cell limits (`floatCellCoord`)
+and scratch-capacity reuse are unchanged. Parity: `tests/libraries/spatium_migrations.cpp`;
+`vivid_human_appearance` runs in the SPATIUM stage 42 full CTest.
+
+## SPATIUM migration: garment visibility BVH (2026-12-10)
+
+The private median-split `GarmentBvh` in `MetaHumanAdapter.cpp` is replaced by SPATIUM `spatial::TriangleBvh`
+(binned SAH, any-hit with `tmin`: 1e-4 for garments, 0.01 for skin as before). Any-hit answers are tree
+independent; `tests/libraries/spatium_migrations.cpp` checks 60000 random rays against the verbatim legacy
+BVH (GCC and Clang, all equal).
