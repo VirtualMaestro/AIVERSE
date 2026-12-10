@@ -1,6 +1,14 @@
 {
   "schema": 1,
   "features": {
+    "web-exceptions-test-err-aborted": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-exceptions-test-err-aborted"
+      },
+      "api_paths": []
+    },
     "spatium-adaptive-queries": {
       "requires": [],
       "roadmap": {
