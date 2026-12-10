@@ -12,7 +12,7 @@ The Visual Studio path now copies what the MinGW and Linux paths already copy: t
 
 ## Tests
 
-- Run: `aiverse_tests aiversebuild_windows_output_is_runtime` (Windows, MSVC Release, Ninja) on a local tree with #379 and #380 combined: `aiversebuild_windows_output_is_runtime_only` passed, 10 checks, 0 failed.
+- Run: `aiverse_tests aiversebuild_windows` (Windows, MSVC Release, Ninja) on a local tree with #379 and #380 combined: `aiversebuild_windows_output_is_runtime_only` passed, 10 checks, 0 failed.
 - New source test `aiversebuild_windows_output_is_runtime_only`: `buildWindows` has no `copyDir(dir, out / g.exe)` and calls `copyPluginRuntime` and `placeContent` in both Windows paths.
 - Run: its checks replicated outside the test binary — they hold on this code and fail on the previous code. The test itself was not run (it lives in the editor test binary, which was not built).
 - Run: MSVC Release build of aiversebuild from this branch; incremental Release build of the order-upgrade demo with it (Windows 11, Visual Studio 2022): exit 0, game folder 331 MB -> 35 MB (exe 33.9 MB, `content/content.rpak`, `THIRD_PARTY_NOTICES.txt`), the game starts from that folder and shows its window.
