@@ -2379,6 +2379,14 @@
         "id": "nav-circles-msvc-pi"
       },
       "api_paths": []
+    },
+    "nav-werror-vialink": {
+      "requires": [],
+      "roadmap": {
+        "system": "navigation",
+        "id": "nav-werror-vialink"
+      },
+      "api_paths": []
     }
   },
   "claims": []

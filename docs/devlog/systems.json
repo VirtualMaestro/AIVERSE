@@ -2471,6 +2471,16 @@
           "textEn": "A request queue with priorities, a search budget per frame and a path cache."
         },
         {
+          "id": "nav-werror-vialink",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "NAV снова собирается с -Werror в gcc и clang",
+          "titleEn": "NAV builds again with gcc and clang -Werror",
+          "text": "BidirectionalSearch.h создавал BidirectionalPath без нового поля viaLink, а nav_search.cpp считал счётчик, который нигде не выводился. С -Werror задачи CI для Linux и MinGW падали на тестах NAV; оба места исправлены.",
+          "textEn": "BidirectionalSearch.h built a BidirectionalPath without the new viaLink member, and nav_search.cpp kept a counter it never printed. With -Werror the Linux and MinGW CI jobs failed on the NAV tests; both are fixed."
+        },
+        {
           "id": "nav-circles-msvc-pi",
           "status": "done",
           "date": "2026-12-11",
