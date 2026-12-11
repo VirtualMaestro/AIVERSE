@@ -1000,7 +1000,13 @@ struct Fixture {
         auto settleCombined=[&](float weight,float bone,bool reference){
             for(int i=0;i<90;++i){
                 auto s=submit(weight,bone,reference?weight:1.f,reference,true,true,false);complete();
-                if(s.ready&&s.pages.depth.pagesRendered==0)return s;
+                // The spot's local VSM fills its pages over several frames
+                // (32 jobs a frame) after the sun converges; pixels change
+                // until it stops rendering too.
+                const auto* localPages=renderer.localVsmCasterPages();
+                const bool localSettled=!local||(localPages&&localPages->stats().complete&&
+                    localPages->stats().depth.pagesRendered==0&&localPages->stats().depth.pendingPages==0);
+                if(s.ready&&s.pages.depth.pagesRendered==0&&localSettled)return s;
             }
             throw std::runtime_error("combined VIVID VSM did not converge");
         };
@@ -2548,13 +2554,16 @@ struct Fixture {
         source->batching.autoLod=false;
         source->vertices.resize(8);
         for(size_t i=0;i<8;++i){
-            auto& v=source->vertices[i];v.pos={(i&4?4.f:0.f)+(i&1?1.f:0.f),(i&2)?1.f:0.f,0.f};
+            // Offset the second quad diagonally: STRATA orders leaf triangles by
+            // per-axis normalised Morton keys, and an x-only offset on a 5x1 mesh
+            // interleaves both quads' triangles into every 2-triangle leaf.
+            auto& v=source->vertices[i];v.pos={(i&4?4.f:0.f)+(i&1?1.f:0.f),(i&4?4.f:0.f)+((i&2)?1.f:0.f),0.f};
             v.nrm={0,0,1};v.uv={(i&1)?1.f:0.f,(i&2)?1.f:0.f};
         }
         source->indices={0,1,2,1,3,2,4,5,6,5,7,6};
         source->materials.emplace_back();source->materials[0].doubleSided=true;
         Primitive p{};p.material=0;p.indexCount=12;p.vertexCount=8;
-        p.boundsMin={0,0,0};p.boundsMax={5,1,0};
+        p.boundsMin={0,0,0};p.boundsMax={5,5,0};
         MeshDef mesh;mesh.boundsMin=p.boundsMin;mesh.boundsMax=p.boundsMax;
         mesh.primitives.push_back(p);source->meshes.push_back(std::move(mesh));
         Node node;node.mesh=0;source->nodes.push_back(node);source->finalize();
@@ -3116,6 +3125,10 @@ struct Fixture {
     }
 };
 }
+#if defined(AIVERSE_SUN_VSM_TEST_METAL) && defined(__APPLE__)
+// aiverse_client_runtime brings PlatformMac.mm, whose main() calls aiverseMain: the test body becomes aiverseMain.
+#define main() aiverseMain(int,char**)
+#endif
 int main(){
     {
         using namespace aiverse::render;

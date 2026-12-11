@@ -5,6 +5,7 @@
 #include "engine/view/game/MainCameraShake.h"
 #include "engine/i18n/GameLanguage.h"
 #include "engine/pack/PackWriter.h"
+#include "engine/pack/ProtectedKey.h"
 #include "engine/audio/Audio.h"
 #include "engine/audio/AudioMixer.h"
 #include "engine/audio/GameAudio.h"
@@ -532,6 +533,74 @@ public:
     void drawIndexed(uint32_t, uint32_t, int32_t, uint32_t) override {}
 };
 } // namespace
+
+TEST(pack_encrypted_round_trip) {
+    using namespace aiverse::pack;
+    Key key{};
+    for (size_t i = 0; i < key.size(); ++i) key[i] = uint8_t(i * 7 + 1);
+
+    PackWriter w;
+    std::string big(4000, '\0');
+    for (size_t i = 0; i < big.size(); ++i) big[i] = char('a' + (i % 7));   // compressible -> Zstd codec
+    CHECK(w.addData("rules.json", R"({"name":"secret"})"));                 // small -> Stored codec
+    CHECK(w.addData("data/big.txt", big));
+    CHECK(w.addData("data/copy.txt", big));                                 // duplicate -> shared blob
+    CHECK(w.addData("tiny.bin", std::string("\x01\x02\x03", 3)));
+
+    WriteOptions opt;
+    opt.encrypt = true;
+    opt.key = key;
+    std::string bytes, bytes2;
+    CHECK(w.writeToString(bytes, opt));
+    CHECK(w.writeToString(bytes2, opt));
+    CHECK(bytes == bytes2);                                                 // still reproducible
+
+    CHECK(bytes.find("secret") == std::string::npos);                      // plaintext not on disk
+    CHECK(bytes.find(big.substr(0, 64)) == std::string::npos);
+
+    // Correct key: every file reads back exactly.
+    auto p = Pack::open(memorySource(bytes), &key);
+    CHECK(p != nullptr);
+    if (!p) return;
+    CHECK(p->encrypted() && p->hasKey());
+    std::string out;
+    CHECK(p->read("rules.json", out, true) && out == R"({"name":"secret"})");
+    CHECK(p->read("data/big.txt", out, true) && out == big);
+    CHECK(p->read("data/copy.txt", out, true) && out == big);              // de-duplicated blob decodes
+    CHECK(p->read("tiny.bin", out, true) && out == std::string("\x01\x02\x03", 3));
+
+    // No key: paths visible, data not.
+    auto noKey = Pack::open(memorySource(bytes));
+    CHECK(noKey && noKey->encrypted() && !noKey->hasKey());
+    CHECK(noKey && noKey->contains("rules.json"));
+    CHECK(noKey && !noKey->read("rules.json", out));
+
+    // Wrong key: AEAD rejects it.
+    Key bad = key;
+    bad[0] ^= 0xff;
+    auto wrong = Pack::open(memorySource(bytes), &bad);
+    CHECK(wrong && !wrong->read("rules.json", out));
+
+    // A flipped byte in the first blob's ciphertext is caught by the MAC on that entry.
+    std::string tampered = bytes;
+    tampered[kHeaderSize + 8] ^= 0x01;   // first blob is placed right after the 64-byte header
+    auto tp = Pack::open(memorySource(tampered), &key);
+    CHECK(tp && !tp->read("data/big.txt", out));
+}
+
+TEST(protected_key_scramble) {
+    using namespace aiverse::pack;
+    Key k{};
+    for (size_t i = 0; i < k.size(); ++i) k[i] = uint8_t(i * 13 + 5);
+    Key s = scrambleKey(k);
+    CHECK(s != k);                 // not stored as a usable constant
+    CHECK(scrambleKey(s) == k);    // symmetric: the runtime unscrambles with the same call
+    // An all-zero key still scrambles to the keystream (not zero), and back.
+    Key z{};
+    CHECK(scrambleKey(z) != z && scrambleKey(scrambleKey(z)) == z);
+    // Ordinary (unprotected) build: no key is compiled in.
+    CHECK(protectedBuildKey() == nullptr);
+}
 
 TEST(atlas_texture_library_is_transparent) {
     using namespace aiverse;

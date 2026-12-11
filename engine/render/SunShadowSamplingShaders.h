@@ -63,8 +63,8 @@ VSM_FN float vsmFilterLevel(VSM_U,vec2 q,float d,vec2 gradient,int level,VSM_FIL
     if(u.source.w!=0.0)return -1.0;
 #endif
     vec4 win=u.windows[level];
-    if(VSM_OUTSIDE(floor(q/win.z)-win.xy)||!(d>=0.0&&d<=1.0))return -1.0;
-    vec2 center=q/win.w-.5;
+    if(VSM_OUTSIDE(floor(VSM_DIV(q,win.z))-win.xy)||!(d>=0.0&&d<=1.0))return -1.0;
+    vec2 center=VSM_DIV(q,win.w)-.5;
     // Keep absolute texel arithmetic within the float half-texel precision
     // envelope before converting to signed integer coordinates. Distant
     // levels outside this envelope retry coarser or use the cascade.
@@ -177,6 +177,7 @@ inline std::string glslHelpers(bool dualCap=false){
 #define VSM_TEXTURES highp sampler2D atlas,highp sampler2DArray table
 #define VSM_TABLE(p,l) texelFetch(table,ivec3(p,l),0)
 #define VSM_ATLAS(p) texelFetch(atlas,p,0).r
+#define VSM_DIV(a,b) ((a)/(b))
 )";
     s+=dualCap?R"(
 #define VSM_SPLIT_LAYER 1
@@ -202,6 +203,7 @@ inline std::string glslHelpers(bool dualCap=false){
 #undef VSM_SPLIT_LAYER
 #undef VSM_TABLE
 #undef VSM_ATLAS
+#undef VSM_DIV
 )";
     return s;
 }
@@ -224,6 +226,9 @@ inline std::string metalHelpers(bool dualCap=false){
 #define VSM_TABLE(p,l) table.read(uint2(p),uint(l),0)
 #define VSM_ATLAS(p) atlas.sample(sunVsmNearest,(float2(p)+.5)/(u.layoutInfo.xy*128.0),metal::level(0))
 constexpr sampler sunVsmNearest(coord::normalized,address::clamp_to_edge,filter::nearest);
+// MSL '/' is not correctly rounded; texel centres must match GLSL exactly,
+// or a zero-weight PCF tap across a page edge demands a missing page.
+#define VSM_DIV(a,b) metal::precise::divide(a,b)
 )";
     s+=dualCap?R"(
 #define VSM_SPLIT_LAYER 1
@@ -249,6 +254,7 @@ constexpr sampler sunVsmNearest(coord::normalized,address::clamp_to_edge,filter:
 #undef VSM_SPLIT_LAYER
 #undef VSM_TABLE
 #undef VSM_ATLAS
+#undef VSM_DIV
 #undef vec2
 #undef vec3
 #undef vec4
@@ -261,6 +267,22 @@ inline bool once(std::string& s,std::string_view from,std::string_view to){
     const auto pos=s.find(from);
     if(pos==std::string::npos||s.find(from,pos+from.size())!=std::string::npos)return false;
     s.replace(pos,from.size(),to);return true;
+}
+// Exactly one model sun-shadow call, at the ordinary or MACRO-refined
+// receiver position, becomes the VSM call with the same arguments.
+inline bool onceModelShadowCall(std::string& s,bool metal){
+    const char* positions[]={metal?"in.wpos":"v_wpos","macroHit.position"};
+    std::string found,to;size_t count=0;
+    for(const char* position:positions)for(const char* displaced:{"false","true"}){
+        const std::string args=metal?
+            std::string("f, ")+position+", shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, "+displaced+", thin > 0.0f":
+            std::string(position)+", shadowNormal, m_emissive.w, "+displaced+", thin > 0.0";
+        const std::string from="shadowCascadeAt("+args+")";
+        for(size_t pos=s.find(from);pos!=std::string::npos;pos=s.find(from,pos+from.size())){
+            ++count;found=from;to="sunVsmCascadeAt("+args+(metal?", tex25, tex26)":")");
+        }
+    }
+    return count==1&&once(s,found,to);
 }
 inline bool extendFrame(std::string& s,bool model,bool metal){
     const std::string far=metal?"float4 sunFar; };":"vec4 u_sunFar; };";
@@ -329,10 +351,10 @@ static float sunVsmCascadeAt(constant U1& f,float3 wpos,float3 n,float2 fragCoor
         "                        texture2d_array<float,access::read> tex26 [[texture(26)]]";
     if(!once(m,"depth2d<float> tex24 [[texture(24)]]",nativeArgs))return false;
     if(model){
-        if(!once(g,"shadowCascadeAt(v_wpos, shadowNormal, m_emissive.w, false, thin > 0.0)",
-            "sunVsmCascadeAt(v_wpos, shadowNormal, m_emissive.w, false, thin > 0.0)")||
-           !once(m,"shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, false, thin > 0.0f)",
-            "sunVsmCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, false, thin > 0.0f, tex25, tex26)"))return false;
+        // MACRO appearance/relief variants move the receiver to the refined
+        // hit (macroHit.position) and analytic grains mark a displaced plane;
+        // sunVsmCascadeAt keeps the conventional result for displaced planes.
+        if(!onceModelShadowCall(g,false)||!onceModelShadowCall(m,true))return false;
     }else{
         // Two branches of the lit mesh (mobile single-compare is never
         // admitted by the host, but keep the injected source complete).
