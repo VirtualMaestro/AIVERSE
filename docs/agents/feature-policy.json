@@ -2355,6 +2355,14 @@
         "id": "emscripten-6-ci-release"
       },
       "api_paths": []
+    },
+    "studio-windows-early-close-exit": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "studio-windows-early-close-exit"
+      },
+      "api_paths": []
     }
   },
   "claims": []
