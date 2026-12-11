@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Fork run of the GameCore packaged optional modules workflow, recorded in the handoff. No test report file is recorded.",
+      "note": "Fork run 48749109212 of the GameCore packaged optional modules workflow: evidence, parity and web pass, web through every step. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/gamecore-no-user-scripts-unneeded-initial.md"
       ]

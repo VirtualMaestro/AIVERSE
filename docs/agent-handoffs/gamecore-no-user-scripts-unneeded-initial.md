@@ -19,7 +19,7 @@ The same error follows for `lEvery`, `lOnArea`, `lAfter` and `lOnFieldThreshold`
 ## Tests
 
 - Local syntax check with Emscripten 6.0.13 (the CI version), flags of the failing step (`-O3 -Wall -Wextra -Wpedantic -Werror`, `AIVERSE_GAME_NO_USER_SCRIPTS=1`, `AIVERSE_GAME_NO_ACTOR_SYSTEMS=1`, `AIVERSE_GAME_NO_VOXEL_SYSTEMS=1`): main at 0d6a8c0cd3 gives the five errors; the branch compiles clean.
-- Fork run of the workflow (`workflow_dispatch`): RESULT_PENDING
+- Fork run of the workflow (`workflow_dispatch`) on code commit 9e6958ecda: https://github.com/VirtualMaestro/AIVERSE/actions/runs/48749109212 — `evidence`, `parity` and `web` pass; `web` runs every step, including "Link with user script dispatch also disabled" and "Link with built-in computer policy also disabled".
 
 ## Not run
 
