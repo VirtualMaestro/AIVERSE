@@ -2283,6 +2283,14 @@
         "id": "emscripten-6-ci-release"
       },
       "api_paths": []
+    },
+    "nav-smooth-path-last-segment": {
+      "requires": [],
+      "roadmap": {
+        "system": "navigation",
+        "id": "nav-smooth-path-last-segment"
+      },
+      "api_paths": []
     }
   },
   "claims": []
