@@ -86,7 +86,7 @@ bool rayWalk(MB VB uint start,uvec4 from,uvec4 to,uint pbase,uint maxSteps,bool 
             bool useX=pass==0u?!xLt(tz,tx):xLt(tz,tx);
             if(pass==1u&&!corner)break;
             uint side=useX?sx:sz;
-            uvec2 along=side<2u?ez:ex;
+            uvec2 along=side<2u?xMin(vY(b1),xMax(vY(b0),ez)):xMin(vX(b1),xMax(vX(b0),ex));
             for(uint k=0u;k<pr.y;++k){
                 uvec4 pa=mesh[pbase+2u*(pr.x+k)],pb=mesh[pbase+2u*(pr.x+k)+1u];
                 if(pa.x==side&&xLe(vX(pb),along)&&xLe(along,vY(pb))){next=pa.y;pi=k;sideOut=side;break;}
@@ -147,7 +147,6 @@ inline constexpr char kSmoothBody[] = R"S(
             outv[dst+m]=pt;m=m+1u;
         }
         if(!ok)break;
-        {uvec2 t=uvec2(0u,0u);uint r=0u,sd=0u,c=0u,ov=0u;if(!rayWalk(MA VA rect,outv[dst+m-1u],outv[src+n-1u],p.info.y,p.info.z,false,0u,0u,t,r,sd,c,ov))break;}
         if(m+1u>cap){over=1u;break;}
         outv[dst+m]=outv[src+n-1u];m=m+1u;
         uint s=src;src=dst;dst=s;n=m;
