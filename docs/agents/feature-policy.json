@@ -2,6 +2,17 @@
   "schema": 1,
   "features": {
     "sun-shadow-werror": {"requires": [], "roadmap": {"system": "build", "id": "sun-shadow-werror"}, "api_paths": []},
+    "protected-build": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "protected-build"
+      },
+      "api_paths": [
+        "engine/pack/PackCrypto.h",
+        "engine/pack/Pack.h"
+      ]
+    },
     "virtual-sun-shadow-maps": {
       "requires": [],
       "roadmap": {

@@ -331,10 +331,11 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
         for (size_t k = 0; k < blobs.size(); ++k) toc += kEntrySize + inputs_[order[k]].path.size();
         uint64_t base = kHeaderSize + toc + 16 * 60;   // + room for a chunk table of a few entries
         auto aligned = [](uint64_t n) { return (n + 15) & ~uint64_t(15); };
+        const uint64_t sealOverhead = opt.encrypt ? kPackMacSize : 0;
         std::vector<std::pair<uint64_t, std::string>> mandatoryList;
         bool baseOpen = split->fillBase;
         for (const Ranked& r : ranks) {
-            uint64_t sz = aligned(storedOf(blobs[r.blob]).size());
+            uint64_t sz = aligned(storedOf(blobs[r.blob]).size() + sealOverhead);
             if (r.mandatory) {
                 base += sz;
                 mandatoryList.emplace_back(sz, inputs_[order[r.first]].path);
@@ -361,17 +362,39 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
     }
     for (size_t k = 0; k < blobs.size(); ++k) if (blobs[k].dupOf >= 0) chunkOf[k] = chunkOf[size_t(blobs[k].dupOf)];
 
+    // Content hash up front: it identifies the build and seeds every blob's encryption nonce, so it
+    // must be known before blobs are placed (the TOC loop below reproduces the same value).
+    uint64_t contentValue = 0;
+    if (opt.encrypt) {
+        Hasher pre;
+        for (size_t k = 0; k < blobs.size(); ++k) {
+            const Blob& src = blobs[k].dupOf >= 0 ? blobs[size_t(blobs[k].dupOf)] : blobs[k];
+            pre.str(inputs_[order[k]].path);
+            pre.u64(src.hash);
+        }
+        contentValue = pre.value();
+    }
+
     // ---- data: base blobs into `out`, chunked blobs into their chunk files
     out.assign(kHeaderSize, '\0');
     chunkData.assign(chunkBytes.size(), std::string(kChunkHeaderSize, '\0'));
     std::vector<uint64_t> offsets(blobs.size());
+    std::vector<uint64_t> storedSizeOut(blobs.size(), 0);   // bytes actually written (sealed when encrypted)
     for (size_t k = 0; k < blobs.size(); ++k) {
         Blob& b = blobs[k];
-        if (b.dupOf >= 0) { offsets[k] = offsets[size_t(b.dupOf)]; continue; }
+        if (b.dupOf >= 0) { offsets[k] = offsets[size_t(b.dupOf)]; storedSizeOut[k] = storedSizeOut[size_t(b.dupOf)]; continue; }
         std::string& dst = chunkOf[k] ? chunkData[chunkOf[k] - 1u] : out;
         while (dst.size() % 16) dst += '\0';
         offsets[k] = dst.size();
-        dst += storedOf(b);
+        if (opt.encrypt) {
+            auto nonce = deriveNonce(contentValue, chunkOf[k], offsets[k]);
+            std::string sealed = sealBytes(opt.key, nonce, storedOf(b));
+            storedSizeOut[k] = sealed.size();
+            dst += sealed;
+        } else {
+            storedSizeOut[k] = storedOf(b).size();
+            dst += storedOf(b);
+        }
     }
 
     std::string toc, strings;
@@ -379,7 +402,7 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
     for (size_t k = 0; k < blobs.size(); ++k) {
         const Blob& src = blobs[k].dupOf >= 0 ? blobs[size_t(blobs[k].dupOf)] : blobs[k];
         const std::string& path = inputs_[order[k]].path;
-        uint64_t stored = storedOf(src).size();
+        uint64_t stored = storedSizeOut[k];   // on-disk size (sealed payload includes the MAC)
         put64(toc, offsets[k]); put64(toc, stored); put64(toc, src.raw.size()); put64(toc, src.hash);
         put32(toc, uint32_t(strings.size()));
         toc += char(uint8_t(path.size())); toc += char(uint8_t(path.size() >> 8));
@@ -422,6 +445,7 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
     }
 
     uint32_t flags = (opt.external || external_) ? kFlagExternal : 0;
+    if (opt.encrypt) flags |= kFlagEncrypted;
     std::string tocStored = toc;
     if (opt.compress && toc.size() >= kMinCompressSize) {
         std::string z(ZSTD_compressBound(toc.size()), '\0');

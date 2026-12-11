@@ -660,7 +660,14 @@ elseif(UNIX)
 else()
     set(AIVERSE_PACK_HTTP engine/pack/http/HttpNone.cpp)
 endif()
-add_library(aiverse_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${AIVERSE_PACK_HTTP})
+# Shared crypto primitives (Monocypher, compiled once): XChaCha20-Poly1305 AEAD and BLAKE2b, used
+# by the battle transport (aiverse_net) and by protected-build pack encryption (aiverse_pack).
+# One library so the single monocypher.c translation unit is never linked twice into one binary.
+add_library(aiverse_crypto STATIC third_party/monocypher/monocypher.c)
+set_source_files_properties(third_party/monocypher/monocypher.c PROPERTIES COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/w,-w>")
+target_include_directories(aiverse_crypto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_library(aiverse_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/PackCrypto.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${AIVERSE_PACK_HTTP})
 find_package(Threads)
 if(Threads_FOUND)
     target_link_libraries(aiverse_pack PUBLIC Threads::Threads)
@@ -675,7 +682,7 @@ elseif(AIVERSE_PLATFORM STREQUAL "web")
 elseif(UNIX AND NOT ANDROID)
     target_link_libraries(aiverse_pack PUBLIC ${CMAKE_DL_LIBS})
 endif()
-target_link_libraries(aiverse_pack PRIVATE aiverse_zstd_dec)
+target_link_libraries(aiverse_pack PRIVATE aiverse_zstd_dec aiverse_crypto)
 target_include_directories(aiverse_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS)
     add_library(aiverse_pack_writer STATIC engine/pack/VolumeWriter.cpp engine/pack/PackWriter.cpp engine/pack/Unpacker.cpp)
@@ -703,10 +710,8 @@ add_library(aiverse_net STATIC
     engine/net/BattleProtocol.cpp
     engine/net/SimNet.cpp
     engine/net/SecureUdp.cpp
-    engine/net/BattleJoin.cpp
-    third_party/monocypher/monocypher.c)
-set_source_files_properties(third_party/monocypher/monocypher.c PROPERTIES COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/w,-w>")
-target_link_libraries(aiverse_net PUBLIC aiverse_engine)
+    engine/net/BattleJoin.cpp)
+target_link_libraries(aiverse_net PUBLIC aiverse_engine PRIVATE aiverse_crypto)
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_ecs_cow_rollback_session_test tests/ecs_cow_rollback_session_test.cpp)
     target_link_libraries(aiverse_ecs_cow_rollback_session_test PRIVATE aiverse_net Threads::Threads)
@@ -7087,7 +7092,8 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             set_source_files_properties(tests/render/nav_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             # same core sources as the Vulkan / GLES runners (aiverse_engine: Fixed, FixedMath, ...), so a new core
             # dependency of a NAV twin cannot break only the Metal build
-            target_link_libraries(aiverse_nav_gpu_metal PRIVATE aiverse_engine Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(aiverse_nav_gpu_metal PRIVATE aiverse_engine aiverse_game Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_compile_definitions(aiverse_nav_gpu_metal PRIVATE AIVERSE_NAV_GPU_MAP_GRID=1)   # map grid request batches, as on Vulkan / GLES
             add_test(NAME nav_gpu_metal COMMAND aiverse_nav_gpu_metal)
             set_tests_properties(nav_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
         endif()

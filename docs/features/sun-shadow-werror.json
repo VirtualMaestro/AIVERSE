@@ -3,7 +3,6 @@
   "id": "sun-shadow-werror",
   "owner": "build",
   "changed_paths": [
-    "engine/render/SunShadowBakedSource.h",
     "engine/render/StrataPortableRender.cpp",
     "engine/render/TerraWeaveHorizonScene.h",
     "engine/roads/RoadView.cpp",
@@ -18,7 +17,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "No behaviour change: the unused variable is removed, parentheses make the existing precedence explicit, designated initializers give the named members the same values and leave the rest at their defaults as before.",
+      "note": "No behaviour change: parentheses make the existing precedence explicit, designated initializers give the named members the same values and leave the rest at their defaults as before.",
       "evidence": [
         "docs/agent-handoffs/sun-shadow-werror-initial.md"
       ]
