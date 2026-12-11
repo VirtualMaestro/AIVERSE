@@ -148,7 +148,7 @@ jobs:
           cmake --build build/web --target aiverse_client
           test -s build/web/index.wasm
           python3 tools/gamecore_wasm_size.py record roads-off build/web/index.wasm wasm-sizes
-          node platform/web/smoke.mjs build/web roads-off-smoke
+          AIVERSE_SMOKE_REQUIRE_MATCH=1 node platform/web/smoke.mjs build/web roads-off-human-smoke 10 "map=$(cat "$RUNNER_TEMP/human-map-index")"
       - name: Link and smoke with the 2D view also disabled
         run: |
           cmake -S . -B build/web -DAIVERSE_GAME_WITH_2D_VIEW=OFF

@@ -63,9 +63,10 @@ int main(){
     for(const char* json:{R"({"race":null})",R"({"generate":{}})",R"({"world":{"bodies":[{"generate":{}}]}})"})
         if(!drivingMapModuleUsed(Json::parse(json)))return 19;
     using aiverse::build::roadsMapModuleUsed;
-    for(const char* json:{"{}",R"({"rules":{"roadNetwork":{}}})",R"({"roadNetwork":null,"generate":{}})"})
+    for(const char* json:{"{}",R"({"rules":{"roadNetwork":{}}})",R"({"roadNetwork":null,"tiles":{}})"})
         if(roadsMapModuleUsed(Json::parse(json)))return 20;
-    for(const char* json:{"null",R"({"roadNetwork":{}})",R"({"roadNetwork":[]})"})
+    for(const char* json:{"null",R"({"roadNetwork":{}})",R"({"roadNetwork":[]})",R"({"generate":{}})",
+                          R"({"world":{"bodies":[{"generate":{}}]}})"})
         if(!roadsMapModuleUsed(Json::parse(json)))return 21;
     using aiverse::build::view2DModuleUsed;
     using aiverse::build::view2DMapModuleUsed;

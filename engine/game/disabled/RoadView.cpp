@@ -12,18 +12,25 @@ void RoadView::inheritRuntimeStateForReload(const RoadView&) {}
 void RoadView::shutdown(gfx::Device&) {}
 void RoadView::setMap(const Json& map) {
     ++stateRevision_;
+    dirty_ = true;   // as the real view: the next draw (an empty one) clears it
     if (!map["roadNetwork"].isObject()) return;
     const char* msg = "map roadNetwork: this client was built without the roads module; "
                       "add \"roads\" (or \"auto\") to packaging.engineModules in game.json";
     warnings_.assign(1, msg);
     std::fprintf(stderr, "[roads] %s\n", msg);
 }
-void RoadView::draw(render::Renderer3D&, const std::function<float(float, float)>&) {}
+void RoadView::draw(render::Renderer3D& r, const std::function<float(float, float)>&) {
+    dirty_ = false;
+    drawPrepared(r);
+}
 std::shared_ptr<RoadView::PreparedRebuild> RoadView::prepareRebuild(gfx::Device&, const std::function<float(float, float)>&, bool) {
     return {};
 }
-void RoadView::drawCandidate(const std::shared_ptr<PreparedRebuild>&, render::Renderer3D&) {}
-void RoadView::drawPrepared(render::Renderer3D&) {}
+void RoadView::drawCandidate(const std::shared_ptr<PreparedRebuild>&, render::Renderer3D& r) { drawPrepared(r); }
+// The real view without a road network has no shadow-surface receipt either and rejects the caster source.
+void RoadView::drawPrepared(render::Renderer3D& r) {
+    if (r.wantsSunVsmCasterSources()) r.rejectSunVsmCasterSource();
+}
 bool RoadView::appendSunVsmBounds(render::SunVsmEnvelopeBuilder& envelope, const render::Renderer3D&,
                                   const std::shared_ptr<PreparedRebuild>&) const {
     return envelope.reject();

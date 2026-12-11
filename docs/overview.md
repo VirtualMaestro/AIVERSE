@@ -176,7 +176,7 @@ and `computer-player` (built-in local bot strategy, not registered AI controller
 Two presentation modules follow the same rule: `roads` (the spline road view,
 maps with a `"roadNetwork"`; the road data used by traffic and driving stays
 linked) and `2d-view` (sprite types, a `"sprite"` block in rules `types`, and
-map `"tiles"` layers; generated maps keep it). A client built without them
+map `"tiles"` layers). Generated maps keep both. A client built without them
 prints a readable message and draws that data without roads or sprites/tiles.
 The built-in strategy remains enabled for any implicit, computer, generated,
 unknown or unreadable seat configuration, even with an older explicit module
