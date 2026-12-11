@@ -1,6 +1,7 @@
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 namespace aiverse::cloth {
-inline constexpr const char* kClothComputeMetal=R"GPU(#include <metal_stdlib>
+inline constexpr const char* kClothComputeMetal=AIVERSE_MSL_SOURCE(R"GPU(#include <metal_stdlib>
 using namespace metal;
 
 struct Edge {uint a;uint b;float rest;float compliance;};
@@ -95,7 +96,7 @@ kernel void cs_main(uint2 id [[thread_position_in_grid]],uint lane [[thread_inde
         positions[index]=p;return;
     }
 }
-)GPU";
+)GPU");
 inline constexpr const char* kClothComputeGLSL=R"GPU(#version 430
 layout(local_size_x=64,local_size_y=1) in;
 

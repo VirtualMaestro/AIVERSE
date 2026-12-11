@@ -12,6 +12,7 @@
 //   vec4 interiorInfo (x count), vec4 interior[48] (InteriorVolumes.h: 4 per volume)
 // Light map texture: tex1 in the lit shader, tex7 in the model shader (RGBA8, light / range).
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 
 namespace aiverse::render::shaders {
 
@@ -448,7 +449,7 @@ namespace aiverse::render::shaders {
 // Optional point/spot light occlusion for ray-traced hits (RtReflectionShadersMetal.h): a consumer defines
 // AIVERSE_LIGHT_SHADOW_PARAMS (extra dynLight parameters, starting with a comma) and AIVERSE_LIGHT_SHADOW(p, l, d)
 // (an expression over those parameters) before the text; raster shaders get 1.0 and no extra parameters.
-#define AIVERSE_MSL_LIGHTS \
+#define AIVERSE_MSL_LIGHTS AIVERSE_MSL_SOURCE( \
     "#ifndef AIVERSE_LIGHT_SHADOW\n#define AIVERSE_LIGHT_SHADOW(p, l, d) 1.0\n#define AIVERSE_LIGHT_SHADOW_PARAMS\n#endif\n" \
     "struct LightU { float4 map; float4 info; float4 cloud; float4 sky; float4 env; float4 pos[8]; float4 col[8]; float4 gridOrigin; float4 gridSize; float4 giPoint; float4 giSun; float4 giSky; float4 spot[8]; float4 interiorInfo; float4 interior[48]; };\n" \
     "static float4 gridFetch(texture2d<float> lm, int i, int width) { return lm.read(uint2(i % width, i / width)); }\n" \
@@ -844,7 +845,7 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    if (dot(dir, dir) > 1e-12) keyL = normalize(dir);\n" \
     "    return sum;\n" \
-    "}\n"
+    "}\n")
 
 // Planar water reflection (lit shader only; REFL = reflection texture rendered mirrored and flipped
 // in x, sampled at the fragment's screen position with a ripple wobble). c: scene colour (linear in HDR, display-space in LDR).
@@ -867,7 +868,7 @@ namespace aiverse::render::shaders {
     "    return mix(c, r, fres * l_sky.y * planarWeight);\n" \
     "}\n" \
     "vec3 waterReflect(vec3 c, vec3 wpos, vec3 n, vec3 V, float specK) { return waterReflect(c,wpos,n,V,specK,false); }\n"
-#define AIVERSE_MSL_WATER_REFLECT \
+#define AIVERSE_MSL_WATER_REFLECT AIVERSE_MSL_SOURCE( \
     "static float3 waterReflect(constant LightU& l, texture2d<float> rt, sampler rs, float2 fragCoord, float3 c, float3 wpos, float3 n, float3 V, float specK, bool resolvedNormal) {\n" \
     "    if (specK < 0.85 || l.sky.y <= 0.0) return c;\n" \
     "    float2 uv = fragCoord * l.sky.zw;\n" \
@@ -878,7 +879,7 @@ namespace aiverse::render::shaders {
     "    float planarWeight = resolvedNormal ? 1.0-clamp(l.interiorInfo.y,0.0,1.0) : 1.0;\n" \
     "    return mix(c, r, fres * l.sky.y * planarWeight);\n" \
     "}\n" \
-    "static float3 waterReflect(constant LightU& l, texture2d<float> rt, sampler rs, float2 fragCoord, float3 c, float3 wpos, float3 n, float3 V, float specK) { return waterReflect(l,rt,rs,fragCoord,c,wpos,n,V,specK,false); }\n"
+    "static float3 waterReflect(constant LightU& l, texture2d<float> rt, sampler rs, float2 fragCoord, float3 c, float3 wpos, float3 n, float3 V, float specK) { return waterReflect(l,rt,rs,fragCoord,c,wpos,n,V,specK,false); }\n")
 
 // Light map splat: clip-space quads, radial falloff (1 - r^2)^2, additive. Spots are cut to their
 // cone: the ground point under the texel is seen from the light (height h above the ground).
@@ -929,7 +930,7 @@ void main() {
     o_color = vec4(v_col * f, 1.0);
 }
 )";
-inline const char* kLightMapMSL = R"(#include <metal_stdlib>
+inline const char* kLightMapMSL = AIVERSE_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 struct MapU { float4x4 spotVP; float4 spotInfo; };
 struct VIn { float2 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; float4 dir [[attribute(3)]]; float4 cone [[attribute(4)]]; float4 src [[attribute(5)]]; };
@@ -960,7 +961,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant MapU& u [[buffer(1)]], de
     }
     return float4(in.col * f, 1.0);
 }
-)";
+)");
 
 // Halos: camera-facing quads (corners built on the CPU), soft core + wide falloff, additive,
 // depth-tested against the scene but not written. Drawn in display space (after tonemapping).
@@ -985,7 +986,7 @@ void main() {
     o_color = rtsDisplay(vec4(v_col.rgb * (g * v_col.a), 1.0));
 }
 )";
-inline const char* kHaloMSL = R"(#include <metal_stdlib>
+inline const char* kHaloMSL = AIVERSE_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 struct HU0 { float4x4 viewProj; };
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; };
@@ -999,7 +1000,7 @@ fragment float4 fs_main(VOut in [[stage_in]]) {
     float g = f * f * 0.55 + exp(-d2 * 18.0) * 0.6;
     return rtsDisplay(float4(in.col.rgb * (g * in.col.a), 1.0));
 }
-)";
+)");
 
 // Contact shadows / ambient occlusion decals on the ground: same vertex layout as the halos, alpha
 // blended black. col.r: shape (0 ellipse, 1 rounded box), col.g: edge softness, col.a: strength.
@@ -1014,7 +1015,7 @@ void main() {
     o_color = vec4(0.0, 0.0, 0.0, f * v_col.a);
 }
 )";
-inline const char* kDecalMSL = R"(#include <metal_stdlib>
+inline const char* kDecalMSL = AIVERSE_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 struct HU0 { float4x4 viewProj; };
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; };
@@ -1028,7 +1029,7 @@ fragment float4 fs_main(VOut in [[stage_in]]) {
     else { float2 a = abs(in.uv); f = 1.0 - smoothstep(1.0 - in.col.g, 1.0, max(a.x, a.y)); f *= 1.0 - 0.35 * dot(a, a) * 0.5; }
     return float4(0.0, 0.0, 0.0, f * in.col.a);
 }
-)";
+)");
 
 // Spot light shafts: a camera-facing strip from the light along its beam (halo vertex layout;
 // uv.x across -1..1, uv.y along 0..1), additive, fading across and along. col.a = strength.
@@ -1042,7 +1043,7 @@ void main() {
     o_color = rtsDisplay(vec4(v_col.rgb * (g * v_col.a), 1.0));
 }
 )";
-inline const char* kBeamMSL = R"(#include <metal_stdlib>
+inline const char* kBeamMSL = AIVERSE_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 struct HU0 { float4x4 viewProj; };
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; };
@@ -1055,6 +1056,6 @@ fragment float4 fs_main(VOut in [[stage_in]]) {
     float g = across * (0.35 + 0.65 * (1.0 - in.uv.y)) * smoothstep(0.0, 0.1, in.uv.y) * smoothstep(1.0, 0.7, in.uv.y);
     return rtsDisplay(float4(in.col.rgb * (g * in.col.a), 1.0));
 }
-)";
+)");
 
 } // namespace aiverse::render::shaders

@@ -1,3 +1,4 @@
+#include "engine/gfx/MetalShaderSource.h"
 #include "UiInternal.h"
 
 #include <RmlUi/Core/FileInterface.h>
@@ -38,7 +39,7 @@ void main() {
     o_color = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
 }
 )";
-const char* kMSL = R"(
+const char* kMSL = AIVERSE_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 { float4x4 mvp; float4 tr; };
@@ -51,7 +52,7 @@ fragment float4 fs_main(VOut in [[stage_in]], texture2d<float> tex0 [[texture(0)
     float4 c = in.col * tex0.sample(s0, in.uv);
     return c.a > 0.0 ? float4(c.rgb / c.a, c.a) : float4(0.0);
 }
-)";
+)");
 
 // Linear blending (UiLayer::setLinearBlending): output premultiplied LINEAR colour into an sRGB layer
 // (BlendMode::Premultiplied; the GPU blends in linear). Vertex colours are decoded per vertex (as Unity's
@@ -89,7 +90,7 @@ void main() {
     o_color = v_col * t;
 }
 )";
-const char* kLinMSL = R"(
+const char* kLinMSL = AIVERSE_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 { float4x4 mvp; float4 tr; };
@@ -112,7 +113,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], text
     }
     return in.col * t;
 }
-)";
+)");
 
 void mul(const float* a, const float* b, float* out) { // column-major a * b
     for (int c = 0; c < 4; ++c)

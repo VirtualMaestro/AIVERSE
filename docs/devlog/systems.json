@@ -6004,6 +6004,16 @@
           "text": "В инспекторе материалов Studio можно настроить просвечивание тонких поверхностей и рассеяние света в объёме. Есть пресеты для листьев, кожи, воска и снега. Отрисовку проверили на Metal, в WebGL 2 и в программных реализациях GLES 3 и Vulkan.",
           "textEn": "The Studio Materials inspector controls transmission through thin surfaces and scattering inside solid materials. Presets cover leaves, skin, wax and snow. Rendering was checked on Metal, WebGL 2 and software implementations of GLES 3 and Vulkan.",
           "date": "2026-12-04"
+        },
+        {
+          "id": "web-msl-exclusion",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Веб-сборка больше не несёт текст Metal-шейдеров",
+          "titleEn": "Web builds no longer carry Metal shader text",
+          "text": "Макрос AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h) заменяет MSL-исходники пустой строкой в веб-сборке. Обёрнуты все оставшиеся MSL-строки и макросы AIVERSE_MSL_*, около 235 КБ текста (issue #332).",
+          "textEn": "AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h) replaces MSL sources with an empty literal in web builds. All remaining MSL strings and AIVERSE_MSL_* macros are wrapped, about 235 KB of text (issue #332)."
         }
       ]
     },

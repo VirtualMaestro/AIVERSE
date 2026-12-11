@@ -1,3 +1,4 @@
+#include "engine/gfx/MetalShaderSource.h"
 #include "GamePaintLayers.h"
 #include "GameView.h"
 #include <algorithm>
@@ -23,7 +24,7 @@ void main(){
  outColor=rtsDisplay(vec4(mix(color.rgb,vec3(1),edge*0.55),fill*style.x));
 }
 )";
-const char* msl=R"(
+const char* msl=AIVERSE_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U {float4x4 vp;float4 bounds,color,style;};struct In {float3 pos [[attribute(0)]];};struct Out {float4 pos [[position]];float2 uv;};
@@ -34,7 +35,7 @@ fragment float4 fs_main(Out i [[stage_in]],constant U& u [[buffer(1)]],texture2d
  float fill=smoothstep(0.5f-aa,0.5f+aa,v);float edge=1-smoothstep(u.style.y,u.style.y+aa,abs(v-0.5f));
  return rtsDisplay(float4(mix(u.color.rgb,float3(1),edge*0.55f),fill*u.style.x));
 }
-)";
+)");
 // Categorical cell raster: port of the ownership look of OpenWar's ArmyMapWorld.shader (desktop 5x5 smoothstep
 // coverage of each candidate id, border where the coverage crosses 1/2) with its mobile 2x2 bilinear variant on low
 // material quality. tex0: RGBA8, rgb = palette colour, a = id. U0: vp; bounds (x, z, w, h); size (cells w, h, smooth,
@@ -157,7 +158,7 @@ void main(){
  outColor=rtsDisplay(vec4(color,abs(fid-style.w)<0.5?0.0:style.x));   // style.w: the transparent id (-1: none)
 }
 )";
-const char* cellMsl=R"(
+const char* cellMsl=AIVERSE_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U {float4x4 vp;float4 bounds,size,borderColor,style,outside,groundA,groundB,coastA,beach,shallow,earthNear,earthFar,foam;};struct In {float3 pos [[attribute(0)]];};struct Out {float4 pos [[position]];float2 uv;};
@@ -267,7 +268,7 @@ fragment float4 fs_main(Out i [[stage_in]],constant U& u [[buffer(1)]],texture2d
  color=mix(color,u.borderColor.rgb,edge*u.borderColor.a);
  return rtsDisplay(float4(color,abs(fid-u.style.w)<0.5?0.0:u.style.x));
 }
-)";
+)");
 }
 namespace {
 // ArmyUnitModelLayer.BuildCoastDistance: chamfer distance (1, 1.414214) to the sea / land edge in texels, negative on

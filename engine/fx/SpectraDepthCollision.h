@@ -1,6 +1,7 @@
 // GPU-only previous-scene depth history. The source buffer and Device are
 // owned by the native renderer host; copy into the emitter before step().
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include "engine/gfx/Gfx.h"
 #include "engine/render/Math3D.h"
 #include <cmath>
@@ -50,7 +51,7 @@ public:
         next.zeroToOne=device.info().clipDepthZeroToOne;next.directControl=device.info().renderTargetFlipY;
         device_=&device;
         if(!compute_.valid()){
-            static constexpr const char* shader=R"MSL(
+            static constexpr const char* shader=AIVERSE_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 kernel void cs_main(uint id [[thread_position_in_grid]],
@@ -61,7 +62,7 @@ kernel void cs_main(uint id [[thread_position_in_grid]],
     uint2 at=min((xy*2u+1u)*size/128u,size-1u);
     output[id]=depth.read(at);
 }
-)MSL";
+)MSL");
             compute_=device.createCompute({shader,nullptr,"SpectraFX depth history"});
         }
         if(!buffer_.valid()){
