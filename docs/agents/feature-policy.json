@@ -2395,6 +2395,14 @@
         "id": "nav-raycast-corner-exit"
       },
       "api_paths": []
+    },
+    "server-dockerfile-templates": {
+      "requires": [],
+      "roadmap": {
+        "system": "network",
+        "id": "server-dockerfile-templates"
+      },
+      "api_paths": []
     }
   },
   "claims": []
