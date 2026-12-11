@@ -2355,6 +2355,14 @@
         "id": "emscripten-6-ci-release"
       },
       "api_paths": []
+    },
+    "gamecore-no-user-scripts-unneeded": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "gamecore-no-user-scripts-unneeded"
+      },
+      "api_paths": []
     }
   },
   "claims": []

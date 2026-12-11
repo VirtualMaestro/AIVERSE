@@ -5098,6 +5098,16 @@
           "textEn": "The CI, PHYSIS and release workflows install Emscripten 6.0.13, the version aiversebuild installs for new users; 3.1.74 builds of the same source run slower on weak Android browsers and are larger."
         },
         {
+          "id": "gamecore-no-user-scripts-unneeded",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Веб-клиент без модуля user-scripts снова собирается с -Werror",
+          "titleEn": "The web client without the user-scripts module builds again with -Werror",
+          "text": "С AIVERSE_GAME_WITH_USER_SCRIPTS=OFF функции регистрации обработчиков в ScriptEngine.cpp (on, every, on_area, game.after, on_field_threshold) не используются, и clang выдаёт -Wunneeded-internal-declaration. Задача web в workflow «GameCore packaged optional modules» падала; функции помечены [[maybe_unused]].",
+          "textEn": "With AIVERSE_GAME_WITH_USER_SCRIPTS=OFF the handler registration functions in ScriptEngine.cpp (on, every, on_area, game.after, on_field_threshold) are not used, and clang reports -Wunneeded-internal-declaration. The web job of the \"GameCore packaged optional modules\" workflow failed; the functions are marked [[maybe_unused]]."
+        },
+        {
           "id": "livepatch-hot-test-windows",
           "status": "done",
           "date": "2026-12-06",
