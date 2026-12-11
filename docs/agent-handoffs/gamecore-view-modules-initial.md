@@ -52,9 +52,17 @@ Windows, MSVC 2022 (Debug), at aeb2a0399f; no fix was needed:
   `tools/view/check_view_dependencies.py` (OK), `tools/genre/check_engine_genre_free.py` (no hit in changed files;
   two existing render header hits are on the base too).
 
-Not run: web builds and size measurement, a packaged client started on a map with roads or sprites without the
-module, macOS, Linux, Android.
+Web, after merging main 45c8b39ecd (Emscripten 6.0.13, skirmish package, `aiversebuild --target web`):
+
+- `--check-engine-modules`: `["auto"]` gives `AIVERSE_GAME_WITH_ROADS=OFF`, `AIVERSE_GAME_WITH_2D_VIEW=OFF`;
+  `["auto","roads","2d-view"]` gives both ON.
+- `index.wasm`, auto vs auto+roads+2d-view: raw 10,797,734 vs 11,066,226 (-268,492, -2.4%), gzip -9
+  4,281,856 vs 4,403,107 (-121,251, -2.8%), brotli -q 11 3,154,195 vs 3,247,087 (-92,892, -2.9%).
+- The auto build runs on a Galaxy J5 (Chrome, skirmish valley, 45 s bench): 14.0 and 14.5 FPS, first map frame
+  about 4.9 s on a warm cache; no `[roads]` or `[2d-view]` stub line.
+
+Not run: a packaged client started on a map with roads or sprites without the module, macOS.
 
 ## Next step
 
-Web size per module (roads-off, 2d-view-off), then the PR with the measurements.
+PR with these measurements.
