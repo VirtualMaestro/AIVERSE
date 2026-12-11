@@ -2339,6 +2339,14 @@
         "id": "emscripten-6-ci-release"
       },
       "api_paths": []
+    },
+    "server-dockerfile-templates": {
+      "requires": [],
+      "roadmap": {
+        "system": "network",
+        "id": "server-dockerfile-templates"
+      },
+      "api_paths": []
     }
   },
   "claims": []

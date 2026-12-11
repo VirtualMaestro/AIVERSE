@@ -2511,6 +2511,16 @@
           "text": "Метки, браслеты, датчики и шлюзы любых производителей подключаются через профили JSON: стандартные форматы iBeacon, Eddystone и BTHome встроены, комната устройства определяется по силе сигнала с защитой от дрожания.",
           "textEn": "Tags, wristbands, sensors and gateways from any vendor connect through JSON profiles: iBeacon, Eddystone and BTHome are built in, and a device's room comes from signal strength with hysteresis.",
           "date": "2026-12-06"
+        },
+        {
+          "id": "server-dockerfile-templates",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Docker-образ сервера снова собирается",
+          "titleEn": "Server Docker image builds again",
+          "text": "apps/server/Dockerfile копировал папку templates/, которой нет в репозитории с тех пор, как образцовые игры перешли в каталог пакетов, поэтому docker build останавливался с ошибкой \"/templates\": not found. Теперь стадия сборки устанавливает skirmish и mushrooms через tools/pkg/fetch_templates.py, и образ берёт их оттуда с правами на чтение для пользователя сервера.",
+          "textEn": "apps/server/Dockerfile copied the templates/ folder, which left the repository when the sample games moved to the package catalog, so docker build stopped with \"/templates\": not found. The build stage now installs skirmish and mushrooms with tools/pkg/fetch_templates.py and the image takes them from there, readable by the server user."
         }
       ],
       "name": "Сеть и сервер",
