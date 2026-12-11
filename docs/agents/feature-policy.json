@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "sun-shadow-werror": {"requires": [], "roadmap": {"system": "build", "id": "sun-shadow-werror"}, "api_paths": []},
     "virtual-sun-shadow-maps": {
       "requires": [],
       "roadmap": {

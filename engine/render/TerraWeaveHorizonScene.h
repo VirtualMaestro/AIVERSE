@@ -823,9 +823,9 @@ public:
             if(!model_||origin.y!=0)return envelope.reject();
             std::vector<render::SunVsmWorldBounds> omitted;
             if(!catalog.plan(sourceRevision_,rebase,std::span<const uint64_t>{},envelope,omitted))return false;
-            receipt={this,&renderer,&device,model_.get(),device.gpuSubmissionFence(),
-                sourceRevision_,model_->geometryRevision,model_->materialRevision,
-                lumaPresentationRevision_,origin,{},std::move(omitted),true};
+            receipt={.owner=this,.renderer=&renderer,.device=&device,.model=model_.get(),.fence=device.gpuSubmissionFence(),
+                .source=sourceRevision_,.geometry=model_->geometryRevision,.material=model_->materialRevision,
+                .presentation=lumaPresentationRevision_,.origin=origin,.actual={},.omitted=std::move(omitted),.crossfade=true};
             return true;
         }
         if(!sunVsmResidentCasterBounds(origin,actual)||
@@ -834,9 +834,9 @@ public:
         const std::array<uint64_t,1> represented{representedId};
         if(!catalog.plan(sourceRevision_,rebase,represented,envelope,omitted))
             return false;
-        receipt={this,&renderer,&device,model_.get(),device.gpuSubmissionFence(),
-            sourceRevision_,model_->geometryRevision,model_->materialRevision,
-            lumaPresentationRevision_,origin,actual,std::move(omitted)};
+        receipt={.owner=this,.renderer=&renderer,.device=&device,.model=model_.get(),.fence=device.gpuSubmissionFence(),
+            .source=sourceRevision_,.geometry=model_->geometryRevision,.material=model_->materialRevision,
+            .presentation=lumaPresentationRevision_,.origin=origin,.actual=actual,.omitted=std::move(omitted)};
         return true;
     }
     // The WorldScene supplies potential bounds from its coherent immutable

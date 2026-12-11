@@ -4893,6 +4893,16 @@
       ],
       "roadmap": [
         {
+          "id": "sun-shadow-werror",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "gcc/MinGW с -Werror снова собирают код теней солнца",
+          "titleEn": "gcc and MinGW build the sun shadow code with -Werror again",
+          "text": "gcc/MinGW с -Werror снова собирают код теней солнца.",
+          "textEn": "Five warnings from the virtual sun shadow port stopped Linux gcc and MinGW builds under -Werror: an unused variable, a missing pair of parentheses, and three positional aggregate initializers that now use designated initializers with the same values."
+        },
+        {
           "id": "msvc-interest-iterator",
           "status": "done",
           "date": "2026-12-10",
