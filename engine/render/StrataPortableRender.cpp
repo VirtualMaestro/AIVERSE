@@ -257,7 +257,7 @@ SunVsmStrataBinding PortableSource::sunVsmLeafBinding(const Model& source,uint32
             if(uint64_t(primitiveOffsets_[i])+end>indexCount_||
                start+end>UINT32_MAX||(start+end)*sizeof(uint32_t)>ib.logicalBytes)return {};
         }
-        return {.index=indexBuffer_,.firstIndex=uint32_t(start),.leaves=proof->second};
+        return {.index=indexBuffer_,.firstIndex=uint32_t(start),.leaves=proof->second,.residentRanges={},.residencyEpoch={}};
     }
     return {};
 }

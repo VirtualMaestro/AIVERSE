@@ -1427,7 +1427,7 @@ bool GameView::appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder& envel
     if(geometryTerrainBenchmark_||!dev_||!r.modelPacketDeviceMatches(*dev_)||
        !sunVsmFullAudience(scene.viewer,vision&&!vision->empty(),r.visibilityMask())||!sunVsmStaticViewEligible(scene,vision)||
        !appendSunVsmGeometryBounds(envelope))return envelope.reject();
-    sunVsmViewReceipt_=SunVsmViewReceipt{.revision=sunVsmGeometryRevision_,.scene=&scene,.renderer=&r};
+    sunVsmViewReceipt_=SunVsmViewReceipt{.revision=sunVsmGeometryRevision_,.scene=&scene,.renderer=&r,.actors={}};
     return true;
 }
 
