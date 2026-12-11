@@ -2363,6 +2363,14 @@
         "id": "studio-windows-early-close-exit"
       },
       "api_paths": []
+    },
+    "windows-build-pdb-server-idle": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "windows-build-pdb-server-idle"
+      },
+      "api_paths": []
     }
   },
   "claims": []
