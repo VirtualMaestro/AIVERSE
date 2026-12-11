@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "pack-bcrypt-link"}, "api_paths": []},
     "protected-build": {
       "requires": [],
       "roadmap": {

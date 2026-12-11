@@ -4893,6 +4893,16 @@
       ],
       "roadmap": [
         {
+          "id": "pack-bcrypt-link",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Windows: aiversebuild снова линкуется (bcrypt для aiverse_pack)",
+          "titleEn": "Windows: aiversebuild links again (bcrypt for aiverse_pack)",
+          "text": "Windows: aiversebuild снова линкуется (bcrypt для aiverse_pack).",
+          "textEn": "PackCrypto.cpp calls BCryptGenRandom on Windows since protected build Stage 2, but only aiverse_net linked bcrypt. Targets with aiverse_pack and without aiverse_net, such as aiversebuild, failed with an unresolved external symbol. aiverse_pack now links bcrypt itself on Windows."
+        },
+        {
           "id": "protected-build",
           "status": "in-progress",
           "target": null,
