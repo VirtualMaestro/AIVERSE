@@ -2371,6 +2371,14 @@
         "id": "windows-build-pdb-server-idle"
       },
       "api_paths": []
+    },
+    "nav-circles-msvc-pi": {
+      "requires": [],
+      "roadmap": {
+        "system": "navigation",
+        "id": "nav-circles-msvc-pi"
+      },
+      "api_paths": []
     }
   },
   "claims": []

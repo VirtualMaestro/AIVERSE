@@ -2469,6 +2469,16 @@
           "titleEn": "Asynchronous path requests",
           "text": "Очередь запросов с приоритетами, бюджет поиска на кадр и кэш путей.",
           "textEn": "A request queue with priorities, a search budget per frame and a path cache."
+        },
+        {
+          "id": "nav-circles-msvc-pi",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Тест NAV circles собирается в MSVC",
+          "titleEn": "NAV circles test builds with MSVC",
+          "text": "tests/libraries/nav_circles.cpp использовал M_PI, который MSVC определяет только с _USE_MATH_DEFINES, поэтому сборка Windows MSVC останавливалась на aiverse_nav_circles_tests. Теперь тест использует std::numbers::pi.",
+          "textEn": "tests/libraries/nav_circles.cpp used M_PI, which MSVC defines only with _USE_MATH_DEFINES, so the Windows MSVC build stopped at aiverse_nav_circles_tests. The test now uses std::numbers::pi."
         }
       ]
     },
