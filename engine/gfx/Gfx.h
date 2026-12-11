@@ -1037,6 +1037,10 @@ public:
     // With KHR_parallel_shader_compile a bind does not wait: draws are skipped while the program builds, except
     // for requireLinkedProgram shaders and inside requireLinkedPrograms passes (PendingProgramBind.h).
     virtual void setDeferredShaderBuild(bool on) { (void)on; }
+    // True when setDeferredShaderBuild(true) is in effect on this backend: createShader returns at once and a
+    // build failure only shows later through warmPipelineColorStatus (Failed). Owners that pick between program
+    // variants by "does it link" check that status instead of forcing a blocking requireLinkedProgram build.
+    virtual bool deferredShaderBuild() const { return false; }
     // Interactive loading only: a synchronous WebGL link cannot be preempted.
     // Backends with parallel builds and native backends ignore this scope.
     virtual bool needsSlicedLoadingShaderWarmup() const { return false; }

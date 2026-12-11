@@ -2783,6 +2783,13 @@ private:
     gfx::TextureHandle rippleSelectionTexture_{},rippleSelectionSource_{};
     std::vector<uint8_t> rippleSelectionRows_;
     bool mobileWaveLod_=false,mobileOpticsLod_=false;
+    // Deferred GL builds (Device::deferredShaderBuild): the mobile water programs are created without a blocking
+    // link at init (issue #329); resolveNereidMobilePrograms checks their status before the first water draw and
+    // falls back (no LOD defines, then the ordinary blend pipeline; lite is dropped) if one failed to build.
+    bool nereidMobilePending_=false,nereidLitePending_=false;
+    gfx::ShaderDesc nereidMobileBaseShader_{};
+    gfx::PipelineDesc nereidMobilePipeDesc_{};
+    void resolveNereidMobilePrograms(gfx::PixelFormat format);
     NereidWaveLodDecision waveLodDecision_{},opticsLodDecision_{};
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};

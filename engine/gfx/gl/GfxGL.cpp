@@ -1322,6 +1322,7 @@ public:
     // WebGL / GLES link synchronously on the first status query, and a pipeline used only in HDR passes is
     // drawn through its linear variant, so building eagerly paid for a base program that never draws.
     void setDeferredShaderBuild(bool on) override { deferredBuild_ = on; }
+    bool deferredShaderBuild() const override { return deferredBuild_; }
     bool deferredBuild_ = false;
     bool parallelCompile_ = false;
     bool blockingBinds_ = false; // AIVERSE_BLOCKING_SHADERS: a bind waits for its program as before

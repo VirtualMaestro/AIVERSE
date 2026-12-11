@@ -4672,3 +4672,10 @@ Python unittest discovery test_warcraft3*.py passed 30/30 including strict bindi
 fallback). API and entry type unchanged. `tests/render/nereid_ripple_index.cpp` gives the same
 5538 queries / 32812 inspected entries as the pre-migration header (standalone g++ run, both
 versions). Full CTest result: see the SPATIUM stage 42 handoff.
+
+## 2026-12-11 — mobile water programs use the deferred GL build (issue #329)
+
+`Renderer3D::init` no longer forces `requireLinkedProgram` on the mobile blend / lite programs when
+`Device::deferredShaderBuild()` is true; `Renderer3D::resolveNereidMobilePrograms` settles them before the first
+water draw and falls back (no LOD defines → ordinary blend; lite dropped) on a failed build. Details and test
+status: `docs/agent-handoffs/nereid-mobile-deferred-build-initial.md`. Device timing NOT re-measured.

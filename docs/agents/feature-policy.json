@@ -2447,6 +2447,14 @@
         "id": "web-msl-exclusion"
       },
       "api_paths": []
+    },
+    "nereid-mobile-deferred-build": {
+      "requires": [],
+      "roadmap": {
+        "system": "render",
+        "id": "nereid-mobile-deferred-build"
+      },
+      "api_paths": []
     }
   },
   "claims": []

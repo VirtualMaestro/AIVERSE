@@ -144,13 +144,17 @@ bool Renderer3D::init(gfx::Device& dev) {
                 mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
             if (mobileGlslBackend(dev) && !diagnosticMode) {
                 // Optional sibling of the ordinary transparent mesh pipeline (GLES and Vulkan on mobile GPUs).
+                // With deferred GL builds the candidates are not linked here: a blocking link of each one cost
+                // the boot frame most of a second on weak phones (#329). resolveNereidMobilePrograms checks them.
+                const bool lazyMobile=dev.deferredShaderBuild();
+                nereidMobileBaseShader_=ls;nereidMobilePipeDesc_=mp;
                 const auto tryMobile=[&](bool waveLod,bool opticsLod) {
                     const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
                         (waveLod?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
                         (opticsLod?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
                     auto desc=ls;
                     desc.glslFragment=fs.c_str();
-                    desc.requireLinkedProgram=true;
+                    desc.requireLinkedProgram=!lazyMobile;
                     mobileBlendShader_=dev.createShader(desc);
                     if(mobileBlendShader_.valid()){
                         mp.shader=mobileBlendShader_;
@@ -179,7 +183,7 @@ bool Renderer3D::init(gfx::Device& dev) {
                         (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
                     auto desc=ls;
                     desc.glslFragment=fs.c_str();
-                    desc.requireLinkedProgram=true;
+                    desc.requireLinkedProgram=!lazyMobile;
                     desc.label="NEREID mobile lite";
                     mobileLiteShader_=dev.createShader(desc);
                     if(mobileLiteShader_.valid()){
@@ -187,9 +191,11 @@ bool Renderer3D::init(gfx::Device& dev) {
                         mobileLitePipe_=dev.createPipeline(litePipe);
                     }
                     if(!mobileLitePipe_.valid()&&mobileLiteShader_.valid()){dev.destroyShader(mobileLiteShader_);mobileLiteShader_={};}
-                    std::fprintf(stderr,mobileLitePipe_.valid()?"[nereid] mobile lite program ready (wave LOD %d, optics LOD %d)\n":
+                    std::fprintf(stderr,mobileLitePipe_.valid()?(lazyMobile?"[nereid] mobile lite program queued (wave LOD %d, optics LOD %d)\n":"[nereid] mobile lite program ready (wave LOD %d, optics LOD %d)\n"):
                                  "[nereid] mobile lite program unavailable; using the mobile program\n",int(mobileWaveLod_),int(mobileOpticsLod_));
                 }
+                nereidMobilePending_=lazyMobile&&mobileBlendPipe_.valid();
+                nereidLitePending_=lazyMobile&&mobileLitePipe_.valid();
                 const char* atlasMode=std::getenv("AIVERSE_NEREID_RIPPLE_ATLAS");
                 rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
 #ifndef __EMSCRIPTEN__
@@ -491,6 +497,7 @@ void Renderer3D::shutdown() {
     nereidDualReflectionShader_={};nereidDualReflectionPipe_={};nereidDualReflectionAttempted_=nereidDualReflectionPipelineReady_=false;
     nereidTaggedReflectionSeen_=nereidDualReflectionWarm_=false;
     mobileWaveLod_=mobileOpticsLod_=false;
+    nereidMobilePending_=nereidLitePending_=false;
     waveLodDecision_={};opticsLodDecision_={};captureDecision_={};captureTransferStats_={};
     shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
@@ -2837,6 +2844,52 @@ bool Renderer3D::prepareNereidDualReflectionPipeline(gfx::PixelFormat format){
         dev_->warmPipelineColorStatus(nereidDualReflectionPipe_,format)==gfx::Device::PipelineColorWarmStatus::Ready;
     return wanted&&nereidDualReflectionWarm_;
 }
+void Renderer3D::resolveNereidMobilePrograms(gfx::PixelFormat format){
+    if(!nereidMobilePending_&&!nereidLitePending_)return;
+    using S=gfx::Device::PipelineColorWarmStatus;
+    const auto dropLite=[&]{
+        if(mobileLitePipe_.valid())dev_->destroyPipeline(mobileLitePipe_);
+        if(mobileLiteShader_.valid())dev_->destroyShader(mobileLiteShader_);
+        mobileLitePipe_={};mobileLiteShader_={};nereidLitePending_=false;
+    };
+    if(nereidMobilePending_){
+        const S status=dev_->warmPipelineColorStatus(mobileBlendPipe_,format);
+        if(status==S::Pending)return; // draws of a pending program are skipped; the lite check waits too
+        nereidMobilePending_=false;
+        if(status==S::Failed){
+            // Same order as the eager selection: drop the LOD experiments first, then the mobile program.
+            dev_->destroyPipeline(mobileBlendPipe_);dev_->destroyShader(mobileBlendShader_);
+            mobileBlendPipe_={};mobileBlendShader_={};
+            dropLite();
+            if(mobileWaveLod_||mobileOpticsLod_){
+                std::fprintf(stderr,"[nereid] wave/optics LOD program failed to build; using full waves and optics\n");
+                mobileWaveLod_=mobileOpticsLod_=false;
+                const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+nereidMobileBaseShader_.glslFragment;
+                auto desc=nereidMobileBaseShader_;desc.glslFragment=fs.c_str();
+                desc.requireLinkedProgram=true; // failure path only: one blocking build
+                mobileBlendShader_=dev_->createShader(desc);
+                if(mobileBlendShader_.valid()){
+                    auto mp=nereidMobilePipeDesc_;mp.shader=mobileBlendShader_;
+                    mobileBlendPipe_=dev_->createPipeline(mp);
+                    if(!mobileBlendPipe_.valid()){dev_->destroyShader(mobileBlendShader_);mobileBlendShader_={};}
+                }
+            }
+            if(!mobileBlendPipe_.valid())
+                std::fprintf(stderr,"[nereid] mobile water program failed to build; using the ordinary blend pipeline\n");
+            return;
+        }
+    }
+    if(nereidLitePending_){
+        const S status=dev_->warmPipelineColorStatus(mobileLitePipe_,format);
+        if(status==S::Pending)return;
+        nereidLitePending_=false;
+        if(status==S::Failed){
+            std::fprintf(stderr,"[nereid] mobile lite program failed to build; using the mobile program\n");
+            dropLite();
+        }
+    }
+}
+
 void Renderer3D::prepareRippleAtlas(gfx::PixelFormat targetFormat){
     retireRippleAtlas();
     rippleAtlasStats_={};rippleAtlasStats_.requested=rippleAtlasRequested_;
@@ -3584,6 +3637,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     auto rippleTargetFormat=hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8;
     if(mainPass.colorTarget.valid()&&dev_->textureInfo(mainPass.colorTarget,rippleTargetInfo))
         rippleTargetFormat=rippleTargetInfo.format;
+    resolveNereidMobilePrograms(rippleTargetFormat); // deferred mobile water builds: fall back on failure
     prepareRippleAtlas(rippleTargetFormat); // before any main-view encoder opens
     nereidDualReflectionPipelineReady_=prepareNereidDualReflectionPipeline(rippleTargetFormat);
     macroTemporalTracking_=hdrFrame_&&post_->temporalColorResolve();

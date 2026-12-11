@@ -6014,6 +6014,16 @@
           "titleEn": "Web builds no longer carry Metal shader text",
           "text": "Макрос AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h) заменяет MSL-исходники пустой строкой в веб-сборке. Обёрнуты все оставшиеся MSL-строки и макросы AIVERSE_MSL_*, около 235 КБ текста (issue #332).",
           "textEn": "AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h) replaces MSL sources with an empty literal in web builds. All remaining MSL strings and AIVERSE_MSL_* macros are wrapped, about 235 KB of text (issue #332)."
+        },
+        {
+          "id": "nereid-mobile-deferred-build",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Веб: водные программы NEREID больше не блокируют старт",
+          "titleEn": "Web: NEREID water programs no longer block startup",
+          "text": "Мобильные программы воды NEREID в WebGL собираются отложенно, а не с блокирующей линковкой в Renderer3D::init; при ошибке сборки рендер откатывается на программу без LOD и затем на обычный blend (issue #329).",
+          "textEn": "On WebGL the NEREID mobile water programs use the deferred build instead of a blocking link in Renderer3D::init; a failed build falls back to the program without LOD defines, then to the ordinary blend pipeline (issue #329)."
         }
       ]
     },
