@@ -5,7 +5,7 @@
     "tests/render/quake3_bsp_acceptance.py",
     "/Volumes/KINGSTON/AIVERSE-builds/render-capabilities-20261125/mac",
     "/Volumes/KINGSTON/AIVERSE-builds/render-capabilities-20261125/web-demo",
-    "/Users/aleksandrfeer/.codex/skills/playwright/scripts/playwright_cli.sh"
+    "$HOME/.codex/skills/playwright/scripts/playwright_cli.sh"
   ],
   "exit_code": 0,
   "log": "docs/evidence/quake3-bsp-native-mcp-webgl-20261125.log.txt",

@@ -8,7 +8,7 @@ focused native verification complete; broader release validation remains.
 - Branch: `feature/physical-sky-clouds`.
 - Base: `2f9c1b01ca07140dfecba2cf7d994881f1b5b5cf` (`feature/studio-html5`).
 - Implementation: `64bb182bab3d485ddc3988d0fa7eca6ad53dbbf7`.
-- Worktree: `/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/physical-sky-clouds`.
+- Worktree: `$HOME/Projects/AIVERSE/.worktrees/physical-sky-clouds`.
 - Source checkout's untracked Studio node_modules/lock/build-info preserved.
 - No push, PR, CI run or merge performed. CI URL/status: none / NOT RUN.
 
@@ -211,7 +211,7 @@ this stage's deterministic simulation and transient-render ownership boundary.
 
 Implementation commit: `ed9d9a6b0a7d6fc4458a41e3bae01400851f36cf`.
 Branch: `feature/physical-sky-clouds`; isolated worktree
-`/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/physical-sky-clouds`.
+`$HOME/Projects/AIVERSE/.worktrees/physical-sky-clouds`.
 User requested volumetric fog authored by radius or OBB and revealed at runtime.
 
 ### Changes and contracts

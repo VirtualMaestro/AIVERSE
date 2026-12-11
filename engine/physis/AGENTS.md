@@ -904,7 +904,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   headless C++ build succeeded, then all six native CTests PASS
   (`0 failed out of 6`, total 2.99 seconds). Runner summary:
   `PHYSIS validation PASS`, report
-  `/Users/aleksandrfeer/Projects/AIVERSE/build/physis-validation-integration/physis-reports/20261119-102507-474`.
+  `$HOME/Projects/AIVERSE/build/physis-validation-integration/physis-reports/20261119-102507-474`.
 - This is verified test output supplied by the user, not a local
   test executed by this agent. Full PHYSIS/Box3D/Editor/Windows/CI
   suites are still **NOT RUN/NOT CONFIRMED**. PR #25 stays Draft.
@@ -952,7 +952,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
 
 - After Stage 66's Q47.16 gravity force test correction (`2dda8ccfa242b14b327a01a0cd7ea7ca16ea4d90`), the user reran the native `tools/physis-validate-native.sh --full --jobs 4` on macOS.
 - **ACTUAL USER-REPORTED PASS:** CTest **24/24 passed, 0 failed**, 10.51 seconds; PHYSIS validation PASS. The previous sole failure `physis_forces` is therefore resolved. PHYSIS/Box3D, integration, networking, persistence, security and headless editor-tagged tests passed in this runner.
-- Report: `/Users/aleksandrfeer/Projects/AIVERSE/build/physis-validation-full/physis-reports/20261119-105206-10283`.
+- Report: `$HOME/Projects/AIVERSE/build/physis-validation-full/physis-reports/20261119-105206-10283`.
 - This result does **not** include the separate `physis_authoring` and `physis_field_authoring` CTests: in CMake both require `aiverse_editor_core`, which is enabled by `AIVERSE_BUILD_EDITOR` or `AIVERSE_BUILD_TOOLS`.
 - Next validation on macOS, using a separate build directory with editor-core enabled (tools ON, GUI editor OFF):
 ```sh

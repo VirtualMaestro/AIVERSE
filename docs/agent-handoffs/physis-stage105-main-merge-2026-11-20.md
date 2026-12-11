@@ -26,7 +26,7 @@ Prior to merging, the user posted successful full AIVERSE native results for the
 - **31 / 31 PHYSIS-labelled tests PASS**.
 - Combined runner reported real PHYSIS/TerraWeave/Box3D acceptance PASS.
 - CTest wall time 897.65 sec.
-- Mac Studio logs: `/Users/aleksandrfeer/Projects/AIVERSE-physis-terra-final/build/physis-terraweave-onepass/onepass-reports/20261119-211328-60432`.
+- Mac Studio logs: `$HOME/Projects/AIVERSE-physis-terra-final/build/physis-terraweave-onepass/onepass-reports/20261119-211328-60432`.
 
 The additional Stage104 and this Stage105 documents are documentation-only. **No additional native post-merge CTest** was run, and no new source-level change or runtime implementation is claimed by this handoff.
 

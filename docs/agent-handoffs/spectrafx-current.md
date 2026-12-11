@@ -847,7 +847,7 @@ do not merely state that tests were scheduled.
 ## Sync source
 
 ```bash
-cd /Users/aleksandrfeer/Projects/AIVERSE
+cd $HOME/Projects/AIVERSE
 git fetch origin
 git switch feature/spectrafx-generic-cue-queue
 git pull --ff-only origin feature/spectrafx-generic-cue-queue

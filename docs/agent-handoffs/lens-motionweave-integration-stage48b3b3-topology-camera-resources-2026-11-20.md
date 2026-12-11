@@ -36,7 +36,7 @@ the authorized retry succeeded. No build has run on the internal drive.
 All builds, intermediates, compiler caches, temporary compiler files and
 logs MUST be under `/Volumes/KINGSTON/AIVERSE-builds/lens-completion` per
 current user instruction. Directory exists; disk had about 746 GiB free.
-Source worktree: `/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/lens-completion`.
+Source worktree: `$HOME/Projects/AIVERSE/.worktrees/lens-completion`.
 
 ## Remaining work
 

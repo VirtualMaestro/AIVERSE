@@ -51,7 +51,7 @@ and shader-output operations were moved there. Do not resume local builds.
 ## Build storage (persistent user requirement)
 
 Source worktree stays:
-`/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/physical-sky-clouds`.
+`$HOME/Projects/AIVERSE/.worktrees/physical-sky-clouds`.
 Build root: `/Volumes/KINGSTON/AIVERSE-builds/physical-sky-clouds/sky`.
 Set `TMPDIR=/Volumes/KINGSTON/AIVERSE-builds/physical-sky-clouds/tmp` and
 `CLANG_MODULE_CACHE_PATH=/Volumes/KINGSTON/AIVERSE-builds/physical-sky-clouds/modules`.

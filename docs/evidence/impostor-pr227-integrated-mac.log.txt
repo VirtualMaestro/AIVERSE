@@ -19,7 +19,7 @@ test 31
 test 267
     Start 267: modeling_volume_csg
 
-267: Test command: /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12 "/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/forest-impostor-contour/tests/modeling/volume_csg.py" "/Volumes/KINGSTON/AIVERSE-builds/forest-impostor-contour/mac/aiverse_modeling"
+267: Test command: /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12 "$HOME/Projects/AIVERSE/.worktrees/forest-impostor-contour/tests/modeling/volume_csg.py" "/Volumes/KINGSTON/AIVERSE-builds/forest-impostor-contour/mac/aiverse_modeling"
 267: Working Directory: /Volumes/KINGSTON/AIVERSE-builds/forest-impostor-contour/mac
 267: Test timeout computed to be: 10000000
 267: PASS: reopened source, 7662 -> 7736 triangles after bore edit, GLB changed, rejected invalid revision/cycle, undo restored identical GLB

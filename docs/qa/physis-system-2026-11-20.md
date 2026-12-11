@@ -1,7 +1,7 @@
 # PHYSIS — full subsystem QA, 2026-11-20
 
 Tested source: `1dc657128d6ae04a6e65b3e5265b1b6a1306dc59` (origin/main snapshot).
-Source worktree: `/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/physis-system-qa`.
+Source worktree: `$HOME/Projects/AIVERSE/.worktrees/physis-system-qa`.
 Branch: `codex/physis-system-qa`. Product source unchanged.
 Build, logs, TMPDIR and CLANG_MODULE_CACHE_PATH: `/Volumes/KINGSTON/AIVERSE-builds/physis-system-qa/`.
 Debug, AppleClang 17, macOS. Physics, tests, tools and editor enabled.

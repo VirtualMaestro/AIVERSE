@@ -840,7 +840,7 @@ ctest --test-dir build/enhanced-input --output-on-failure -R '^library_enhanced_
 
 ### Stage 57 — local macOS verification reported by user (2026-11-18)
 
-**Actual user-provided evidence:** After the Clang range-for correction, the user pasted the result of `ctest --test-dir build/enhanced-input --output-on-failure -R '^library_enhanced_(input|rts_input)'` from `/Users/aleksandrfeer/Projects/AIVERSE/build/enhanced-input`:
+**Actual user-provided evidence:** After the Clang range-for correction, the user pasted the result of `ctest --test-dir build/enhanced-input --output-on-failure -R '^library_enhanced_(input|rts_input)'` from `$HOME/Projects/AIVERSE/build/enhanced-input`:
 
 | Test | Result | Duration |
 | --- | --- | --- |

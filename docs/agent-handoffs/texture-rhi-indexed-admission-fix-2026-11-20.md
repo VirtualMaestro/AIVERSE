@@ -22,7 +22,7 @@ Docs and Texture RHI skill describe this supported fallback.
 
 All builds, reports, temp files and module/Python caches are on KINGSTON.
 Build root: `/Volumes/KINGSTON/AIVERSE-builds/texture-completion/Debug`.
-Source: `/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/texture-completion`.
+Source: `$HOME/Projects/AIVERSE/.worktrees/texture-completion`.
 Environment: `TMPDIR=<build>/tmp`,
 `CLANG_MODULE_CACHE_PATH=<build>/module-cache`,
 `PYTHONPYCACHEPREFIX=<build>/python-cache`.

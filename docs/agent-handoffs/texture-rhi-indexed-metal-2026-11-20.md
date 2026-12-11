@@ -19,7 +19,7 @@ changed. No full Renderer3D indexed sampling or performance certification.
 
 All new build outputs, module cache, fixture temporary files and reports are
 on KINGSTON. Source worktree is local at
-`/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/texture-completion`.
+`$HOME/Projects/AIVERSE/.worktrees/texture-completion`.
 For both configure/build and test execution the environment was:
 
 ```

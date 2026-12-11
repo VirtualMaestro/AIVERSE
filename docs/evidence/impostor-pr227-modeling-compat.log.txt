@@ -11,7 +11,7 @@ Checking test dependency graph end
 test 266
     Start 266: modeling_volume_csg
 
-266: Test command: /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12 "/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/forest-impostor-contour/tests/modeling/volume_csg.py" "/Volumes/KINGSTON/AIVERSE-builds/forest-impostor-contour/mac/aiverse_modeling"
+266: Test command: /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12 "$HOME/Projects/AIVERSE/.worktrees/forest-impostor-contour/tests/modeling/volume_csg.py" "/Volumes/KINGSTON/AIVERSE-builds/forest-impostor-contour/mac/aiverse_modeling"
 266: Working Directory: /Volumes/KINGSTON/AIVERSE-builds/forest-impostor-contour/mac
 266: Test timeout computed to be: 10000000
 266: PASS: reopened source, 7662 -> 7736 triangles after bore edit, GLB changed, rejected invalid revision/cycle, undo restored identical GLB

@@ -10,7 +10,7 @@ The owner explicitly requested ALL builds on KINGSTON during this stage.
 Continue using `/Volumes/KINGSTON/AIVERSE/Builds/.temp/lighting-completion-20261120/build`.
 Set TMPDIR to the sibling `tmp` directory for compiler scratch. Logs live in
 the sibling `logs` directory. Do not create subsequent builds on the internal disk.
-Worktree/source remains `/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/lighting-completion`.
+Worktree/source remains `$HOME/Projects/AIVERSE/.worktrees/lighting-completion`.
 
 The earlier `/private/tmp/aiverse-lighting-completion` build was moved to
 `/Volumes/KINGSTON/AIVERSE/Builds/.temp/lighting-completion-20261120/previous-internal-build`

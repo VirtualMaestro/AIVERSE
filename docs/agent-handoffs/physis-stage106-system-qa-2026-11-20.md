@@ -20,7 +20,7 @@ continuation link in Stage105. No unverified code fix is claimed.
 
 All products, logs, compiler TMPDIR/module cache and temporary reproduction
 are under `/Volumes/KINGSTON/AIVERSE-builds/physis-system-qa`.
-Source checkout: `/Users/aleksandrfeer/Projects/AIVERSE/.worktrees/physis-system-qa`.
+Source checkout: `$HOME/Projects/AIVERSE/.worktrees/physis-system-qa`.
 Platform: macOS 15.6 arm64 host, AppleClang 17; CMake emitted x86_64 binaries
 executed through Rosetta. Debug with assertions enabled.
 
