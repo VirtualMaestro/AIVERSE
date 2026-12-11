@@ -2397,6 +2397,14 @@
       },
       "api_paths": []
     },
+    "gamecore-view-modules": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "gamecore-view-modules"
+      },
+      "api_paths": []
+    },
     "windows-build-pdb-server-idle": {
       "requires": [],
       "roadmap": {
