@@ -82,7 +82,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Not built yet; see the handoff.",
+      "note": "Windows MSVC only; web, macOS, Linux and Android not run yet.",
       "evidence": [
         "docs/agent-handoffs/gamecore-view-modules-initial.md"
       ]
@@ -106,7 +106,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Evidence cases added in tests/build/progression_module_evidence.cpp; not run yet.",
+      "note": "Evidence test PASS (MSVC /W4 /WX); aiverse_tests passed on Windows MSVC Debug; packaged client links with each module OFF and ON. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/gamecore-view-modules-initial.md"
       ]

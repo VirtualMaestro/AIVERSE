@@ -37,13 +37,24 @@ follow-up commit after it (see `git log`): stub shadow-source equivalence, gener
 
 ## Verification
 
-Not built or run yet. Required: the evidence test, a packaged client configure/build with each module OFF and ON
-(once with actor systems ON so `apps/actor/client.cpp` links the road stub), `aiversebuild --check-engine-modules`
-on a project with and without the data, the web size measurement per module, and the normal test build (both ON).
-Ran without building: `tools/agents/check_feature.py` (0 errors), `tools/layers/check_layers.py` (OK),
-`tools/view/check_view_dependencies.py` (OK), `tools/genre/check_engine_genre_free.py` (no hit in changed files;
-two existing render header hits are on the base too).
+Windows, MSVC 2022 (Debug), at aeb2a0399f; no fix was needed:
+
+- Evidence test: `cl /std:c++20 /EHsc /W4 /WX` of `tests/build/progression_module_evidence.cpp engine/data/Json.cpp
+  engine/core/Fixed.cpp`: PASS (`... driving, roads and 2d-view module evidence`).
+- Preset `windows-msvc` (tests ON, both modules ON): targets `aiversebuild aiverse_game_view aiverse_client
+  aiverse_tests` built; `ctest -R ^aiverse_tests$`: passed (606 s).
+- Packaged client tree (editor, tests, headless, server, HTML5 Studio, tools OFF; actor systems ON, so
+  `apps/actor/client.cpp` is compiled), target `aiverse_client`: roads OFF, 2d-view OFF, both OFF and both ON all link.
+- `aiversebuild --target web --check-engine-modules` with `["auto"]`: road_race template selects `roads` (not
+  `2d-view`), tiles2d template selects `2d-view` (not `roads`), skirmish selects neither; road_race with an older
+  explicit list without `roads` keeps `roads`.
+- Also run: `tools/agents/check_feature.py` (0 errors), `tools/layers/check_layers.py` (OK),
+  `tools/view/check_view_dependencies.py` (OK), `tools/genre/check_engine_genre_free.py` (no hit in changed files;
+  two existing render header hits are on the base too).
+
+Not run: web builds and size measurement, a packaged client started on a map with roads or sprites without the
+module, macOS, Linux, Android.
 
 ## Next step
 
-Build and run the checks above, record sizes in the PR.
+Web size per module (roads-off, 2d-view-off), then the PR with the measurements.
