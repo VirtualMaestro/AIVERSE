@@ -23,9 +23,11 @@ Deeper cause, traced step by step: both calls enter rect 104 `[20.0..20.5]x[31.5
 - MSVC 19.44 by hand, Debug and Release: `nav_corridor` passes (708 reached, 1670 blocked).
 - GLSL: the Ray, Smooth and Steer kernels from `gpu_corridor_detail::sources()` compile with the vendored glslang to SPIR-V (Vulkan 1.1) and as GLES 3.1 after `makeGlesComputeSource`. A copy with a broken `rayWalk` call fails, so the check sees the new line.
 
+- GPU: `nav_gpu_vulkan` (lavapipe) and `nav_gpu_gles` (Mesa) run on Linux x64 gcc in fork CI on the software drivers, https://github.com/VirtualMaestro/AIVERSE/actions/runs/48740951092: corridor parity PASS with the same numbers as main (425 reached, 200 smoothed paths, 2994 points).
+
 ## Not run
 
-`nav_gpu_vulkan`, `nav_gpu_gles`, `nav_gpu_metal` (not built in fork CI; Metal source not compiled), macOS, MinGW.
+`nav_gpu_metal` (Metal source not compiled), macOS, MinGW.
 
 ## Next step
 

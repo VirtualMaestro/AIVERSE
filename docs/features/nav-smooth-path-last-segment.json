@@ -73,7 +73,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux gcc, clang and arm64 in fork CI; Windows MSVC by hand. macOS, Metal and the GPU runners not run; see the handoff.",
+      "note": "Linux gcc, clang and arm64 in fork CI; Windows MSVC by hand. nav_gpu_vulkan and nav_gpu_gles on Linux software drivers in fork CI. macOS and Metal not run; see the handoff.",
       "evidence": [
         "docs/agent-handoffs/nav-smooth-path-last-segment-initial.md"
       ]
@@ -97,7 +97,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "nav_corridor run in fork CI on Linux x64 gcc, Linux x64 clang and Linux arm64 gcc, and built and run by hand with MSVC Debug and Release. The GLSL of the three corridor kernels was compiled with the vendored glslang (Vulkan SPIR-V and the GLES 3.1 rewrite); the GPU tests themselves were not run. No test report file is recorded.",
+      "note": "nav_corridor run in fork CI on Linux x64 gcc, Linux x64 clang and Linux arm64 gcc, and built and run by hand with MSVC Debug and Release. The GLSL of the three corridor kernels was compiled with the vendored glslang (Vulkan SPIR-V and the GLES 3.1 rewrite); nav_gpu_vulkan (lavapipe) and nav_gpu_gles (Mesa) ran in fork CI on Linux x64 gcc with corridor parity passing. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/nav-smooth-path-last-segment-initial.md"
       ]
