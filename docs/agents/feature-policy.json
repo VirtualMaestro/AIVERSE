@@ -1,6 +1,17 @@
 {
   "schema": 1,
   "features": {
+    "protected-build": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "protected-build"
+      },
+      "api_paths": [
+        "engine/pack/PackCrypto.h",
+        "engine/pack/Pack.h"
+      ]
+    },
     "virtual-sun-shadow-maps": {
       "requires": [],
       "roadmap": {

@@ -99,15 +99,23 @@ uint64_t hashBytes(const void* data, size_t n) {
 }
 
 std::unique_ptr<Pack> Pack::openFile(const std::string& path, std::string* error) {
+    return openFile(path, nullptr, error);
+}
+
+std::unique_ptr<Pack> Pack::openFile(const std::string& path, const Key* key, std::string* error) {
     auto src = openFileSource(path);
     if (!src) { fail(error, "cannot open " + path); return nullptr; }
-    auto p = open(std::move(src), error);
+    auto p = open(std::move(src), key, error);
     if (p) p->setName(path);
     else if (error) *error = path + ": " + *error;
     return p;
 }
 
 std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error) {
+    return open(std::move(src), nullptr, error);
+}
+
+std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, std::string* error) {
     if (!src) { fail(error, "no source"); return nullptr; }
     uint8_t h[kHeaderSize];
     if (src->size() < kHeaderSize || !src->read(0, h, kHeaderSize)) { fail(error, "file too small for a pack header"); return nullptr; }
@@ -148,7 +156,14 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error
         if (po > strSize || pl > strSize - po) { fail(error, "corrupt TOC (path out of range)"); return nullptr; }
         if (e.chunk == 0 && (e.offset > total || e.storedSize > total - e.offset)) { fail(error, "truncated pack (entry data out of range)"); return nullptr; }
         if (e.codec != Codec::Stored && e.codec != Codec::Zstd) { fail(error, "unknown codec " + std::to_string(int(e.codec))); return nullptr; }
-        if (e.codec == Codec::Stored ? e.storedSize != e.rawSize : !zstdCanHold(e.rawSize, e.storedSize)) { fail(error, "corrupt entry size"); return nullptr; }
+        if (flags & kFlagEncrypted) {
+            // Sealed payload: on-disk storedSize = inner stored size + MAC. Validate the inner size.
+            if (e.storedSize < kPackMacSize) { fail(error, "corrupt entry size"); return nullptr; }
+            uint64_t inner = e.storedSize - kPackMacSize;
+            if (e.codec == Codec::Stored ? inner != e.rawSize : !zstdCanHold(e.rawSize, inner)) { fail(error, "corrupt entry size"); return nullptr; }
+        } else if (e.codec == Codec::Stored ? e.storedSize != e.rawSize : !zstdCanHold(e.rawSize, e.storedSize)) {
+            fail(error, "corrupt entry size"); return nullptr;
+        }
         e.path = std::string_view(p->toc_.data() + strBase + po, pl);
         if (!p->entries_.empty() && !(p->entries_.back().path < e.path)) { fail(error, "corrupt TOC (paths not sorted)"); return nullptr; }
         p->entries_.push_back(e);
@@ -184,6 +199,7 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error
     }
     p->contentHash_ = rd64(h + 48);
     p->flags_ = flags;
+    if (key) { p->key_ = *key; p->hasKey_ = true; }
     p->src_ = std::move(src);
     return p;
 }
@@ -231,19 +247,41 @@ bool Pack::read(const Entry& e, std::string& out, bool verify) {
     }
     std::string data(size_t(e.rawSize), '\0');
     const uint8_t* m = src->mapped();
+    const bool enc = (flags_ & kFlagEncrypted) != 0;
+    if (enc && !hasKey_) return failRead("encrypted pack opened without a key");
+    // When encrypted, the on-disk storedSize bytes are the sealed payload. Decrypt them into
+    // `plain` first; the codec then applies to the decrypted inner bytes.
+    std::string plain;
+    const void* inner = nullptr;
+    size_t innerLen = 0;
+    if (enc) {
+        std::string sealed(size_t(e.storedSize), '\0');
+        if (m) std::memcpy(sealed.data(), m + e.offset, sealed.size());
+        else if (!src->read(e.offset, sealed.data(), sealed.size())) return failRead("read error");
+        auto nonce = deriveNonce(contentHash_, e.chunk, e.offset);
+        if (!openBytes(key_, nonce, sealed, plain)) return failRead("cannot decrypt (wrong key or corrupt data)");
+        inner = plain.data();
+        innerLen = plain.size();
+    }
     if (e.codec == Codec::Stored) {
-        if (m) std::memcpy(data.data(), m + e.offset, data.size());
+        if (enc) {
+            if (innerLen != e.rawSize) return failRead("corrupt data (bad plaintext size)");
+            std::memcpy(data.data(), inner, data.size());
+        } else if (m) std::memcpy(data.data(), m + e.offset, data.size());
         else if (!src->read(e.offset, data.data(), data.size())) return failRead("read error");
     } else {
         const void* in = nullptr;
-        if (m) in = m + e.offset;
+        size_t inLen = 0;
+        if (enc) { in = inner; inLen = innerLen; }
+        else if (m) { in = m + e.offset; inLen = size_t(e.storedSize); }
         else {
             staging_.resize(size_t(e.storedSize));
             if (!src->read(e.offset, staging_.data(), staging_.size())) return failRead("read error");
             in = staging_.data();
+            inLen = staging_.size();
         }
         if (!dctx_) dctx_ = ZSTD_createDCtx();
-        size_t r = ZSTD_decompressDCtx(static_cast<ZSTD_DCtx*>(dctx_), data.data(), data.size(), in, size_t(e.storedSize));
+        size_t r = ZSTD_decompressDCtx(static_cast<ZSTD_DCtx*>(dctx_), data.data(), data.size(), in, inLen);
         if (staging_.capacity() > (size_t(4) << 20)) std::string().swap(staging_); // don't pin big buffers
         if (ZSTD_isError(r) || r != e.rawSize) return failRead("corrupt data (decompression failed)");
     }

@@ -4893,6 +4893,16 @@
       ],
       "roadmap": [
         {
+          "id": "protected-build",
+          "status": "in-progress",
+          "target": null,
+          "date": "2026-12-11",
+          "title": "Защищённая сборка: шифрование ресурсов",
+          "titleEn": "Protected build: resource encryption",
+          "text": "Опциональный защищённый билд поднимает стоимость ИИ-распаковки и копирования игры. Первый слой: шифрованный кодек в контейнере .rpak — ресурсы шифруются при упаковке (XChaCha20-Poly1305) и расшифровываются в память по требованию; пак не хранит ключ. Защита выключена по умолчанию.",
+          "textEn": "An optional protected build raises the cost of AI-assisted unpacking and copying. First layer: an encrypted codec in the .rpak container — assets are sealed at pack time (XChaCha20-Poly1305) and decrypted into memory on demand; the pack stores no key. Off by default."
+        },
+        {
           "id": "msvc-interest-iterator",
           "status": "done",
           "date": "2026-12-10",
