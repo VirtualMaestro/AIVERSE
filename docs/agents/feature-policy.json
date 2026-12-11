@@ -2492,6 +2492,14 @@
         "id": "studio-close-during-build"
       },
       "api_paths": []
+    },
+    "web-shader-warmup-option": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-shader-warmup-option"
+      },
+      "api_paths": []
     }
   },
   "claims": []
