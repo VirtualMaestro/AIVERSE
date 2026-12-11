@@ -51,8 +51,8 @@
       "id": "hospital-sdk",
       "title": "Hospital SDK",
       "repository": "https://github.com/chromealex/AIVERSE-SDK-Hospital",
-      "logo": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Hospital/v0.1.0/docs/brand/icon-on-light.svg",
-      "logo-dark": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Hospital/v0.1.0/docs/brand/icon-on-dark.svg",
+      "logo": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Hospital/v0.2.0/docs/brand/icon-on-light.svg",
+      "logo-dark": "https://raw.githubusercontent.com/chromealex/AIVERSE-SDK-Hospital/v0.2.0/docs/brand/icon-on-dark.svg",
       "status": "released",
       "summary": {
         "en": "A hospital digital twin for simulating ward calls, equipment tracking and shift handovers.",
@@ -66,15 +66,15 @@
         "zh-CN": "医院数字孪生，用于模拟病房呼叫、设备移动和交接班。"
       },
       "note": {
-        "en": "Preview 0.1.0 · Fictional data only, not a medical device. Requires Medical SDK 1.5.3 and a Studio build with the dependent plugin host. Python 3.9+. The Mac package is not notarized.",
-        "ru": "Предварительная версия 0.1.0 · Только вымышленные данные, не медицинское изделие. Нужны Medical SDK 1.5.3 и сборка Studio с поддержкой зависимых плагинов. Python 3.9+. Пакет для Mac без нотариализации.",
-        "de": "Vorschau 0.1.0 · Nur fiktive Daten, kein Medizinprodukt. Erfordert Medical SDK 1.5.3 und einen Studio-Build mit Host für abhängige Plugins. Python 3.9+. Das Mac-Paket ist nicht notarisiert.",
-        "es": "Vista previa 0.1.0 · Solo datos ficticios, no es un producto sanitario. Requiere Medical SDK 1.5.3 y una versión de Studio con soporte de plugins dependientes. Python 3.9+. El paquete para Mac no está notarizado.",
-        "fr": "Préversion 0.1.0 · Données fictives uniquement, pas un dispositif médical. Nécessite Medical SDK 1.5.3 et une version de Studio prenant en charge les plugins dépendants. Python 3.9+. Le paquet Mac n’est pas notarié.",
-        "pt-BR": "Prévia 0.1.0 · Apenas dados fictícios, não é um dispositivo médico. Requer o Medical SDK 1.5.3 e uma versão do Studio com suporte a plugins dependentes. Python 3.9+. O pacote para Mac não foi notarizado.",
-        "ja": "プレビュー 0.1.0 · 架空のデータ専用で、医療機器ではありません。Medical SDK 1.5.3 と依存プラグインに対応した Studio ビルドが必要です。Python 3.9+。Mac 版は公証されていません。",
-        "ko": "프리뷰 0.1.0 · 가상 데이터 전용이며 의료기기가 아닙니다. Medical SDK 1.5.3과 종속 플러그인을 지원하는 Studio 빌드가 필요합니다. Python 3.9+. Mac 패키지는 공증을 받지 않았습니다.",
-        "zh-CN": "预览版 0.1.0 · 仅使用虚构数据，不是医疗器械。需要 Medical SDK 1.5.3 和支持依赖插件的 Studio 版本。Python 3.9+。Mac 软件包未经 Apple 公证。"
+        "en": "Preview 0.2.0 · Fictional data only, not a medical device. Requires Medical SDK 1.5.3 and a Studio build with the dependent plugin host. Python 3.9+. The Mac package is not notarized.",
+        "ru": "Предварительная версия 0.2.0 · Только вымышленные данные, не медицинское изделие. Нужны Medical SDK 1.5.3 и сборка Studio с поддержкой зависимых плагинов. Python 3.9+. Пакет для Mac без нотариализации.",
+        "de": "Vorschau 0.2.0 · Nur fiktive Daten, kein Medizinprodukt. Erfordert Medical SDK 1.5.3 und einen Studio-Build mit Host für abhängige Plugins. Python 3.9+. Das Mac-Paket ist nicht notarisiert.",
+        "es": "Vista previa 0.2.0 · Solo datos ficticios, no es un producto sanitario. Requiere Medical SDK 1.5.3 y una versión de Studio con soporte de plugins dependientes. Python 3.9+. El paquete para Mac no está notarizado.",
+        "fr": "Préversion 0.2.0 · Données fictives uniquement, pas un dispositif médical. Nécessite Medical SDK 1.5.3 et une version de Studio prenant en charge les plugins dépendants. Python 3.9+. Le paquet Mac n’est pas notarié.",
+        "pt-BR": "Prévia 0.2.0 · Apenas dados fictícios, não é um dispositivo médico. Requer o Medical SDK 1.5.3 e uma versão do Studio com suporte a plugins dependentes. Python 3.9+. O pacote para Mac não foi notarizado.",
+        "ja": "プレビュー 0.2.0 · 架空のデータ専用で、医療機器ではありません。Medical SDK 1.5.3 と依存プラグインに対応した Studio ビルドが必要です。Python 3.9+。Mac 版は公証されていません。",
+        "ko": "프리뷰 0.2.0 · 가상 데이터 전용이며 의료기기가 아닙니다. Medical SDK 1.5.3과 종속 플러그인을 지원하는 Studio 빌드가 필요합니다. Python 3.9+. Mac 패키지는 공증을 받지 않았습니다.",
+        "zh-CN": "预览版 0.2.0 · 仅使用虚构数据，不是医疗器械。需要 Medical SDK 1.5.3 和支持依赖插件的 Studio 版本。Python 3.9+。Mac 软件包未经 Apple 公证。"
       },
       "requires": [
         "medical-sdk"
@@ -83,12 +83,12 @@
         {
           "platform": "macOS · Apple Silicon",
           "target": "darwin-arm64",
-          "version": "0.1.0",
+          "version": "0.2.0",
           "archive": "HospitalSDK-macOS-arm64.zip",
-          "size": 2029697,
-          "sha256": "ede1f6fd9bc798ac729aea31151342f4f93dc835fd9d784ebb5eabbf7ce9066d",
-          "release": "https://github.com/chromealex/AIVERSE-SDK-Hospital/releases/tag/v0.1.0",
-          "url": "https://github.com/chromealex/AIVERSE-SDK-Hospital/releases/download/v0.1.0/HospitalSDK-macOS-arm64.zip"
+          "size": 2802815,
+          "sha256": "e2d419e05dd0a6bcb9ebd8564b100cf64dc252a9f56a1f7ea0bdbb1615c70aba",
+          "release": "https://github.com/chromealex/AIVERSE-SDK-Hospital/releases/tag/v0.2.0",
+          "url": "https://github.com/chromealex/AIVERSE-SDK-Hospital/releases/download/v0.2.0/HospitalSDK-macOS-arm64.zip"
         }
       ]
     },
