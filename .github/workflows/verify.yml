@@ -14,6 +14,7 @@ on:
       ctest:     { description: 'CTest -R regex (empty = all non-GPU tests)', default: '' }
       bots:      { description: 'Run headless bot matches (headless-checksums.sh)', type: boolean, default: false }
       gdb:       { description: 'Linux: rerun each failed test under gdb and print backtraces', type: boolean, default: false }
+      gpu:       { description: 'Linux: also run GPU-labelled tests (software Vulkan lavapipe, Mesa GLES)', type: boolean, default: false }
       cmake:     { description: 'Extra CMake -D arguments for linux, mingw, web and android configure (e.g. -DAIVERSE_CLIENT_WITH_FX=OFF)', default: '' }
       emsdk:     { description: 'Emscripten version for the web job', default: '3.1.74' }
       merge:     { description: 'Fork branches merged into ref before building, space separated (unmerged fixes it depends on)', default: '' }
@@ -140,6 +141,7 @@ jobs:
           # (run 48244953694). lavapipe JIT frames symbolize as libLLVM, so LLVM is listed too.
           printf '%s\n' 'race:libvulkan_lvp' 'race:libgallium' 'race:libLLVM' 'deadlock:libLLVM' 'deadlock:libvulkan_lvp' 'deadlock:libgallium' > "$RUNNER_TEMP/tsan.supp"
           export TSAN_OPTIONS="$TSAN_OPTIONS:suppressions=$RUNNER_TEMP/tsan.supp"
+          [ "${{ inputs.gpu }}" = "true" ] && CTEST_GPU_LABELS="^(METAL|Metal|MetalGPU)$"   # GPU tests on the software drivers
           J=4; [ "$SANITIZE" = thread ] && J=2   # TSan + software GPU at -j4 ended in exit 143 (run 48244953694); suspected out of memory, -j2 run passed
           xvfb-run -a ctest --test-dir build/linux-release --output-on-failure -j$J -LE "$CTEST_GPU_LABELS" ${CTEST_RE:+-R "$CTEST_RE"} && exit 0
           status=$?
