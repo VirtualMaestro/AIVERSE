@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "client-markup-camera-release": {"requires": [], "roadmap": {"system": "build", "id": "client-markup-camera-release"}, "api_paths": []},
     "virtual-sun-shadow-maps": {
       "requires": [],
       "roadmap": {
