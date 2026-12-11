@@ -2387,6 +2387,14 @@
         "id": "nav-werror-vialink"
       },
       "api_paths": []
+    },
+    "nav-raycast-corner-exit": {
+      "requires": [],
+      "roadmap": {
+        "system": "navigation",
+        "id": "nav-raycast-corner-exit"
+      },
+      "api_paths": []
     }
   },
   "claims": []

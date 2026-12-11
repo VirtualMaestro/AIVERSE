@@ -2471,6 +2471,16 @@
           "textEn": "A request queue with priorities, a search budget per frame and a path cache."
         },
         {
+          "id": "nav-raycast-corner-exit",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "NAV raycast проходит через углы прямоугольников",
+          "titleEn": "NAV raycast passes rectangle corners",
+          "text": "Mesh::raycast округлял точку, где луч покидает прямоугольник. Если луч проходил точно через угол прямоугольника, округлённая точка могла оказаться на несколько единиц младшего разряда за концом портала, и луч останавливался, хотя путь лежит на навмеше. Теперь точка выхода прижимается к стороне, через которую луч выходит (CPU и GPU-версия). nav_corridor брал случайную стартовую точку в порядке, зависящем от компилятора; теперь порядок фиксирован.",
+          "textEn": "Mesh::raycast rounds the point where the walk leaves a rectangle. When a ray passes exactly through a rectangle corner, the rounded point could lie a few raw units past the portal end, and the walk stopped there although the ray stays on the mesh. The exit point is now clamped to the side it leaves through (CPU and GPU twin). nav_corridor drew its random start point in a compiler-dependent order; the order is now fixed."
+        },
+        {
           "id": "nav-werror-vialink",
           "status": "done",
           "date": "2026-12-11",
