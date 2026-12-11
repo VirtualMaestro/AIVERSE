@@ -169,7 +169,7 @@ struct Bench {
     bool sunVsmSubmitted=false;
     size_t sunVsmSourceInstances=0,sunVsmExpectedGeometryInstances=0;
     SunVsmWorldBounds sunVsmEnvelope{};
-    std::string sunVsmReason;
+    std::string sunVsmReason,sunVsmSourceRefusal;
     Prisma post;
     PrismaScreenLighting screen;
     SceneAssets additions;
@@ -1724,13 +1724,12 @@ struct Bench {
         });
     }
     bool sunVsmSourceEligible(const gfx::Device& device,bool terrainVisible,bool forLuma=false){
-        sunVsmSourceInstances=0;sunVsmEnvelope={};
+        sunVsmSourceInstances=0;sunVsmEnvelope={};sunVsmSourceRefusal="scene";
         if(!model||streaming.enabled||
            !mainNodeWorld.empty()||animatedGeometry.enabled||options.walk||
            !options.tourPath.empty()||options.previewSeconds>0||options.macroReview||
            config.has("streaming")||config.has("vivid")||
-           config.has("virtualTextures")||config.has("modelWindRig")||
-           config.has("macroMode")||config.has("materialGraphs")||
+           config.has("virtualTextures")||config.has("materialGraphs")||
            config.has("walk")||config.has("planarMirrors")||config.has("reflectionProbes")||
            config.has("nereidWater")||lodExhibit.enabled||report["assetWarnings"].size()!=0||
            model->geometry||model->bspVisibility||model->hasPortableImageAlias()||
@@ -1743,8 +1742,10 @@ struct Bench {
 #ifdef AIVERSE_BENCH_RANGE
         if(range.enabled)return false;
 #endif
+        sunVsmSourceRefusal="profile";
         if(options.profile=="low"||options.profile=="full"||(!forLuma&&luma.enabled)||dynamicGi.enabled||
            water.configuredSurfaces()!=0)return false;
+        sunVsmSourceRefusal="envelope";
         SunVsmEnvelopeBuilder proof;
         if(!proof.append({model->boundsMin,model->boundsMax})||
            !additions.appendSunVsmResidentBounds(proof,config["models"].size())||
@@ -1753,7 +1754,7 @@ struct Bench {
         if((config.has("terra")||terra.enabled)&&!terra.appendSunVsmResidentBounds(proof,terrainVisible,&device,renderer.sceneWind()))return false;
 #endif
         if(!proof.finish(sunVsmEnvelope)||proof.count()>kSunVsmMaxCasters)return false;
-        sunVsmSourceInstances=proof.count();return true;
+        sunVsmSourceInstances=proof.count();sunVsmSourceRefusal.clear();return true;
     }
     bool sunVsmDeviceEligible(const gfx::Device& d)const{
         const auto backend=d.info().backend;
@@ -1787,6 +1788,7 @@ struct Bench {
         j.set("pageJobs",Json::number(int64_t(sunVsm.pageJobs)));
         j.set("requestedSplit",Json::fromBool(sunVsm.split()));
         j.set("sourceInstances",Json::number(int64_t(sunVsmSourceInstances)));
+        if(!sunVsmSourceRefusal.empty())j.set("sourceRefusal",Json::string(sunVsmSourceRefusal));
         if(hasGeometryScene&&sunVsmSubmitted){
             j.set("geometryOriginalCaptureAttempts",Json::number(int64_t(geometryScene.stats().sunVsmOriginalInstances)));
             j.set("strataPortableSources",Json::number(int64_t(geometryScene.stats().strataPortableSources)));
@@ -2437,6 +2439,9 @@ struct Bench {
                 Json detail=Json::array();
                 for(auto n:tiers)detail.push(Json::number(int64_t(n)));
                 r.set("macroDetailDraws",detail); // base, macro1, macro2, macro3
+                Json refusals=Json::object();
+                for(const auto& [why,n]:renderer.macroRefusals())refusals.set(why,Json::number(int64_t(n)));
+                r.set("macroRefusals",refusals);
                 Json thin=Json::array(),granular=Json::array(),windTiers=Json::array();
                 for(auto n:renderer.macroThinDetailDraws())thin.push(Json::number(int64_t(n)));
                 for(auto n:renderer.macroGranularDetailDraws())granular.push(Json::number(int64_t(n)));

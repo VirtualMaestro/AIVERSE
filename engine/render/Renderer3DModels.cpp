@@ -650,19 +650,44 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // Ordinary forward GI + MACRO have disjoint bindings only when the
     // renderer can borrow U7 and tex14 for the atlas. VT, graphs, probes,
     // tile replay and external material capture keep their existing routes.
+    // Reflection probes take the first slot after MACRO tex13 and the GI
+    // atlas (modelMacroUsedTextureSlots), so they only need one more slot.
+    const int probeExtraSlot=reflectionProbesBound()?1:0;
+    // Thin-subsurface foliage keeps the previous GI+probe refusal: grass
+    // blades at MACRO1/2 under heavy overdraw tripled the museum frame
+    // (soil-daylight camera 3: 119 -> ~300 ms GPU) while ground materials
+    // cost little. Opaque ground/granular surfaces are admitted.
+    const bool thinFoliage=subsurfaceShaderActive(*it.mat)&&
+        effectiveSubsurface(*it.mat).mode==SubsurfaceMode::Thin;
     const bool macroGiCompatible=!dynamicGi||
-        (!reflectionProbesBound()&&dev_->maxFragmentTextureSlots()>=15&&!tileReplay);
+        (dev_->maxFragmentTextureSlots()>=15+probeExtraSlot&&!tileReplay&&
+         !(probeExtraSlot&&thinFoliage));
     // Only the engine-owned wind rig is vertex-only with a known identity
     // fragment output. Do not admit arbitrary graph code or debug graphs.
     // MACRO U6/tex13, wind tables tex14/15 and optional GI U7/tex16
     // are disjoint. The existing per-fragment metric checks reject locally
     // stretched/nonorthogonal charts; temporal/tile proof remains rigid-only.
     const bool macroWindCompatible=candidateGraph&&selectedGraph==wind::windRigGraph()&&
-        !availableVirtual&&!reflectionProbesBound()&&!gbufferMrt&&!tileReplay&&
-        dev_->maxFragmentTextureSlots()>=(dynamicGi?17:16);
+        !availableVirtual&&!gbufferMrt&&!tileReplay&&
+        dev_->maxFragmentTextureSlots()>=(dynamicGi?17:16)+probeExtraSlot;
     // Initial fused colour route: existing UVs and PBR lighting. It does NOT
     // change source geometry, point coverage or depth. U6 is free only in
     // these permutations; all other paths retain their original material.
+    // Diagnostic: first reason an authored MACRO material stays at base in
+    // the main pass. Counts only; never changes the route.
+    if(allowMacroAppearance&&phase==1&&geometryMainView_&&!auxiliaryModelPass_&&
+       it.mat->macro.mode!=macro::MaterialMode::Off){
+        const char* why=aoReplayExecuting_?"aoReplay":drawCallDebug_||studioDebugMode_?"debugView":
+            !normalMap?"noNormalMap":mask?"alphaMask":blend?"blend":lodFade?"lodFade":
+            (gpuInstances&&!macroGpuIcbMaterialEligible(it))?"gpuInstances":it.paletteMaterials?"palette":
+            (skinned||baked||morph)?"animated":it.vertexOverride.valid()?"vertexOverride":
+            (candidateGraph&&!macroWindCompatible)?"graph":availableVirtual?"virtualTexture":
+            !macroGiCompatible?"dynamicGi":environment?"environment":(materialCapture&&!checkedMacro)?"materialCapture":
+            !macroSubsurfaceCompatible?"subsurface":it.mat->shading!=ShadingModel::Pbr?"shading":
+            (it.mat->alpha!=AlphaMode::Opaque||it.mat->transparent)?"transparent":
+            !resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid()?"normalTexture":nullptr;
+        if(why)++macroRefusals_[why];
+    }
     const bool macroEligible=allowMacroAppearance && !aoReplayExecuting_ && phase==1 &&
         geometryMainView_&&(!auxiliaryModelPass_||checkedMacro)&&!drawCallDebug_&&studioDebugMode_==0&&
         normalMap&&!mask&&!blend&&!lodFade&&
@@ -703,11 +728,13 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool macroAnalytic=grainAllowed&&macroDepthEligible&&macro::analyticSurfaceEnabled(it.mat->macro);
     // Height uses spare tex13 only in the non-probe ordinary PBR permutation.
     // The existing Model owns and retires the image; no per-draw upload.
-    const bool macroHeight=heightAllowed&&macroDepthEligible&&!reflectionProbesBound()&&
-        dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots&&
+    const bool macroHeight=heightAllowed&&macroDepthEligible&&
+        dev_->maxFragmentTextureSlots()>=macro::heightReliefTextureSlots+probeExtraSlot&&
         macro::residentHeightReliefTexture(*dev_,*it.model,*it.mat).valid();
     uint8_t macroAppearance=macroHeight?(macroAnalytic?4:3):macroAnalytic?2:
         (colourAllowed&&macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
+    if(macroEligible&&!macroAppearance&&!tileReplay&&geometryMainView_&&!auxiliaryModelPass_)
+        ++macroRefusals_[!colourAllowed?"screenDetail":!macro::appearanceEnabled(it.mat->macro)?"appearanceDisabled":"other"];
     if(checkedMacro&&(!macroDepthEligible||macroAppearance!=uint8_t(forcedMacroMode)||
        graph||dynamicGi||it.particleSide||subsurfaceShaderActive(*it.mat)||it.mat->doubleSided||it.mat->coverageFringe))return {};
     if(tileReplay){
@@ -750,7 +777,8 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         modelError_="dynamic GI exceeds base PBR fragment texture budget";
         return {};
     }
-    const int usedTextureSlots=modelUsedTextureSlots(sampling,graph?graph->textures.size():0,shadow,dynamicGi,environment);
+    const int usedTextureSlots=std::max(modelUsedTextureSlots(sampling,graph?graph->textures.size():0,shadow,dynamicGi,environment),
+        modelMacroUsedTextureSlots(macroAppearance,macroGi,macroWind,graph?graph->textures.size():0));
     const int probeSlot=modelReflectionProbeSlot(usedTextureSlots,giPhase,shadow,materialCapture);
     // Only a single plain colour draw can prove that no fragment is discarded.
     // Mixed batches, auxiliary outputs and authored effects keep the general shader.
@@ -782,7 +810,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        tileReplay||checkedMacro||surfaceRay||(mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||
        !vsmGeometry||(it.displacedVertexSource&&!vsmWind)||it.gpuIndexed.valid()||
        it.gpuLodAvailable||(it.mat->shaderGraph&&!vsmWind)||materialPalette||materialCapture||gbufferMrt||
-       aoReplayExecuting_||it.gi||vtSampling||subsurface||macroAppearance||
+       aoReplayExecuting_||it.gi||vtSampling||subsurface||(macroAppearance&&localSurfaceReceiver)||
        macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
        it.mat->shading!=ShadingModel::Pbr||
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
@@ -4782,8 +4810,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     const bool residentReceiver=exactResidentReceiver||coarseResidentReceiver;
     // Obtain the baseline pipeline first. Optional compiler/pipeline
     // failure never replaces a valid ordinary draw with missing geometry.
+    // Ordinary main-pass MACRO appearance/relief receivers are admitted: the
+    // injector rewrites their refined-position shadow call. Tile replay,
+    // checked receivers, surface rays and slabs keep the conventional map.
     if(submit&&phase==1&&sunVsmColourResourcesCurrent()&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
-       !gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
+       !gpuInstances&&!instancePalette&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        (!it.model->hasPortableImageAlias()||residentReceiver)&&!it.materialRole&&!it.particleSide&&
        (it.rigid||it.sunVsmCertifiedVertexStream||it.sunVsmCertifiedShaderPose||it.sunVsmCertifiedWind)&&
@@ -4794,7 +4825,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         const auto savedError=modelError_;
         // Prefer the combined permutation, but keep the directional
         // receiver if the local permutation or packet cannot be consumed.
-        if(!residentReceiver&&(!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
+        if(!residentReceiver&&!macroApplied&&(!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
             const auto both=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
                 0,-1,screenDetail,nullptr,{},false,true,true);
             if(both.valid()&&dev_->setPipelineChecked(both)&&bindSunVsmReceiverTextures()&&bindLocalVsmSurfaceModel(true)){
@@ -4805,9 +4836,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             }
         }
         if(!virtualReceiver){
-            const auto candidate=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
+            // Same MACRO mode as the ordinary pipeline, or no VSM at all.
+            uint8_t vsmMacro=0;
+            const auto candidate=modelPipeline(it,phase,instanced,false,false,macroApplied!=0,&vsmMacro,analyticBatch,
                 0,-1,screenDetail,nullptr,{},false,true);
-            if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&bindSunVsmReceiverTextures()){
+            if(candidate.valid()&&vsmMacro==macroApplied&&dev_->setPipelineChecked(candidate)&&bindSunVsmReceiverTextures()){
                 ph=candidate;virtualReceiver=true;
             }else{
                 ++sunVsmLightingStats_.pipelineFallbacks;
@@ -4893,8 +4926,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if((phase==1||phase==2)&&reflectionProbesBound()){
         // Same slot rule as modelPipeline (one free slot after every other sampler of the permutation).
         const bool capture=lumaMaterialCapture_||lumaSurfaceCapture_;
-        const int used=modelUsedTextureSlots(sampling,activeGraph?activeGraph->textures.size():0,false,dynamicGi,
-                                             modelEnvironment_.valid());
+        const int used=std::max(modelUsedTextureSlots(sampling,activeGraph?activeGraph->textures.size():0,false,dynamicGi,
+                                             modelEnvironment_.valid()),
+            modelMacroUsedTextureSlots(macroApplied,dynamicGi&&macroApplied!=0,
+                macroApplied!=0&&activeGraph==wind::windRigGraph().get(),activeGraph?activeGraph->textures.size():0));
         const int slot=modelReflectionProbeSlot(used,true,false,capture);
         if(slot>=0)dev_->setTexture(slot,probeAtlas_);
     }
