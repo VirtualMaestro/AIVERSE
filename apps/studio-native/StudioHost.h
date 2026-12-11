@@ -84,6 +84,13 @@ public:
     virtual void runInBackground(std::function<void()> work, std::function<void()> thenOnMain) = 0;
     // Dialogs. Callbacks run on the main thread; an empty path / list means cancelled.
     virtual bool confirmDiscardChanges(const std::string& title, const std::string& message, const std::string& discardLabel) = 0;
+    // Modal choice between `actions` plus Cancel: the chosen index, or -1 for Cancel. The default offers only
+    // the first action (confirmDiscardChanges), so a platform without its own dialog stays safe.
+    virtual int chooseAction(const std::string& title, const std::string& message, const std::vector<std::string>& actions) {
+        return !actions.empty() && confirmDiscardChanges(title, message, actions.front()) ? 0 : -1;
+    }
+    // Ask the main window to close through the platform's normal path (which calls confirmWindowClose again).
+    virtual void requestClose() {}
     virtual void chooseProject(std::function<void(std::string)> done) = 0;
     virtual void dictationStarted() {}
     virtual void chooseFolder(const std::string& message, const std::string& startDir, std::function<void(std::string)> done) = 0;
@@ -172,6 +179,8 @@ public:
     void openProject(const std::string& path, int64_t requestId);
     // Before the main window closes or the app quits. False: keep it open.
     bool confirmClose();
+    // Closing the main window or quitting: asks about a running build first (issue #372), then confirmClose().
+    bool confirmWindowClose();
     void cancelWizardDictation() { wizardDictation_.cancel(); }
     void shutdown();
 
@@ -539,6 +548,7 @@ private:
     bool portJobActive_=false;
     std::string importedProject_;
     bool readyEmitted_ = false, projectLoading_ = false, loadingShown_ = false, surfaceSnap_ = false;
+    bool closeAfterBuild_ = false; // "Wait and close" (issue #372): close the window once the running build ends
     bool showSceneBake_=true;
     bool atlasPreviewBusy_=false;
     std::shared_ptr<StudioLightBakeFiles> bakeFiles_;

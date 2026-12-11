@@ -463,6 +463,15 @@ public:
         const std::wstring text = widen(message + "\n\nChoose Yes to " + discardLabel + ".");
         return MessageBoxW(main_, text.c_str(), widen(title).c_str(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
     }
+    // Up to two actions on Yes / No; Cancel is the default button.
+    int chooseAction(const std::string& title, const std::string& message, const std::vector<std::string>& actions) override {
+        if (actions.empty()) return -1;
+        if (actions.size() == 1) return confirmDiscardChanges(title, message, actions[0]) ? 0 : -1;
+        const std::wstring text = widen(message + "\n\nYes: " + actions[0] + "\nNo: " + actions[1] + "\nCancel: keep Studio open.");
+        const int r = MessageBoxW(main_, text.c_str(), widen(title).c_str(), MB_YESNOCANCEL | MB_ICONWARNING | MB_DEFBUTTON3);
+        return r == IDYES ? 0 : r == IDNO ? 1 : -1;
+    }
+    void requestClose() override { PostMessageW(main_, WM_CLOSE, 0, 0); }
     // Native dialogs run after the current bridge message returns (no re-entrant web messages during them).
     void chooseProject(std::function<void(std::string)> done) override {
         later([this, done = std::move(done)] { done(pickFolder(L"Open Project", {})); });
@@ -705,7 +714,7 @@ public:
             s->restoreFocus(h, s->focus_, s->controller_.p);
             return 0;
         case WM_CLOSE:
-            if (s->core_ && !s->core_->confirmClose()) return 0;
+            if (s->core_ && !s->core_->confirmWindowClose()) return 0;
             s->closeAllFloats(); // reparent Scene/Game back before the owned windows are destroyed
             DestroyWindow(h);
             return 0;

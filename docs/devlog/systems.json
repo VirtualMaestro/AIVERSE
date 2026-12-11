@@ -4621,6 +4621,16 @@
           "id": "modeling-volume-csg"
         },
         {
+          "id": "studio-close-during-build",
+          "status": "done",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Studio: закрытие во время сборки спрашивает, что делать со сборкой",
+          "titleEn": "Studio: closing during a build asks what to do with it",
+          "text": "Если идёт сборка, закрытие окна Studio предлагает «Дождаться и закрыть», «Остановить сборку и закрыть» или «Отмена». Раньше Studio молча висело до конца сборки (issue #372).",
+          "textEn": "While a build is running, closing the Studio window offers Wait and Close, Stop Build and Close, or Cancel. Before, Studio silently stayed alive until the build ended (issue #372)."
+        },
+        {
           "status": "in-progress",
           "title": "Импорт моделей Forma",
           "titleEn": "Forma model import",

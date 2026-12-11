@@ -306,7 +306,7 @@ int aiverseMain(int argc,char** argv) {
             if (event==WEBKIT_LOAD_FINISHED && gtk_main_level()>0) static_cast<GtkStudio*>(data)->host().webReady();
         }),&studio);
         g_signal_connect(window,"delete-event",G_CALLBACK(+[](GtkWidget*,GdkEvent*,gpointer data)->gboolean{
-            if (static_cast<GtkStudio*>(data)->host().confirmClose()) gtk_main_quit();
+            if (static_cast<GtkStudio*>(data)->host().confirmWindowClose()) gtk_main_quit();
             return TRUE;
         }),&studio);
         const auto timer=g_timeout_add(16,+[](gpointer data)->gboolean{

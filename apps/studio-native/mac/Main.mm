@@ -315,6 +315,18 @@ public:
         [alert addButtonWithTitle:ns(discardLabel)];
         return [alert runModal]==NSAlertSecondButtonReturn;
     }
+    int chooseAction(const std::string& title, const std::string& message, const std::vector<std::string>& actions) override {
+        if (shell_->window_.attachedSheet) return -1;
+        NSAlert* alert=[[NSAlert alloc] init];
+        alert.messageText=ns(title);
+        alert.informativeText=ns(message);
+        for (const auto& a : actions) [alert addButtonWithTitle:ns(a)];
+        [alert addButtonWithTitle:@"Cancel"];
+        const NSModalResponse r=[alert runModal];
+        const long i=long(r)-long(NSAlertFirstButtonReturn);
+        return i>=0 && size_t(i)<actions.size() ? int(i) : -1;
+    }
+    void requestClose() override { [shell_->window_ performClose:nil]; }
     void chooseProject(std::function<void(std::string)> done) override {
         NSOpenPanel* panel=[NSOpenPanel openPanel];
         panel.canChooseFiles=YES;panel.canChooseDirectories=YES;panel.allowsMultipleSelection=NO;panel.canCreateDirectories=NO;
@@ -1330,7 +1342,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
 }
 - (BOOL)windowShouldClose:(NSWindow*)sender {
     if (sender!=window_) return YES; // a floating panel just docks back
-    if (window_.attachedSheet || !core_->confirmClose()) return NO;
+    if (window_.attachedSheet || !core_->confirmWindowClose()) return NO;
     closeApproved_=YES;
     return YES;
 }
@@ -1338,7 +1350,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     (void)sender;
     if (closeApproved_) return NSTerminateNow;
     if (window_.attachedSheet) return NSTerminateCancel;
-    return core_->confirmClose() ? NSTerminateNow : NSTerminateCancel;
+    return core_->confirmWindowClose() ? NSTerminateNow : NSTerminateCancel;
 }
 - (void)importDroppedFileURLs:(NSArray<NSURL*>*)urls atWindowPoint:(NSPoint)point fromWeb:(WKWebView*)web {
     if(urls.count==0 || urls.count>64 || core_->session().workspace().project.dir.empty() || !web)return;

@@ -1138,6 +1138,20 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
             sendEvent("workspace.changed", "");
         });
 }
+bool StudioHost::confirmWindowClose() {
+    auto& ws = session_->workspace();
+    if (ws.building()) {
+        const int choice = platform_.chooseAction("A build is running",
+            "Closing Studio ends the build. Wait for it to finish, or stop it now.",
+            {"Wait and Close", "Stop Build and Close"});
+        if (choice == 0) { closeAfterBuild_ = true; platform_.log("Studio closes when the build ends"); return false; }
+        if (choice != 1) return false;
+        closeAfterBuild_ = false;
+        ws.cancelBuild(); // same path as the Build panel's Cancel; ~Workspace joins the build thread
+    }
+    if (!confirmClose()) { closeAfterBuild_ = false; return false; }
+    return true;
+}
 bool StudioHost::confirmClose() {
     const auto& ws = session_->workspace();
     if ((ws.map.dirty||ws.project.rulesDirty||ws.project.manifestDirty)&&
@@ -2199,6 +2213,7 @@ void StudioHost::tickSceneGamepad(){
     applySceneNavigationActions(sceneNavigation_.resolvePad(sample,seconds,globe));
 }
 void StudioHost::tick() {
+    if (closeAfterBuild_ && !session_->workspace().building()) { closeAfterBuild_ = false; platform_.requestClose(); }
     if(!projectLoading_)expireSceneInputLease();
     publishBuildingPanelFrame();
     if (projectLoading_) return; // the background thread owns the session right now

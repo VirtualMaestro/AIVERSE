@@ -2455,6 +2455,14 @@
         "id": "nereid-mobile-deferred-build"
       },
       "api_paths": []
+    },
+    "studio-close-during-build": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "studio-close-during-build"
+      },
+      "api_paths": []
     }
   },
   "claims": []
