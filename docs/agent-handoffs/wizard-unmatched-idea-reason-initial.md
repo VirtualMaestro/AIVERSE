@@ -8,8 +8,13 @@ blank idea keeps the old text.
 Implementation paths: apps/editor/core/GameWizard.cpp, tests/tests_editor.cpp.
 
 Tests: `game_wizard_plan_picks_a_template_by_the_idea` now checks that an idea with no template word still yields a safe
-template with the new reason, and that a blank idea keeps the old reason. Run on Linux GCC through CI; the result is
-recorded in the PR. Windows, macOS, web and Android were not run (platform-neutral string logic).
+template with the new reason, and that a blank idea keeps the old reason.
+
+Verification at e4fba48221e1e25776ca4166df8c612d05b9c15b: Linux x64 gcc (fork CI, target `aiverse_tests`, ctest
+`^aiverse_tests$`) built `aiverse_editor_core` (so `AIVERSE_TESTS_EDITOR_CORE` is on) and `tests/tests_editor.cpp`;
+ctest reported `aiverse_tests .... Passed` and `100% tests passed, 0 tests failed out of 1`. CTest hides the per-case
+`[ OK ]` lines of a passing run, so the case line itself is not in the log. Windows, macOS, web and Android were not run
+(platform-neutral string logic); the merged-tree Mac quick gate is still due before main.
 
 Risks: the idea checked is the combined text planGame builds from the idea and the art folder notes, so notes in the art
 folder alone also count as a given idea. No other code, doc, skill or Studio text quotes the old reason string.

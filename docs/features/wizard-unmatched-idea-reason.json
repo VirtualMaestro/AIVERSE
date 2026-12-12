@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Regression checks added to game_wizard_plan_picks_a_template_by_the_idea; result recorded in the handoff.",
+      "note": "No docs/evidence test report recorded. Linux gcc CI at e4fba48221 passed aiverse_tests, which holds game_wizard_plan_picks_a_template_by_the_idea; see the handoff. Mac quick gate not run.",
       "evidence": [
         "docs/agent-handoffs/wizard-unmatched-idea-reason-initial.md"
       ]
