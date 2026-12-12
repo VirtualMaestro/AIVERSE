@@ -4551,6 +4551,26 @@
           "textEn": "Studio builds with MSVC. The WebView2 interface and floating-window restoration have been exercised on Windows. Scene and Game rendering through Vulkan still needs verification."
         },
         {
+          "id": "wizard-utf8-idea-cut",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Мастер режет идею по целым символам UTF-8",
+          "titleEn": "The wizard cuts the idea at whole UTF-8 characters",
+          "text": "Мастер «Сделать игру» обрезал идею до 300 байт для описания в game.json и до 400 байт для WIZARD.md прямо посреди русской буквы, и файлы получали неверный UTF-8. Теперь обрезка отступает к началу символа.",
+          "textEn": "The Make a game wizard cut the idea to 300 bytes for the game.json description and to 400 bytes for WIZARD.md in the middle of a Cyrillic letter, so the files held invalid UTF-8. The cut now steps back to a character start."
+        },
+        {
+          "id": "wizard-unmatched-idea-reason",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Мастер не пишет «идея не задана», когда идея есть",
+          "titleEn": "Wizard no longer says the idea is missing when it is given",
+          "text": "Если ни одно слово идеи не совпало с шаблоном, мастер сам выбирает сбалансированный шаблон и так и пишет, а не «идея не задана».",
+          "textEn": "When no word of the idea matches a template, the wizard still picks a well-rounded one, and now says so instead of reporting that no idea was given."
+        },
+        {
           "status": "done",
           "target": null,
           "title": "Плавающие окна панелей на Windows",
