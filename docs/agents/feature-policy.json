@@ -2541,7 +2541,15 @@
       },
       "api_paths": []
     },
-    "engine-release-400": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-400"}, "api_paths": []}
+    "engine-release-400": {"requires": [], "roadmap": {"system": "build", "id": "engine-release-400"}, "api_paths": []},
+    "web-shader-warmup-settings-test": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-shader-warmup-settings-test"
+      },
+      "api_paths": []
+    }
   },
   "claims": []
 }
