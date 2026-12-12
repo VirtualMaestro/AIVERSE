@@ -5070,6 +5070,16 @@
       ],
       "roadmap": [
         {
+          "id": "spatium-tests-mingw-pi",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Тесты SPATIUM structures48 и topology49 собираются в MinGW",
+          "titleEn": "SPATIUM tests structures48 and topology49 build with MinGW",
+          "text": "Тесты SPATIUM structures48 и topology49 собираются в MinGW.",
+          "textEn": "spatium_structures48 and spatium_topology49 used M_PI, which MinGW does not define in strict C++20 mode, so the MinGW test build failed. They use std::numbers::pi now, as nav_circles does since #397."
+        },
+        {
           "id": "pack-bcrypt-link",
           "status": "in-progress",
           "date": "2026-12-11",
