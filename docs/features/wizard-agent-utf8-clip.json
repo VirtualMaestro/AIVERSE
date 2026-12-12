@@ -8,7 +8,7 @@
   "traits": {
     "editable": false,
     "simulation": false,
-    "visible": true,
+    "visible": false,
     "runtime": false
   },
   "checks": {
