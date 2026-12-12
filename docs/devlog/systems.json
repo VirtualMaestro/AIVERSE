@@ -5099,6 +5099,16 @@
       ],
       "roadmap": [
         {
+          "id": "gamecore-view-modules",
+          "status": "in-progress",
+          "date": "2026-12-11",
+          "target": null,
+          "title": "Сборка клиента: вид дорог и 2D-вид только при данных",
+          "titleEn": "Client build: road view and 2D view only when the data uses them",
+          "text": "aiversebuild подключает вид сплайновых дорог (карта roadNetwork) и 2D-вид (типы со sprite, слой карты tiles) только когда данные проекта их используют, как остальные модули #330. Без модуля клиент пишет понятное сообщение.",
+          "textEn": "aiversebuild links the spline road view (map roadNetwork) and the 2D view (types with sprite, map tiles layer) only when the project data uses them, like the other #330 modules. Without the module the client prints a readable message."
+        },
+        {
           "id": "pack-bcrypt-link",
           "status": "in-progress",
           "date": "2026-12-11",
