@@ -1,0 +1,12 @@
+[
+ {"id": "s1", "title": "Gold Raid", "idea_from": "q159", "features_from": ["q017", "q019"],
+  "idea": "классическая стратегия как варкрафт: база, рабочие добывают золото, армия и башни. Пусть враги после смерти дропают лут — монетки и зелья. Добавь смену дня и ночи, ночью монстры сильнее."},
+ {"id": "s2", "title": "Small Town", "idea_from": "q013", "features_from": ["q037", "q091"],
+  "idea": "city builder where I manage a small medieval town, stuff like Banished but simpler. Auto save so I don't lose progress when I close the app, and a weekly leaderboard ranked by points."},
+ {"id": "s3", "title": "Deep Keeper", "idea_from": "q175", "features_from": ["q023", "q071"],
+  "idea": "подземелье как Dungeon Keeper: копаешь тоннели, строишь комнаты, нанимаешь монстров. Хочу инвентарь с сеткой как в майнкрафте, сортировка и стаки. И главаря с двумя стадиями боя: на половине жизней он входит в ярость."},
+ {"id": "s4", "title": "Last Light", "idea_from": "q166", "features_from": ["q082", "q055"],
+  "idea": "colony survival like They Are Billions, hold out against huge waves of infected. Add a minimap in the corner and health bars above enemies, and a day/night cycle where monsters get stronger at night."},
+ {"id": "s5", "title": "Astro Garden", "idea_from": "q001", "features_from": ["q043"],
+  "idea": "сделай игру типа растений против зомби но в космосе, башни ставлю на астероиды, волны инопланетян. В конце каждого мира бой с боссом и полоской здоровья сверху экрана."}
+]

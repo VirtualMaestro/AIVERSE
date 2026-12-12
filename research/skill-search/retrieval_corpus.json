@@ -1,0 +1,4407 @@
+{
+ "meta": {
+  "base": "9792a86874",
+  "synthetic": true,
+  "note": "queries written by isolated agents; labels by two blind agents + adjudicator",
+  "agreement": {
+   "rows": 200,
+   "expect_exact": 0.82,
+   "expect_loose": 0.91,
+   "expect_jaccard": 0.8808333333333332,
+   "template_same": 0.99,
+   "to_adjudicate": 36
+  }
+ },
+ "queries": [
+  {
+   "id": "q001",
+   "level": "idea",
+   "lang": "ru",
+   "query": "сделай игру типа растений против зомби но в космосе, башни ставлю на астероиды, волны инопланетян",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-construction"
+   ],
+   "acceptable": [
+    "aiverse-boss-encounters",
+    "aiverse-capability-audit",
+    "aiverse-ecs-kinematic-projectiles",
+    "aiverse-game-wizard",
+    "aiverse-planets"
+   ],
+   "template": null,
+   "intent": "space-pvz-tower-defense-game",
+   "domain": "whole-game",
+   "labels": "adjudicated-new",
+   "seeded": false
+  },
+  {
+   "id": "q002",
+   "level": "idea",
+   "lang": "ru",
+   "query": "хочу мобильную аркаду где ты бегаешь по крышам и уворачиваешься от копов, как subway surfers но с паркуром",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-character-locomotion",
+    "aiverse-touch-accessibility"
+   ],
+   "acceptable": [
+    "aiverse-action-bots",
+    "aiverse-follow-camera",
+    "aiverse-game-wizard"
+   ],
+   "template": null,
+   "intent": "rooftop-parkour-runner-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q003",
+   "level": "idea",
+   "lang": "ru",
+   "query": "игра про ферму с рыбалкой и крафтом, вечером можно в бар сходить поболтать с нпс",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-inventory",
+    "aiverse-narrative-graphs"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-game-wizard",
+    "aiverse-society",
+    "aiverse-survival-ecology",
+    "aiverse-world-calendar"
+   ],
+   "template": null,
+   "intent": "farm-fishing-tavern-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q004",
+   "level": "idea",
+   "lang": "ru",
+   "query": "пошаговая стратегия на гексах, 2 игрока по сети, захватываешь деревни и нанимаешь отряды",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-tactics-grid",
+    "aiverse-online-battles"
+   ],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-network-session",
+    "aiverse-strategic-campaign",
+    "aiverse-turn-scheduler"
+   ],
+   "template": null,
+   "intent": "online-hex-turn-strategy-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q005",
+   "level": "idea",
+   "lang": "ru",
+   "query": "что-то типа дарк соулс но 2d, сложные боссы, стамина и костры для сохранения",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-boss-encounters",
+    "aiverse-combat-actions"
+   ],
+   "acceptable": [
+    "aiverse-character-locomotion",
+    "aiverse-game-wizard",
+    "aiverse-melee-combat",
+    "aiverse-save-migrations",
+    "aiverse-tiles-2d"
+   ],
+   "template": "boss_arena",
+   "intent": "souls-like-2d-game",
+   "domain": "whole-game",
+   "labels": "adjudicated-new",
+   "seeded": false
+  },
+  {
+   "id": "q006",
+   "level": "idea",
+   "lang": "ru",
+   "query": "головоломка где двигаешь тени чтобы открыть дверь, минимализм, белый фон",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-capability-audit",
+    "aiverse-game-wizard",
+    "aiverse-lighting",
+    "aiverse-puzzle-solvers"
+   ],
+   "template": null,
+   "intent": "shadow-puzzle-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q007",
+   "level": "idea",
+   "lang": "ru",
+   "query": "гонки на снегоходах по горам, 3д, можно падать и ломать ховер",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-racing",
+    "aiverse-vehicle-controllers"
+   ],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-physics",
+    "aiverse-structure-destruction",
+    "aiverse-terrain",
+    "aiverse-terraweave"
+   ],
+   "template": "racing",
+   "intent": "snowmobile-mountain-racing-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q008",
+   "level": "idea",
+   "lang": "ru",
+   "query": "карточная игра про коллекционных монстров, как покемоны но карты, PvP онлайн",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-card-games",
+    "aiverse-online-battles"
+   ],
+   "acceptable": [
+    "aiverse-card-runtime",
+    "aiverse-game-wizard",
+    "aiverse-secret-state",
+    "meta-albums",
+    "meta-items",
+    "meta-matchmaking"
+   ],
+   "template": null,
+   "intent": "online-monster-card-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q009",
+   "level": "idea",
+   "lang": "en",
+   "query": "a survival game where you're stranded on a island and have to craft tools and not die of hunger",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-survival-ecology",
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-terraweave",
+    "aiverse-water",
+    "aiverse-wounds-disease"
+   ],
+   "template": null,
+   "intent": "island-survival-crafting-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q010",
+   "level": "idea",
+   "lang": "en",
+   "query": "tower defense but the towers are cats and the enemies are mice, cute 2d style",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-tiles-2d"
+   ],
+   "acceptable": [
+    "aiverse-construction",
+    "aiverse-ecs-kinematic-projectiles",
+    "aiverse-game-wizard",
+    "aiverse-pathfinding"
+   ],
+   "template": null,
+   "intent": "cat-tower-defense-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q011",
+   "level": "idea",
+   "lang": "en",
+   "query": "like Tetris but every piece is a different wizard spell, falling blocks, 3d look",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-grid",
+    "aiverse-puzzle-solvers"
+   ],
+   "template": null,
+   "intent": "spell-tetris-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q012",
+   "level": "idea",
+   "lang": "en",
+   "query": "multiplayer bomberman clone with friends online, last one standing wins",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-online-battles",
+    "aiverse-match-rules"
+   ],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-grid",
+    "aiverse-last-standing",
+    "aiverse-network-session",
+    "aiverse-structure-destruction",
+    "aiverse-tiles-2d",
+    "meta-matchmaking"
+   ],
+   "template": null,
+   "intent": "online-bomberman-game",
+   "domain": "whole-game",
+   "labels": "adjudicated-new",
+   "seeded": false
+  },
+  {
+   "id": "q013",
+   "level": "idea",
+   "lang": "en",
+   "query": "city builder where I manage a small medieval town, stuff like Banished but simpler",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-settlement-production"
+   ],
+   "acceptable": [
+    "aiverse-building-medieval-fantasy",
+    "aiverse-city-policy",
+    "aiverse-construction",
+    "aiverse-game-wizard"
+   ],
+   "template": "hearthhaul",
+   "intent": "medieval-town-builder-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q014",
+   "level": "idea",
+   "lang": "en",
+   "query": "endless runner in space, dodge asteroids and collect fuel, mobile only",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-touch-accessibility"
+   ],
+   "acceptable": [
+    "aiverse-capability-audit",
+    "aiverse-character-locomotion",
+    "aiverse-game-wizard"
+   ],
+   "template": null,
+   "intent": "space-endless-runner-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q015",
+   "level": "idea",
+   "lang": "en",
+   "query": "platformer where gravity flips when you press a button, levels get harder",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-character-locomotion"
+   ],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-physics",
+    "aiverse-physis",
+    "aiverse-tiles-2d"
+   ],
+   "template": null,
+   "intent": "gravity-flip-platformer-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q016",
+   "level": "idea",
+   "lang": "en",
+   "query": "desktop sim where I run a pizza shop, take orders, hire workers, kinda like Overcooked meets Papa's",
+   "source": "generated",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-capability-audit",
+    "aiverse-game-wizard",
+    "aiverse-process-simulation",
+    "aiverse-settlement-production",
+    "aiverse-tasks"
+   ],
+   "template": null,
+   "intent": "pizza-shop-sim-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q017",
+   "level": "feature",
+   "lang": "ru",
+   "query": "сделай чтобы враги дропали лут после смерти, ну типа монетки и зелья",
+   "source": "generated",
+   "paraphrase_of": "q017",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-loot-tables"
+   ],
+   "acceptable": [
+    "aiverse-inventory",
+    "meta-loot"
+   ],
+   "template": null,
+   "intent": "enemy-loot-drop",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q018",
+   "level": "feature",
+   "lang": "ru",
+   "query": "хочу прокачку персонажа по уровням, очки распределять на силу и ловкость",
+   "source": "generated",
+   "paraphrase_of": "q018",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-progression",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-match-progression",
+    "aiverse-progression-curves",
+    "meta-progression"
+   ],
+   "template": null,
+   "intent": "level-up-stat-points",
+   "domain": "progression",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q019",
+   "level": "feature",
+   "lang": "ru",
+   "query": "добавь день и ночь, ночью монстры сильнее",
+   "source": "generated",
+   "paraphrase_of": "q019",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-physical-sky",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-lighting",
+    "aiverse-status-effects",
+    "aiverse-weather-timeline",
+    "aiverse-world-calendar"
+   ],
+   "template": null,
+   "intent": "day-night-stronger-monsters",
+   "domain": "weather-nature",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q020",
+   "level": "feature",
+   "lang": "ru",
+   "query": "можно ли сделать чтобы игроки могли торговать друг с другом предметами?",
+   "source": "generated",
+   "paraphrase_of": "q020",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-albums",
+    "meta-economy",
+    "meta-items",
+    "meta-server"
+   ],
+   "template": null,
+   "intent": "player-item-trading",
+   "domain": "economy-trade",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q021",
+   "level": "feature",
+   "lang": "ru",
+   "query": "добавь донат, чтобы за реал покупать скины для пушки",
+   "source": "generated",
+   "paraphrase_of": "q021",
+   "paraphrase_type": null,
+   "expect": [
+    "meta-economy"
+   ],
+   "acceptable": [
+    "meta-backend",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "weapon-skin-purchases",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q022",
+   "level": "feature",
+   "lang": "ru",
+   "query": "сохранение прогресса, чтоб после выхода из игры всё оставалось на месте",
+   "source": "generated",
+   "paraphrase_of": "q022",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-progress-on-exit",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q023",
+   "level": "feature",
+   "lang": "ru",
+   "query": "хочу инвентарь с сеткой как в майнкрафте, сортировка и стаки",
+   "source": "generated",
+   "paraphrase_of": "q023",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "aiverse-game-screens",
+    "aiverse-voxel-game",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "grid-inventory-stacking",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q024",
+   "level": "feature",
+   "lang": "ru",
+   "query": "чтоб машины могли разбиваться и колёса отлетали при ударе",
+   "source": "generated",
+   "paraphrase_of": "q024",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-vehicle-controllers"
+   ],
+   "acceptable": [
+    "aiverse-fracture",
+    "aiverse-morph",
+    "aiverse-physics",
+    "aiverse-structure-destruction"
+   ],
+   "template": null,
+   "intent": "car-crash-damage",
+   "domain": "vehicles",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q025",
+   "level": "feature",
+   "lang": "ru",
+   "query": "сделай босса с двумя фазами, на 50% хп он начинает призывать мелочь",
+   "source": "generated",
+   "paraphrase_of": "q025",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-boss-encounters"
+   ],
+   "acceptable": [
+    "aiverse-behavior"
+   ],
+   "template": null,
+   "intent": "boss-phases-summon-minions",
+   "domain": "combat",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q026",
+   "level": "feature",
+   "lang": "ru",
+   "query": "добавь звуки шагов и музыку которая меняется в бою",
+   "source": "generated",
+   "paraphrase_of": "q026",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-audio"
+   ],
+   "acceptable": [
+    "aiverse-feedback"
+   ],
+   "template": null,
+   "intent": "footsteps-combat-music",
+   "domain": "audio",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q027",
+   "level": "feature",
+   "lang": "ru",
+   "query": "кланы, чтобы игроки могли создавать клан и воевать за территорию",
+   "source": "generated",
+   "paraphrase_of": "q027",
+   "paraphrase_type": null,
+   "expect": [
+    "meta-clans",
+    "meta-wars"
+   ],
+   "acceptable": [
+    "aiverse-strategic-campaign",
+    "meta-social"
+   ],
+   "template": null,
+   "intent": "clan-territory-wars",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q028",
+   "level": "feature",
+   "lang": "ru",
+   "query": "мини-карта в углу экрана и полоска здоровья над головой врага",
+   "source": "generated",
+   "paraphrase_of": "q028",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-game-screens",
+    "aiverse-script-hud"
+   ],
+   "acceptable": [
+    "aiverse-screens",
+    "aiverse-ui-binding",
+    "aiverse-ui-patterns",
+    "aiverse-view",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "minimap-enemy-healthbars",
+   "domain": "ui-hud",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q029",
+   "level": "feature",
+   "lang": "ru",
+   "query": "сделай квесты от NPC, с диалогами, чтобы можно было выбирать ответы",
+   "source": "generated",
+   "paraphrase_of": "q029",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-quest-journal",
+    "aiverse-narrative-graphs"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-society",
+    "meta-quests"
+   ],
+   "template": null,
+   "intent": "npc-quests-dialogue-choices",
+   "domain": "quests-dialogue",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q030",
+   "level": "feature",
+   "lang": "ru",
+   "query": "добавь крафт, из дерева и камня делать топор и верстак",
+   "source": "generated",
+   "paraphrase_of": "q030",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-construction",
+    "aiverse-logistics",
+    "meta-economy",
+    "meta-jobs"
+   ],
+   "template": null,
+   "intent": "crafting-tools-workbench",
+   "domain": "building-crafting",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q031",
+   "level": "feature",
+   "lang": "ru",
+   "query": "рейтинговая таблица лидеров по очкам за неделю",
+   "source": "generated",
+   "paraphrase_of": "q031",
+   "paraphrase_type": null,
+   "expect": [
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-events",
+    "meta-ratings",
+    "meta-tournaments",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "weekly-leaderboard",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q032",
+   "level": "feature",
+   "lang": "en",
+   "query": "make enemies drop loot when they die, coins and potions",
+   "source": "generated",
+   "paraphrase_of": "q032",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-loot-tables"
+   ],
+   "acceptable": [
+    "aiverse-inventory",
+    "meta-loot"
+   ],
+   "template": null,
+   "intent": "enemy-loot-drop",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q033",
+   "level": "feature",
+   "lang": "en",
+   "query": "add a level up system where I can pick stats",
+   "source": "generated",
+   "paraphrase_of": "q033",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-progression",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-match-progression",
+    "aiverse-progression-curves",
+    "meta-progression"
+   ],
+   "template": null,
+   "intent": "level-up-stat-points",
+   "domain": "progression",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q034",
+   "level": "feature",
+   "lang": "en",
+   "query": "I want rain and snow that changes the terrain and slows movement",
+   "source": "generated",
+   "paraphrase_of": "q034",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-physis",
+    "aiverse-weather-timeline"
+   ],
+   "acceptable": [
+    "aiverse-attribute-modifiers",
+    "aiverse-character-locomotion",
+    "aiverse-physis-authoring",
+    "aiverse-status-effects",
+    "aiverse-survival-ecology",
+    "aiverse-terrain"
+   ],
+   "template": null,
+   "intent": "weather-terrain-slowdown",
+   "domain": "weather-nature",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q035",
+   "level": "feature",
+   "lang": "en",
+   "query": "can you let players trade items with each other in a shop window?",
+   "source": "generated",
+   "paraphrase_of": "q035",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-inventory",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-economy",
+    "meta-items",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "player-trade-window",
+   "domain": "economy-trade",
+   "labels": "adjudicated",
+   "seeded": true
+  },
+  {
+   "id": "q036",
+   "level": "feature",
+   "lang": "en",
+   "query": "add ads between levels, rewarded video for an extra life",
+   "source": "generated",
+   "paraphrase_of": "q036",
+   "paraphrase_type": null,
+   "expect": [
+    "meta-ads"
+   ],
+   "acceptable": [
+    "meta-economy"
+   ],
+   "template": null,
+   "intent": "ads-between-levels-extra-life",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q037",
+   "level": "feature",
+   "lang": "en",
+   "query": "auto save so i dont lose progress when i close the app",
+   "source": "generated",
+   "paraphrase_of": "q037",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-progress-on-exit",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q038",
+   "level": "feature",
+   "lang": "en",
+   "query": "make the camera follow the player smoother and add zoom with the scroll wheel",
+   "source": "generated",
+   "paraphrase_of": "q038",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-camera"
+   ],
+   "acceptable": [
+    "aiverse-follow-camera",
+    "aiverse-input"
+   ],
+   "template": null,
+   "intent": "smooth-follow-camera-zoom",
+   "domain": "camera-controls",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q039",
+   "level": "feature",
+   "lang": "en",
+   "query": "some destruction, walls should crumble when hit by rockets",
+   "source": "generated",
+   "paraphrase_of": "q039",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-structure-destruction"
+   ],
+   "acceptable": [
+    "aiverse-ecs-impact-damage",
+    "aiverse-fracture",
+    "aiverse-physical-interactions",
+    "aiverse-weapon-policies"
+   ],
+   "template": null,
+   "intent": "rocket-wall-collapse",
+   "domain": "physics-destruction",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q040",
+   "level": "feature",
+   "lang": "en",
+   "query": "add an AI that flanks the player instead of just running straight at them",
+   "source": "generated",
+   "paraphrase_of": "q040",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-action-bots"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-bots-combatant",
+    "aiverse-bots-configure",
+    "aiverse-squads"
+   ],
+   "template": null,
+   "intent": "flanking-enemy-ai",
+   "domain": "ai-npc",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q041",
+   "level": "feature",
+   "lang": "en",
+   "query": "clan system pls, guilds with ranks and a shared chat",
+   "source": "generated",
+   "paraphrase_of": "q041",
+   "paraphrase_type": null,
+   "expect": [
+    "meta-clans",
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-server",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "clan-ranks-chat",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q042",
+   "level": "feature",
+   "lang": "en",
+   "query": "when i pick up a sword can it show in my hand and in the inventory grid",
+   "source": "generated",
+   "paraphrase_of": "q042",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "aiverse-game-screens",
+    "aiverse-motionweave",
+    "aiverse-view"
+   ],
+   "template": null,
+   "intent": "held-item-in-hand-and-inventory",
+   "domain": "items-inventory",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q043",
+   "level": "feature",
+   "lang": "en",
+   "query": "boss fight at the end of each world with a health bar on top of the screen",
+   "source": "generated",
+   "paraphrase_of": "q043",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-boss-encounters",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-run-graph",
+    "aiverse-screens",
+    "aiverse-script-hud",
+    "aiverse-ui-patterns"
+   ],
+   "template": null,
+   "intent": "world-end-boss-hp-bar",
+   "domain": "combat",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q044",
+   "level": "feature",
+   "lang": "en",
+   "query": "add a quest log that tracks objectives and shows a marker on the minimap",
+   "source": "generated",
+   "paraphrase_of": "q044",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-quest-journal",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-objectives",
+    "aiverse-script-hud",
+    "meta-quests"
+   ],
+   "template": null,
+   "intent": "quest-log-minimap-marker",
+   "domain": "quests-dialogue",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q045",
+   "level": "feature",
+   "lang": "en",
+   "query": "explosions need particles and screen shake, make it feel more punchy",
+   "source": "generated",
+   "paraphrase_of": "q045",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-fx",
+    "aiverse-feedback"
+   ],
+   "acceptable": [
+    "aiverse-haptics",
+    "aiverse-spectrafx"
+   ],
+   "template": null,
+   "intent": "explosion-juice",
+   "domain": "visuals-vfx",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q046",
+   "level": "feature",
+   "lang": "en",
+   "query": "make a building mode where i can place walls and furniture on a grid",
+   "source": "generated",
+   "paraphrase_of": "q046",
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-construction"
+   ],
+   "acceptable": [
+    "aiverse-building-gen",
+    "aiverse-building-modules",
+    "aiverse-grid",
+    "aiverse-tiles-2d"
+   ],
+   "template": null,
+   "intent": "grid-build-mode",
+   "domain": "building-crafting",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q047",
+   "level": "feature",
+   "lang": "ru",
+   "query": "когда моб погибает, пусть из него падают деньги и флаконы с лечилкой",
+   "source": "paraphrase",
+   "paraphrase_of": "q017",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-loot-tables"
+   ],
+   "acceptable": [
+    "aiverse-inventory",
+    "meta-loot"
+   ],
+   "template": null,
+   "intent": "enemy-loot-drop",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q048",
+   "level": "feature",
+   "lang": "ru",
+   "query": "мобы кидают монетки и хилки",
+   "source": "paraphrase",
+   "paraphrase_of": "q017",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-loot-tables"
+   ],
+   "acceptable": [
+    "aiverse-inventory",
+    "meta-loot"
+   ],
+   "template": null,
+   "intent": "enemy-loot-drop",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q049",
+   "level": "feature",
+   "lang": "en",
+   "query": "can enemies drop coins and health potions when they die?",
+   "source": "paraphrase",
+   "paraphrase_of": "q017",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-loot-tables"
+   ],
+   "acceptable": [
+    "aiverse-inventory",
+    "meta-loot"
+   ],
+   "template": null,
+   "intent": "enemy-loot-drop",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q050",
+   "level": "feature",
+   "lang": "ru",
+   "query": "пусть герой растёт с опытом и при каждом повышении вкладывает поинты в мощь и проворство",
+   "source": "paraphrase",
+   "paraphrase_of": "q018",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-progression",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-match-progression",
+    "aiverse-progression-curves",
+    "meta-progression"
+   ],
+   "template": null,
+   "intent": "level-up-stat-points",
+   "domain": "progression",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q051",
+   "level": "feature",
+   "lang": "ru",
+   "query": "левелап + статы на силу и ловкость",
+   "source": "paraphrase",
+   "paraphrase_of": "q018",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-progression",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-match-progression",
+    "aiverse-progression-curves",
+    "meta-progression"
+   ],
+   "template": null,
+   "intent": "level-up-stat-points",
+   "domain": "progression",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q052",
+   "level": "feature",
+   "lang": "en",
+   "query": "level up system where I can put points into strength and agility",
+   "source": "paraphrase",
+   "paraphrase_of": "q018",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-progression",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-match-progression",
+    "aiverse-progression-curves",
+    "meta-progression"
+   ],
+   "template": null,
+   "intent": "level-up-stat-points",
+   "domain": "progression",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q053",
+   "level": "feature",
+   "lang": "ru",
+   "query": "сутки пусть меняются, а по ночам мобы становятся жёстче",
+   "source": "paraphrase",
+   "paraphrase_of": "q019",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-physical-sky",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-lighting",
+    "aiverse-status-effects",
+    "aiverse-weather-timeline",
+    "aiverse-world-calendar"
+   ],
+   "template": null,
+   "intent": "day-night-stronger-monsters",
+   "domain": "weather-nature",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q054",
+   "level": "feature",
+   "lang": "ru",
+   "query": "дэй найт цикл, ночью мобы жёстче",
+   "source": "paraphrase",
+   "paraphrase_of": "q019",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-physical-sky",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-lighting",
+    "aiverse-status-effects",
+    "aiverse-weather-timeline",
+    "aiverse-world-calendar"
+   ],
+   "template": null,
+   "intent": "day-night-stronger-monsters",
+   "domain": "weather-nature",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q055",
+   "level": "feature",
+   "lang": "en",
+   "query": "add a day/night cycle where monsters get stronger at night",
+   "source": "paraphrase",
+   "paraphrase_of": "q019",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-physical-sky",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-lighting",
+    "aiverse-status-effects",
+    "aiverse-weather-timeline",
+    "aiverse-world-calendar"
+   ],
+   "template": null,
+   "intent": "day-night-stronger-monsters",
+   "domain": "weather-nature",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q056",
+   "level": "feature",
+   "lang": "ru",
+   "query": "сделай, чтобы пользователи могли напрямую обмениваться вещами друг с другом",
+   "source": "paraphrase",
+   "paraphrase_of": "q020",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-albums",
+    "meta-economy",
+    "meta-items",
+    "meta-server"
+   ],
+   "template": null,
+   "intent": "player-item-trading",
+   "domain": "economy-trade",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q057",
+   "level": "feature",
+   "lang": "ru",
+   "query": "p2p обмен шмотом между игроками",
+   "source": "paraphrase",
+   "paraphrase_of": "q020",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-albums",
+    "meta-economy",
+    "meta-items",
+    "meta-server"
+   ],
+   "template": null,
+   "intent": "player-item-trading",
+   "domain": "economy-trade",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q058",
+   "level": "feature",
+   "lang": "en",
+   "query": "can players trade gear directly with each other?",
+   "source": "paraphrase",
+   "paraphrase_of": "q020",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-albums",
+    "meta-economy",
+    "meta-items",
+    "meta-server"
+   ],
+   "template": null,
+   "intent": "player-item-trading",
+   "domain": "economy-trade",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q059",
+   "level": "feature",
+   "lang": "ru",
+   "query": "добавь возможность задонатить на внешний вид оружия за настоящие деньги",
+   "source": "paraphrase",
+   "paraphrase_of": "q021",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "meta-economy"
+   ],
+   "acceptable": [
+    "meta-backend",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "weapon-skin-purchases",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q060",
+   "level": "feature",
+   "lang": "ru",
+   "query": "платные скины на ган за рубли",
+   "source": "paraphrase",
+   "paraphrase_of": "q021",
+   "paraphrase_type": "slang",
+   "expect": [
+    "meta-economy"
+   ],
+   "acceptable": [
+    "meta-backend",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "weapon-skin-purchases",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q061",
+   "level": "feature",
+   "lang": "en",
+   "query": "add real money purchases for gun skins",
+   "source": "paraphrase",
+   "paraphrase_of": "q021",
+   "paraphrase_type": "translate",
+   "expect": [
+    "meta-economy"
+   ],
+   "acceptable": [
+    "meta-backend",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "weapon-skin-purchases",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q062",
+   "level": "feature",
+   "lang": "ru",
+   "query": "чтобы игра запоминала, где я остановился, когда выхожу из неё",
+   "source": "paraphrase",
+   "paraphrase_of": "q022",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-progress-on-exit",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q063",
+   "level": "feature",
+   "lang": "ru",
+   "query": "автосейв чтоб не терять прогресс",
+   "source": "paraphrase",
+   "paraphrase_of": "q022",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-progress-on-exit",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q064",
+   "level": "feature",
+   "lang": "en",
+   "query": "save my progress so everything stays the same when I quit",
+   "source": "paraphrase",
+   "paraphrase_of": "q022",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-progress-on-exit",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q065",
+   "level": "feature",
+   "lang": "ru",
+   "query": "хочу ячейки для вещей как в Minecraft, с упорядочиванием и складыванием одинаковых предметов",
+   "source": "paraphrase",
+   "paraphrase_of": "q023",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "aiverse-game-screens",
+    "aiverse-voxel-game",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "grid-inventory-stacking",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q066",
+   "level": "feature",
+   "lang": "ru",
+   "query": "инв как в майне, сорт и стаки",
+   "source": "paraphrase",
+   "paraphrase_of": "q023",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "aiverse-game-screens",
+    "aiverse-voxel-game",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "grid-inventory-stacking",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q067",
+   "level": "feature",
+   "lang": "en",
+   "query": "I want a grid inventory like Minecraft, with sorting and stacking",
+   "source": "paraphrase",
+   "paraphrase_of": "q023",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "aiverse-game-screens",
+    "aiverse-voxel-game",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "grid-inventory-stacking",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q068",
+   "level": "feature",
+   "lang": "ru",
+   "query": "при столкновении тачки должны деформироваться и терять покрышки",
+   "source": "paraphrase",
+   "paraphrase_of": "q024",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-vehicle-controllers"
+   ],
+   "acceptable": [
+    "aiverse-fracture",
+    "aiverse-morph",
+    "aiverse-physics",
+    "aiverse-structure-destruction"
+   ],
+   "template": null,
+   "intent": "car-crash-damage",
+   "domain": "vehicles",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q069",
+   "level": "feature",
+   "lang": "ru",
+   "query": "тачки ломаются, колёса отлетают",
+   "source": "paraphrase",
+   "paraphrase_of": "q024",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-vehicle-controllers"
+   ],
+   "acceptable": [
+    "aiverse-fracture",
+    "aiverse-morph",
+    "aiverse-physics",
+    "aiverse-structure-destruction"
+   ],
+   "template": null,
+   "intent": "car-crash-damage",
+   "domain": "vehicles",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q070",
+   "level": "feature",
+   "lang": "en",
+   "query": "cars should break apart and wheels fly off when they crash",
+   "source": "paraphrase",
+   "paraphrase_of": "q024",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-vehicle-controllers"
+   ],
+   "acceptable": [
+    "aiverse-fracture",
+    "aiverse-morph",
+    "aiverse-physics",
+    "aiverse-structure-destruction"
+   ],
+   "template": null,
+   "intent": "car-crash-damage",
+   "domain": "vehicles",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q071",
+   "level": "feature",
+   "lang": "ru",
+   "query": "сделай главаря с двумя стадиями боя, на половине жизней он вызывает помощников",
+   "source": "paraphrase",
+   "paraphrase_of": "q025",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-boss-encounters"
+   ],
+   "acceptable": [
+    "aiverse-behavior"
+   ],
+   "template": null,
+   "intent": "boss-phases-summon-minions",
+   "domain": "combat",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q072",
+   "level": "feature",
+   "lang": "ru",
+   "query": "босс 2 фазы, на half хп спавнит миньонов",
+   "source": "paraphrase",
+   "paraphrase_of": "q025",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-boss-encounters"
+   ],
+   "acceptable": [
+    "aiverse-behavior"
+   ],
+   "template": null,
+   "intent": "boss-phases-summon-minions",
+   "domain": "combat",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q073",
+   "level": "feature",
+   "lang": "en",
+   "query": "boss with two phases that summons minions at 50% health",
+   "source": "paraphrase",
+   "paraphrase_of": "q025",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-boss-encounters"
+   ],
+   "acceptable": [
+    "aiverse-behavior"
+   ],
+   "template": null,
+   "intent": "boss-phases-summon-minions",
+   "domain": "combat",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q074",
+   "level": "feature",
+   "lang": "ru",
+   "query": "добавь топот при ходьбе и саундтрек, который переключается в схватке",
+   "source": "paraphrase",
+   "paraphrase_of": "q026",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-audio"
+   ],
+   "acceptable": [
+    "aiverse-feedback"
+   ],
+   "template": null,
+   "intent": "footsteps-combat-music",
+   "domain": "audio",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q075",
+   "level": "feature",
+   "lang": "ru",
+   "query": "звук шагов + музыка в бою, чтоб менялась",
+   "source": "paraphrase",
+   "paraphrase_of": "q026",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-audio"
+   ],
+   "acceptable": [
+    "aiverse-feedback"
+   ],
+   "template": null,
+   "intent": "footsteps-combat-music",
+   "domain": "audio",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q076",
+   "level": "feature",
+   "lang": "en",
+   "query": "add footstep sounds and music that switches during combat",
+   "source": "paraphrase",
+   "paraphrase_of": "q026",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-audio"
+   ],
+   "acceptable": [
+    "aiverse-feedback"
+   ],
+   "template": null,
+   "intent": "footsteps-combat-music",
+   "domain": "audio",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q077",
+   "level": "feature",
+   "lang": "ru",
+   "query": "гильдии, где можно основать братство и захватывать земли",
+   "source": "paraphrase",
+   "paraphrase_of": "q027",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "meta-clans",
+    "meta-wars"
+   ],
+   "acceptable": [
+    "aiverse-strategic-campaign",
+    "meta-social"
+   ],
+   "template": null,
+   "intent": "clan-territory-wars",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q078",
+   "level": "feature",
+   "lang": "ru",
+   "query": "кланы + захват территорий",
+   "source": "paraphrase",
+   "paraphrase_of": "q027",
+   "paraphrase_type": "slang",
+   "expect": [
+    "meta-clans",
+    "meta-wars"
+   ],
+   "acceptable": [
+    "aiverse-strategic-campaign",
+    "meta-social"
+   ],
+   "template": null,
+   "intent": "clan-territory-wars",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q079",
+   "level": "feature",
+   "lang": "en",
+   "query": "clans where players can form a group and fight over territory",
+   "source": "paraphrase",
+   "paraphrase_of": "q027",
+   "paraphrase_type": "translate",
+   "expect": [
+    "meta-clans",
+    "meta-wars"
+   ],
+   "acceptable": [
+    "aiverse-strategic-campaign",
+    "meta-social"
+   ],
+   "template": null,
+   "intent": "clan-territory-wars",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q080",
+   "level": "feature",
+   "lang": "ru",
+   "query": "превью-карта в углу экрана и шкала жизни над противником",
+   "source": "paraphrase",
+   "paraphrase_of": "q028",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-game-screens",
+    "aiverse-script-hud"
+   ],
+   "acceptable": [
+    "aiverse-screens",
+    "aiverse-ui-binding",
+    "aiverse-ui-patterns",
+    "aiverse-view",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "minimap-enemy-healthbars",
+   "domain": "ui-hud",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q081",
+   "level": "feature",
+   "lang": "ru",
+   "query": "миникарта + хп бар над врагами",
+   "source": "paraphrase",
+   "paraphrase_of": "q028",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-game-screens",
+    "aiverse-script-hud"
+   ],
+   "acceptable": [
+    "aiverse-screens",
+    "aiverse-ui-binding",
+    "aiverse-ui-patterns",
+    "aiverse-view",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "minimap-enemy-healthbars",
+   "domain": "ui-hud",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q082",
+   "level": "feature",
+   "lang": "en",
+   "query": "add a minimap in the corner and health bars above enemies",
+   "source": "paraphrase",
+   "paraphrase_of": "q028",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-game-screens",
+    "aiverse-script-hud"
+   ],
+   "acceptable": [
+    "aiverse-screens",
+    "aiverse-ui-binding",
+    "aiverse-ui-patterns",
+    "aiverse-view",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "minimap-enemy-healthbars",
+   "domain": "ui-hud",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q083",
+   "level": "feature",
+   "lang": "ru",
+   "query": "поручения от неигровых персонажей с беседой и вариантами реплик",
+   "source": "paraphrase",
+   "paraphrase_of": "q029",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-quest-journal",
+    "aiverse-narrative-graphs"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-society",
+    "meta-quests"
+   ],
+   "template": null,
+   "intent": "npc-quests-dialogue-choices",
+   "domain": "quests-dialogue",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q084",
+   "level": "feature",
+   "lang": "ru",
+   "query": "квесты с нпс и выбором ответов",
+   "source": "paraphrase",
+   "paraphrase_of": "q029",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-quest-journal",
+    "aiverse-narrative-graphs"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-society",
+    "meta-quests"
+   ],
+   "template": null,
+   "intent": "npc-quests-dialogue-choices",
+   "domain": "quests-dialogue",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q085",
+   "level": "feature",
+   "lang": "en",
+   "query": "quests from NPCs with dialogue and selectable answers",
+   "source": "paraphrase",
+   "paraphrase_of": "q029",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-quest-journal",
+    "aiverse-narrative-graphs"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-society",
+    "meta-quests"
+   ],
+   "template": null,
+   "intent": "npc-quests-dialogue-choices",
+   "domain": "quests-dialogue",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q086",
+   "level": "feature",
+   "lang": "ru",
+   "query": "мастерить инструменты из бревен и булыжников, и чтобы был стол для создания вещей",
+   "source": "paraphrase",
+   "paraphrase_of": "q030",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-construction",
+    "aiverse-logistics",
+    "meta-economy",
+    "meta-jobs"
+   ],
+   "template": null,
+   "intent": "crafting-tools-workbench",
+   "domain": "building-crafting",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q087",
+   "level": "feature",
+   "lang": "ru",
+   "query": "крафт тулзов из дерева и камня",
+   "source": "paraphrase",
+   "paraphrase_of": "q030",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-construction",
+    "aiverse-logistics",
+    "meta-economy",
+    "meta-jobs"
+   ],
+   "template": null,
+   "intent": "crafting-tools-workbench",
+   "domain": "building-crafting",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q088",
+   "level": "feature",
+   "lang": "en",
+   "query": "crafting so I can make an axe and a crafting table from wood and stone",
+   "source": "paraphrase",
+   "paraphrase_of": "q030",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-construction",
+    "aiverse-logistics",
+    "meta-economy",
+    "meta-jobs"
+   ],
+   "template": null,
+   "intent": "crafting-tools-workbench",
+   "domain": "building-crafting",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q089",
+   "level": "feature",
+   "lang": "ru",
+   "query": "доска с топом игроков по баллам за последние семь дней",
+   "source": "paraphrase",
+   "paraphrase_of": "q031",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-events",
+    "meta-ratings",
+    "meta-tournaments",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "weekly-leaderboard",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q090",
+   "level": "feature",
+   "lang": "ru",
+   "query": "лидерборд за неделю по очкам",
+   "source": "paraphrase",
+   "paraphrase_of": "q031",
+   "paraphrase_type": "slang",
+   "expect": [
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-events",
+    "meta-ratings",
+    "meta-tournaments",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "weekly-leaderboard",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q091",
+   "level": "feature",
+   "lang": "en",
+   "query": "weekly leaderboard ranked by points",
+   "source": "paraphrase",
+   "paraphrase_of": "q031",
+   "paraphrase_type": "translate",
+   "expect": [
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-events",
+    "meta-ratings",
+    "meta-tournaments",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "weekly-leaderboard",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q092",
+   "level": "feature",
+   "lang": "en",
+   "query": "have mobs leave treasure behind when they're slain, like gold and healing flasks",
+   "source": "paraphrase",
+   "paraphrase_of": "q032",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-loot-tables"
+   ],
+   "acceptable": [
+    "aiverse-inventory",
+    "meta-loot"
+   ],
+   "template": null,
+   "intent": "enemy-loot-drop",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q093",
+   "level": "feature",
+   "lang": "en",
+   "query": "mobs drop coins + pots on death",
+   "source": "paraphrase",
+   "paraphrase_of": "q032",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-loot-tables"
+   ],
+   "acceptable": [
+    "aiverse-inventory",
+    "meta-loot"
+   ],
+   "template": null,
+   "intent": "enemy-loot-drop",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q094",
+   "level": "feature",
+   "lang": "ru",
+   "query": "а можно чтобы с врагов после убийства падали монетки и зелья?",
+   "source": "paraphrase",
+   "paraphrase_of": "q032",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-loot-tables"
+   ],
+   "acceptable": [
+    "aiverse-inventory",
+    "meta-loot"
+   ],
+   "template": null,
+   "intent": "enemy-loot-drop",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q095",
+   "level": "feature",
+   "lang": "en",
+   "query": "add progression where I choose what to boost each time I advance",
+   "source": "paraphrase",
+   "paraphrase_of": "q033",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-progression",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-match-progression",
+    "aiverse-progression-curves",
+    "meta-progression"
+   ],
+   "template": null,
+   "intent": "level-up-stat-points",
+   "domain": "progression",
+   "labels": "adjudicated",
+   "seeded": true
+  },
+  {
+   "id": "q096",
+   "level": "feature",
+   "lang": "en",
+   "query": "lvl up w/ stat picks?",
+   "source": "paraphrase",
+   "paraphrase_of": "q033",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-progression",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-match-progression",
+    "aiverse-progression-curves",
+    "meta-progression"
+   ],
+   "template": null,
+   "intent": "level-up-stat-points",
+   "domain": "progression",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q097",
+   "level": "feature",
+   "lang": "ru",
+   "query": "нужна система прокачки по уровням, чтобы вручную распределять статы",
+   "source": "paraphrase",
+   "paraphrase_of": "q033",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-progression",
+    "aiverse-attribute-modifiers"
+   ],
+   "acceptable": [
+    "aiverse-match-progression",
+    "aiverse-progression-curves",
+    "meta-progression"
+   ],
+   "template": null,
+   "intent": "level-up-stat-points",
+   "domain": "progression",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q098",
+   "level": "feature",
+   "lang": "en",
+   "query": "weather like rain or snowfall that alters the ground and makes walking harder",
+   "source": "paraphrase",
+   "paraphrase_of": "q034",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-physis",
+    "aiverse-weather-timeline"
+   ],
+   "acceptable": [
+    "aiverse-attribute-modifiers",
+    "aiverse-character-locomotion",
+    "aiverse-physis-authoring",
+    "aiverse-status-effects",
+    "aiverse-survival-ecology",
+    "aiverse-terrain"
+   ],
+   "template": null,
+   "intent": "weather-terrain-slowdown",
+   "domain": "weather-nature",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q099",
+   "level": "feature",
+   "lang": "en",
+   "query": "rain + snow slowdown, changes ground pls",
+   "source": "paraphrase",
+   "paraphrase_of": "q034",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-physis",
+    "aiverse-weather-timeline"
+   ],
+   "acceptable": [
+    "aiverse-attribute-modifiers",
+    "aiverse-character-locomotion",
+    "aiverse-physis-authoring",
+    "aiverse-status-effects",
+    "aiverse-survival-ecology",
+    "aiverse-terrain"
+   ],
+   "template": null,
+   "intent": "weather-terrain-slowdown",
+   "domain": "weather-nature",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q100",
+   "level": "feature",
+   "lang": "ru",
+   "query": "хочу дождь и снег: земля меняется и персонаж медленнее ходит",
+   "source": "paraphrase",
+   "paraphrase_of": "q034",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-physis",
+    "aiverse-weather-timeline"
+   ],
+   "acceptable": [
+    "aiverse-attribute-modifiers",
+    "aiverse-character-locomotion",
+    "aiverse-physis-authoring",
+    "aiverse-status-effects",
+    "aiverse-survival-ecology",
+    "aiverse-terrain"
+   ],
+   "template": null,
+   "intent": "weather-terrain-slowdown",
+   "domain": "weather-nature",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q101",
+   "level": "feature",
+   "lang": "en",
+   "query": "can people barter goods with each other through a marketplace panel?",
+   "source": "paraphrase",
+   "paraphrase_of": "q035",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-inventory",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-economy",
+    "meta-items",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "player-trade-window",
+   "domain": "economy-trade",
+   "labels": "adjudicated",
+   "seeded": true
+  },
+  {
+   "id": "q102",
+   "level": "feature",
+   "lang": "en",
+   "query": "p2p trades plz",
+   "source": "paraphrase",
+   "paraphrase_of": "q035",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-albums",
+    "meta-economy",
+    "meta-items",
+    "meta-server"
+   ],
+   "template": null,
+   "intent": "player-item-trading",
+   "domain": "economy-trade",
+   "labels": "agreed",
+   "seeded": true
+  },
+  {
+   "id": "q103",
+   "level": "feature",
+   "lang": "ru",
+   "query": "можно сделать обмен вещами между игроками через окно магазина?",
+   "source": "paraphrase",
+   "paraphrase_of": "q035",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-inventory",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-economy",
+    "meta-items",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "player-trade-window",
+   "domain": "economy-trade",
+   "labels": "adjudicated",
+   "seeded": true
+  },
+  {
+   "id": "q104",
+   "level": "feature",
+   "lang": "en",
+   "query": "show commercials between stages and let people watch a clip for another life",
+   "source": "paraphrase",
+   "paraphrase_of": "q036",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "meta-ads"
+   ],
+   "acceptable": [
+    "meta-economy"
+   ],
+   "template": null,
+   "intent": "ads-between-levels-extra-life",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q105",
+   "level": "feature",
+   "lang": "en",
+   "query": "ads b/w levels, extra life for video",
+   "source": "paraphrase",
+   "paraphrase_of": "q036",
+   "paraphrase_type": "slang",
+   "expect": [
+    "meta-ads"
+   ],
+   "acceptable": [
+    "meta-economy"
+   ],
+   "template": null,
+   "intent": "ads-between-levels-extra-life",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q106",
+   "level": "feature",
+   "lang": "ru",
+   "query": "реклама между уровнями и доп жизнь за просмотр ролика",
+   "source": "paraphrase",
+   "paraphrase_of": "q036",
+   "paraphrase_type": "translate",
+   "expect": [
+    "meta-ads"
+   ],
+   "acceptable": [
+    "meta-economy"
+   ],
+   "template": null,
+   "intent": "ads-between-levels-extra-life",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q107",
+   "level": "feature",
+   "lang": "en",
+   "query": "keep my place stored automatically whenever I exit",
+   "source": "paraphrase",
+   "paraphrase_of": "q037",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-progress-on-exit",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q108",
+   "level": "feature",
+   "lang": "en",
+   "query": "autosave plz, dont wanna lose my run",
+   "source": "paraphrase",
+   "paraphrase_of": "q037",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-run-graph",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-progress-on-exit",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q109",
+   "level": "feature",
+   "lang": "ru",
+   "query": "автосохранение, чтобы не терять прогресс, если закрыл приложение",
+   "source": "paraphrase",
+   "paraphrase_of": "q037",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-progress-on-exit",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q110",
+   "level": "feature",
+   "lang": "en",
+   "query": "make the view track my character more fluidly and let me zoom with the mouse wheel",
+   "source": "paraphrase",
+   "paraphrase_of": "q038",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-camera"
+   ],
+   "acceptable": [
+    "aiverse-follow-camera",
+    "aiverse-input"
+   ],
+   "template": null,
+   "intent": "smooth-follow-camera-zoom",
+   "domain": "camera-controls",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q111",
+   "level": "feature",
+   "lang": "en",
+   "query": "smoother cam + scroll zoom pls",
+   "source": "paraphrase",
+   "paraphrase_of": "q038",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-camera"
+   ],
+   "acceptable": [
+    "aiverse-follow-camera",
+    "aiverse-input"
+   ],
+   "template": null,
+   "intent": "smooth-follow-camera-zoom",
+   "domain": "camera-controls",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q112",
+   "level": "feature",
+   "lang": "ru",
+   "query": "сделай камеру плавнее за персонажем и зум колёсиком мыши",
+   "source": "paraphrase",
+   "paraphrase_of": "q038",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-camera"
+   ],
+   "acceptable": [
+    "aiverse-follow-camera",
+    "aiverse-input"
+   ],
+   "template": null,
+   "intent": "smooth-follow-camera-zoom",
+   "domain": "camera-controls",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q113",
+   "level": "feature",
+   "lang": "en",
+   "query": "buildings should collapse when rockets smash into them",
+   "source": "paraphrase",
+   "paraphrase_of": "q039",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-structure-destruction"
+   ],
+   "acceptable": [
+    "aiverse-ecs-impact-damage",
+    "aiverse-fracture",
+    "aiverse-physical-interactions",
+    "aiverse-weapon-policies"
+   ],
+   "template": null,
+   "intent": "rocket-wall-collapse",
+   "domain": "physics-destruction",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q114",
+   "level": "feature",
+   "lang": "en",
+   "query": "walls break from rocket dmg pls",
+   "source": "paraphrase",
+   "paraphrase_of": "q039",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-structure-destruction"
+   ],
+   "acceptable": [
+    "aiverse-ecs-impact-damage",
+    "aiverse-fracture",
+    "aiverse-physical-interactions",
+    "aiverse-weapon-policies"
+   ],
+   "template": null,
+   "intent": "rocket-wall-collapse",
+   "domain": "physics-destruction",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q115",
+   "level": "feature",
+   "lang": "ru",
+   "query": "стены должны разваливаться от попаданий ракет",
+   "source": "paraphrase",
+   "paraphrase_of": "q039",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-structure-destruction"
+   ],
+   "acceptable": [
+    "aiverse-ecs-impact-damage",
+    "aiverse-fracture",
+    "aiverse-physical-interactions",
+    "aiverse-weapon-policies"
+   ],
+   "template": null,
+   "intent": "rocket-wall-collapse",
+   "domain": "physics-destruction",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q116",
+   "level": "feature",
+   "lang": "en",
+   "query": "enemies should circle around from the side rather than charging head-on",
+   "source": "paraphrase",
+   "paraphrase_of": "q040",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-action-bots"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-bots-combatant",
+    "aiverse-bots-configure",
+    "aiverse-squads"
+   ],
+   "template": null,
+   "intent": "flanking-enemy-ai",
+   "domain": "ai-npc",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q117",
+   "level": "feature",
+   "lang": "en",
+   "query": "bots that flank me, not just rush",
+   "source": "paraphrase",
+   "paraphrase_of": "q040",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-action-bots"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-bots-combatant",
+    "aiverse-bots-configure",
+    "aiverse-squads"
+   ],
+   "template": null,
+   "intent": "flanking-enemy-ai",
+   "domain": "ai-npc",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q118",
+   "level": "feature",
+   "lang": "ru",
+   "query": "сделай ботов, которые заходят сбоку, а не лезут прямо в лоб",
+   "source": "paraphrase",
+   "paraphrase_of": "q040",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-action-bots"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-bots-combatant",
+    "aiverse-bots-configure",
+    "aiverse-squads"
+   ],
+   "template": null,
+   "intent": "flanking-enemy-ai",
+   "domain": "ai-npc",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q119",
+   "level": "feature",
+   "lang": "en",
+   "query": "let people form brotherhoods with officer roles and a group messaging channel",
+   "source": "paraphrase",
+   "paraphrase_of": "q041",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "meta-clans",
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-server",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "clan-ranks-chat",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q120",
+   "level": "feature",
+   "lang": "en",
+   "query": "clans w/ ranks + clan chat",
+   "source": "paraphrase",
+   "paraphrase_of": "q041",
+   "paraphrase_type": "slang",
+   "expect": [
+    "meta-clans",
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-server",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "clan-ranks-chat",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q121",
+   "level": "feature",
+   "lang": "ru",
+   "query": "нужны кланы: звания внутри и общий чат для своих",
+   "source": "paraphrase",
+   "paraphrase_of": "q041",
+   "paraphrase_type": "translate",
+   "expect": [
+    "meta-clans",
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-server",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "clan-ranks-chat",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q122",
+   "level": "feature",
+   "lang": "en",
+   "query": "when I grab a blade it should appear in my hands and also in my bag slots",
+   "source": "paraphrase",
+   "paraphrase_of": "q042",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "aiverse-game-screens",
+    "aiverse-motionweave",
+    "aiverse-view"
+   ],
+   "template": null,
+   "intent": "held-item-in-hand-and-inventory",
+   "domain": "items-inventory",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q123",
+   "level": "feature",
+   "lang": "en",
+   "query": "weapon shows in hand + bag pls",
+   "source": "paraphrase",
+   "paraphrase_of": "q042",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "aiverse-game-screens",
+    "aiverse-motionweave",
+    "aiverse-view"
+   ],
+   "template": null,
+   "intent": "held-item-in-hand-and-inventory",
+   "domain": "items-inventory",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q124",
+   "level": "feature",
+   "lang": "ru",
+   "query": "когда подбираю меч, пусть он появляется в руке и в инвентаре",
+   "source": "paraphrase",
+   "paraphrase_of": "q042",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "aiverse-game-screens",
+    "aiverse-motionweave",
+    "aiverse-view"
+   ],
+   "template": null,
+   "intent": "held-item-in-hand-and-inventory",
+   "domain": "items-inventory",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q125",
+   "level": "feature",
+   "lang": "en",
+   "query": "each zone should finish with a big enemy showdown and a life meter at the top of the screen",
+   "source": "paraphrase",
+   "paraphrase_of": "q043",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-boss-encounters",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-run-graph",
+    "aiverse-screens",
+    "aiverse-script-hud",
+    "aiverse-ui-patterns"
+   ],
+   "template": null,
+   "intent": "world-end-boss-hp-bar",
+   "domain": "combat",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q126",
+   "level": "feature",
+   "lang": "en",
+   "query": "end of world boss + hp bar up top",
+   "source": "paraphrase",
+   "paraphrase_of": "q043",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-boss-encounters",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-run-graph",
+    "aiverse-screens",
+    "aiverse-script-hud",
+    "aiverse-ui-patterns"
+   ],
+   "template": null,
+   "intent": "world-end-boss-hp-bar",
+   "domain": "combat",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q127",
+   "level": "feature",
+   "lang": "ru",
+   "query": "в конце каждого мира бой с боссом и полоска здоровья сверху экрана",
+   "source": "paraphrase",
+   "paraphrase_of": "q043",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-boss-encounters",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-run-graph",
+    "aiverse-screens",
+    "aiverse-script-hud",
+    "aiverse-ui-patterns"
+   ],
+   "template": null,
+   "intent": "world-end-boss-hp-bar",
+   "domain": "combat",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q128",
+   "level": "feature",
+   "lang": "en",
+   "query": "a journal listing missions to complete, with waypoints shown in the map corner",
+   "source": "paraphrase",
+   "paraphrase_of": "q044",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-quest-journal",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-objectives",
+    "aiverse-script-hud",
+    "meta-quests"
+   ],
+   "template": null,
+   "intent": "quest-log-minimap-marker",
+   "domain": "quests-dialogue",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q129",
+   "level": "feature",
+   "lang": "en",
+   "query": "quest tracker + map marker pls",
+   "source": "paraphrase",
+   "paraphrase_of": "q044",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-quest-journal",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-objectives",
+    "aiverse-script-hud",
+    "meta-quests"
+   ],
+   "template": null,
+   "intent": "quest-log-minimap-marker",
+   "domain": "quests-dialogue",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q130",
+   "level": "feature",
+   "lang": "ru",
+   "query": "журнал заданий, который показывает цели и метку на миникарте",
+   "source": "paraphrase",
+   "paraphrase_of": "q044",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-quest-journal",
+    "aiverse-game-screens"
+   ],
+   "acceptable": [
+    "aiverse-objectives",
+    "aiverse-script-hud",
+    "meta-quests"
+   ],
+   "template": null,
+   "intent": "quest-log-minimap-marker",
+   "domain": "quests-dialogue",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q131",
+   "level": "feature",
+   "lang": "en",
+   "query": "blasts should throw debris and rattle the view for more impact",
+   "source": "paraphrase",
+   "paraphrase_of": "q045",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-fx",
+    "aiverse-feedback"
+   ],
+   "acceptable": [
+    "aiverse-haptics",
+    "aiverse-spectrafx",
+    "aiverse-structure-destruction"
+   ],
+   "template": null,
+   "intent": "explosion-juice",
+   "domain": "visuals-vfx",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q132",
+   "level": "feature",
+   "lang": "en",
+   "query": "boom effects need more sparks + shake",
+   "source": "paraphrase",
+   "paraphrase_of": "q045",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-fx",
+    "aiverse-feedback"
+   ],
+   "acceptable": [
+    "aiverse-haptics",
+    "aiverse-spectrafx"
+   ],
+   "template": null,
+   "intent": "explosion-juice",
+   "domain": "visuals-vfx",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q133",
+   "level": "feature",
+   "lang": "ru",
+   "query": "взрывы должны быть сочнее: искры, осколки и тряска экрана",
+   "source": "paraphrase",
+   "paraphrase_of": "q045",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-fx",
+    "aiverse-feedback"
+   ],
+   "acceptable": [
+    "aiverse-haptics",
+    "aiverse-spectrafx",
+    "aiverse-structure-destruction"
+   ],
+   "template": null,
+   "intent": "explosion-juice",
+   "domain": "visuals-vfx",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q134",
+   "level": "feature",
+   "lang": "en",
+   "query": "a construction mode that lets me set up barriers and home décor on tiles",
+   "source": "paraphrase",
+   "paraphrase_of": "q046",
+   "paraphrase_type": "synonym",
+   "expect": [
+    "aiverse-construction"
+   ],
+   "acceptable": [
+    "aiverse-building-gen",
+    "aiverse-building-modules",
+    "aiverse-grid",
+    "aiverse-tiles-2d"
+   ],
+   "template": null,
+   "intent": "grid-build-mode",
+   "domain": "building-crafting",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q135",
+   "level": "feature",
+   "lang": "en",
+   "query": "build mode, place walls/furni on grid",
+   "source": "paraphrase",
+   "paraphrase_of": "q046",
+   "paraphrase_type": "slang",
+   "expect": [
+    "aiverse-construction"
+   ],
+   "acceptable": [
+    "aiverse-building-gen",
+    "aiverse-building-modules",
+    "aiverse-grid",
+    "aiverse-tiles-2d"
+   ],
+   "template": null,
+   "intent": "grid-build-mode",
+   "domain": "building-crafting",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q136",
+   "level": "feature",
+   "lang": "ru",
+   "query": "режим строительства: ставить стены и мебель по клеточкам",
+   "source": "paraphrase",
+   "paraphrase_of": "q046",
+   "paraphrase_type": "translate",
+   "expect": [
+    "aiverse-construction"
+   ],
+   "acceptable": [
+    "aiverse-building-gen",
+    "aiverse-building-modules",
+    "aiverse-grid",
+    "aiverse-tiles-2d"
+   ],
+   "template": null,
+   "intent": "grid-build-mode",
+   "domain": "building-crafting",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q137",
+   "level": "term",
+   "lang": "en",
+   "query": "pathfinding",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-nav"
+   ],
+   "acceptable": [
+    "aiverse-navmesh",
+    "aiverse-pathfinding"
+   ],
+   "template": null,
+   "intent": "pathfinding",
+   "domain": "ai-npc",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q138",
+   "level": "term",
+   "lang": "en",
+   "query": "rollback netcode",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-online-battles"
+   ],
+   "acceptable": [
+    "aiverse-network-session",
+    "aiverse-replica",
+    "aiverse-snapshot-delta"
+   ],
+   "template": null,
+   "intent": "rollback-netcode",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q139",
+   "level": "term",
+   "lang": "en",
+   "query": "navmesh",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-navmesh"
+   ],
+   "acceptable": [
+    "aiverse-nav",
+    "aiverse-nav-links",
+    "aiverse-pathfinding"
+   ],
+   "template": null,
+   "intent": "navmesh",
+   "domain": "ai-npc",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q140",
+   "level": "term",
+   "lang": "en",
+   "query": "lockstep multiplayer",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-online-battles"
+   ],
+   "acceptable": [
+    "aiverse-determinism-triage",
+    "aiverse-network-session"
+   ],
+   "template": null,
+   "intent": "lockstep-multiplayer",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q141",
+   "level": "term",
+   "lang": "en",
+   "query": "behavior tree",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-behavior"
+   ],
+   "acceptable": [],
+   "template": null,
+   "intent": "behavior-tree",
+   "domain": "ai-npc",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q142",
+   "level": "term",
+   "lang": "en",
+   "query": "inventory",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "inventory",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q143",
+   "level": "term",
+   "lang": "en",
+   "query": "leaderboard",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-ratings",
+    "meta-tournaments",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "leaderboard",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q144",
+   "level": "term",
+   "lang": "en",
+   "query": "in-app purchases",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "meta-economy"
+   ],
+   "acceptable": [
+    "meta-backend"
+   ],
+   "template": null,
+   "intent": "in-app-purchases",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q145",
+   "level": "term",
+   "lang": "en",
+   "query": "rewarded ads",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "meta-ads"
+   ],
+   "acceptable": [
+    "meta-economy"
+   ],
+   "template": null,
+   "intent": "rewarded-ads",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q146",
+   "level": "term",
+   "lang": "en",
+   "query": "save game",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-game",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q147",
+   "level": "term",
+   "lang": "en",
+   "query": "particle system",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-spectrafx"
+   ],
+   "acceptable": [
+    "aiverse-fx",
+    "aiverse-niagara-vfx"
+   ],
+   "template": null,
+   "intent": "particle-system",
+   "domain": "visuals-vfx",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q148",
+   "level": "term",
+   "lang": "en",
+   "query": "localization",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-localization"
+   ],
+   "acceptable": [
+    "aiverse-content-pipeline"
+   ],
+   "template": null,
+   "intent": "localization",
+   "domain": "engine-tech",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q149",
+   "level": "term",
+   "lang": "ru",
+   "query": "поиск пути",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-nav"
+   ],
+   "acceptable": [
+    "aiverse-navmesh",
+    "aiverse-pathfinding"
+   ],
+   "template": null,
+   "intent": "pathfinding",
+   "domain": "ai-npc",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q150",
+   "level": "term",
+   "lang": "ru",
+   "query": "инвентарь",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-inventory"
+   ],
+   "acceptable": [
+    "aiverse-ecs-inventory",
+    "meta-items"
+   ],
+   "template": null,
+   "intent": "inventory",
+   "domain": "items-inventory",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q151",
+   "level": "term",
+   "lang": "ru",
+   "query": "таблица лидеров",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "meta-social"
+   ],
+   "acceptable": [
+    "meta-ratings",
+    "meta-tournaments",
+    "meta-ui"
+   ],
+   "template": null,
+   "intent": "leaderboard",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q152",
+   "level": "term",
+   "lang": "ru",
+   "query": "внутриигровые покупки",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "meta-economy"
+   ],
+   "acceptable": [
+    "meta-backend"
+   ],
+   "template": null,
+   "intent": "in-app-purchases",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q153",
+   "level": "term",
+   "lang": "ru",
+   "query": "сохранение игры",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-save-migrations"
+   ],
+   "acceptable": [
+    "aiverse-app-lifecycle",
+    "aiverse-persistent-world",
+    "aiverse-typed-state"
+   ],
+   "template": null,
+   "intent": "save-game",
+   "domain": "save-persistence",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q154",
+   "level": "term",
+   "lang": "ru",
+   "query": "система частиц",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-spectrafx"
+   ],
+   "acceptable": [
+    "aiverse-fx",
+    "aiverse-niagara-vfx"
+   ],
+   "template": null,
+   "intent": "particle-system",
+   "domain": "visuals-vfx",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q155",
+   "level": "term",
+   "lang": "ru",
+   "query": "локализация",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-localization"
+   ],
+   "acceptable": [
+    "aiverse-content-pipeline"
+   ],
+   "template": null,
+   "intent": "localization",
+   "domain": "engine-tech",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q156",
+   "level": "term",
+   "lang": "ru",
+   "query": "смена дня и ночи",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-physical-sky"
+   ],
+   "acceptable": [
+    "aiverse-lighting",
+    "aiverse-weather-timeline",
+    "aiverse-world-calendar"
+   ],
+   "template": null,
+   "intent": "day-night-cycle",
+   "domain": "weather-nature",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q157",
+   "level": "term",
+   "lang": "ru",
+   "query": "диалоги",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-narrative-graphs"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-cinematic-gameplay"
+   ],
+   "template": null,
+   "intent": "dialogue-system",
+   "domain": "quests-dialogue",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q158",
+   "level": "term",
+   "lang": "ru",
+   "query": "разрушаемость",
+   "source": "term",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-structure-destruction"
+   ],
+   "acceptable": [
+    "aiverse-ecs-impact-damage",
+    "aiverse-fracture",
+    "aiverse-physical-interactions"
+   ],
+   "template": null,
+   "intent": "destruction",
+   "domain": "physics-destruction",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q159",
+   "level": "idea",
+   "lang": "ru",
+   "query": "классическая стратегия как варкрафт: база, рабочие добывают золото, армия и башни",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "skirmish",
+   "intent": "warcraft-rts-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q160",
+   "level": "idea",
+   "lang": "en",
+   "query": "casual mobile game where mushroom villages send troops along roads to capture each other",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "mushrooms",
+   "intent": "mushroom-villages-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q161",
+   "level": "idea",
+   "lang": "ru",
+   "query": "грибные войны с героями, кузницами и моралью войск",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "shroomwars",
+   "intent": "shroom-wars-heroes-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q162",
+   "level": "idea",
+   "lang": "en",
+   "query": "units march in columns along fixed lanes between bunkers",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "sporelanes",
+   "intent": "bunker-lanes-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q163",
+   "level": "idea",
+   "lang": "ru",
+   "query": "бункеры шлют отряды по линиям, а ещё у игрока есть книга заклинаний",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-bunkerwars-skills",
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "spellbunkers",
+   "intent": "spell-bunkers-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q164",
+   "level": "idea",
+   "lang": "en",
+   "query": "vertical phone game like State.io, troops capture cells on their own",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "borderrush",
+   "intent": "state-io-territory-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q165",
+   "level": "idea",
+   "lang": "ru",
+   "query": "вертикальная игра на телефон: спавнеры на линиях и волны врагов",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "laneclash",
+   "intent": "lane-spawner-waves-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q166",
+   "level": "idea",
+   "lang": "en",
+   "query": "colony survival like They Are Billions, hold out against huge waves of infected",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "lastcolony",
+   "intent": "they-are-billions-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q167",
+   "level": "idea",
+   "lang": "ru",
+   "query": "современная война как Red Alert, руда и сборочный грузовик",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "ironfront",
+   "intent": "red-alert-rts-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q168",
+   "level": "idea",
+   "lang": "en",
+   "query": "sci-fi RTS like Total Annihilation with metal and energy flowing continuously",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-flow-economy-warfare",
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "metaltide",
+   "intent": "total-annihilation-rts-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q169",
+   "level": "idea",
+   "lang": "ru",
+   "query": "космическая стратегия как старкрафт, три расы, у каждой свои постройки",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "starfall",
+   "intent": "starcraft-rts-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q170",
+   "level": "idea",
+   "lang": "en",
+   "query": "historical strategy like Age of Empires, four resources and advancing through ages",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "fourages",
+   "intent": "age-of-empires-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q171",
+   "level": "idea",
+   "lang": "ru",
+   "query": "викинги захватывают регионы за еду, как Northgard",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "clanlands",
+   "intent": "northgard-viking-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q172",
+   "level": "idea",
+   "lang": "en",
+   "query": "capture sectors by raising flags, factories make robots, like the game Z",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "flagsectors",
+   "intent": "flag-sectors-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q173",
+   "level": "idea",
+   "lang": "ru",
+   "query": "вторая мировая, отряды пехоты захватывают точки, как Company of Heroes",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-squads",
+    "aiverse-template-kits"
+   ],
+   "template": "holdtheline",
+   "intent": "company-of-heroes-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q174",
+   "level": "idea",
+   "lang": "en",
+   "query": "medieval settlers carry goods along roads between workshops, like Knights and Merchants",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-settlement-production",
+    "aiverse-template-kits"
+   ],
+   "template": "hearthhaul",
+   "intent": "knights-and-merchants-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q175",
+   "level": "idea",
+   "lang": "ru",
+   "query": "подземелье как Dungeon Keeper: копаешь тоннели, строишь комнаты, нанимаешь монстров",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "underlord",
+   "intent": "dungeon-keeper-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q176",
+   "level": "idea",
+   "lang": "en",
+   "query": "a planet and its moon with orbits, ships fly between them",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-planets"
+   ],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "planets",
+   "intent": "planet-moon-orbits-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q177",
+   "level": "idea",
+   "lang": "ru",
+   "query": "пустыня как Dune II: добыча спайса, ветряки, песчаный червь",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "ambersands",
+   "intent": "dune-desert-rts-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q178",
+   "level": "idea",
+   "lang": "en",
+   "query": "winter fantasy RTS like Warcraft III with heroes, creeps and snowy hills",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits"
+   ],
+   "template": "frostcrown",
+   "intent": "warcraft3-winter-rts-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q179",
+   "level": "idea",
+   "lang": "ru",
+   "query": "2д стратегия на тайлах, база и армия, вид сверху",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits",
+    "aiverse-tiles-2d"
+   ],
+   "template": "tiles2d",
+   "intent": "tile-2d-rts-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q180",
+   "level": "idea",
+   "lang": "en",
+   "query": "2d sprite RTS on rolling green hills",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-game-wizard",
+    "aiverse-template-kits",
+    "aiverse-tiles-2d"
+   ],
+   "template": "km2d",
+   "intent": "sprite-rts-green-hills-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q181",
+   "level": "idea",
+   "lang": "ru",
+   "query": "симуляция лесного пожара, огонь ползёт по сетке",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-aether",
+    "aiverse-game-wizard",
+    "aiverse-grid",
+    "aiverse-physis",
+    "aiverse-template-kits"
+   ],
+   "template": "wildfire",
+   "intent": "forest-fire-sim-game",
+   "domain": "whole-game",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q182",
+   "level": "idea",
+   "lang": "en",
+   "query": "RTS where the game logic is written in Lua scripts",
+   "source": "coverage",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-lua-gameplay"
+   ],
+   "acceptable": [
+    "aiverse-bots-configure",
+    "aiverse-campaign",
+    "aiverse-game-wizard"
+   ],
+   "template": "scripted",
+   "intent": "lua-scripted-rts-game",
+   "domain": "whole-game",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q183",
+   "level": "feature",
+   "lang": "ru",
+   "query": "нужна отдельная 2D-физика для платформера",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-capability-audit",
+    "aiverse-capability-request",
+    "aiverse-character-locomotion",
+    "aiverse-physics"
+   ],
+   "template": null,
+   "intent": "2d-physics-engine",
+   "domain": "physics-destruction",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q184",
+   "level": "feature",
+   "lang": "en",
+   "query": "use a 2d physics engine for my side-scroller",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-capability-audit",
+    "aiverse-capability-request",
+    "aiverse-character-locomotion",
+    "aiverse-physics"
+   ],
+   "template": null,
+   "intent": "2d-physics-engine",
+   "domain": "physics-destruction",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q185",
+   "level": "feature",
+   "lang": "en",
+   "query": "let players sell their items as NFTs on the blockchain",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [],
+   "template": null,
+   "intent": "nft-item-sales",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q186",
+   "level": "feature",
+   "lang": "ru",
+   "query": "голосовой чат между игроками в команде",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-capability-request",
+    "meta-social"
+   ],
+   "template": null,
+   "intent": "voice-chat",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q187",
+   "level": "feature",
+   "lang": "en",
+   "query": "voice chat for squads",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-capability-request",
+    "meta-social"
+   ],
+   "template": null,
+   "intent": "voice-chat",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q188",
+   "level": "feature",
+   "lang": "ru",
+   "query": "экспорт игры на Nintendo Switch",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-capability-audit",
+    "aiverse-capability-request",
+    "aiverse-release-build"
+   ],
+   "template": null,
+   "intent": "export-nintendo-switch",
+   "domain": "engine-tech",
+   "labels": "adjudicated",
+   "seeded": false
+  },
+  {
+   "id": "q189",
+   "level": "feature",
+   "lang": "ru",
+   "query": "пусть нейросеть сама сочиняет музыку прямо в игре",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-audio",
+    "aiverse-capability-request"
+   ],
+   "template": null,
+   "intent": "procedural-music",
+   "domain": "audio",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q190",
+   "level": "feature",
+   "lang": "en",
+   "query": "procedurally generated soundtrack that composes itself",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "aiverse-audio",
+    "aiverse-capability-request"
+   ],
+   "template": null,
+   "intent": "procedural-music",
+   "domain": "audio",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q191",
+   "level": "feature",
+   "lang": "en",
+   "query": "real money casino with slot machines and payouts",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [],
+   "template": null,
+   "intent": "real-money-casino",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q192",
+   "level": "feature",
+   "lang": "ru",
+   "query": "турниры с призами в криптовалюте через смарт-контракты",
+   "source": "negative",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [],
+   "acceptable": [
+    "meta-tournaments"
+   ],
+   "template": null,
+   "intent": "crypto-prize-tournaments",
+   "domain": "monetization",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q193",
+   "level": "feature",
+   "lang": "ru",
+   "query": "Можно сделать так, чтобы на карте были холмы, долины и горы? Хочу, чтобы местность выглядела живее, а не один ровный пол. Чтобы я мог сам поднимать землю и опускать её, как глину.",
+   "source": "topup",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-terrain"
+   ],
+   "acceptable": [
+    "aiverse-macro",
+    "aiverse-map-build",
+    "aiverse-terraweave"
+   ],
+   "template": null,
+   "intent": "terrain-sculpting",
+   "domain": "world-terrain",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q194",
+   "level": "feature",
+   "lang": "en",
+   "query": "Could you add rivers and lakes to the world? Water should flow down from the hills into the low places, and characters should be able to swim or cross over a bridge.",
+   "source": "topup",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-water",
+    "aiverse-character-locomotion"
+   ],
+   "acceptable": [
+    "aiverse-bridge-engineering",
+    "aiverse-nereid-currents",
+    "aiverse-nereid-water",
+    "aiverse-terraweave"
+   ],
+   "template": null,
+   "intent": "rivers-lakes-swim-bridge",
+   "domain": "world-terrain",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q195",
+   "level": "feature",
+   "lang": "ru",
+   "query": "Хочу пещеры под землёй. Чтобы можно было найти вход в пещеру или провалиться в дыру, внутри темно и есть всякие сокровища и монстры.",
+   "source": "topup",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-terraweave-caverns",
+    "aiverse-loot-tables"
+   ],
+   "acceptable": [
+    "aiverse-behavior",
+    "aiverse-boss-encounters",
+    "aiverse-lighting",
+    "aiverse-terraweave",
+    "aiverse-voxel-gen"
+   ],
+   "template": null,
+   "intent": "underground-caves",
+   "domain": "world-terrain",
+   "labels": "adjudicated-new",
+   "seeded": false
+  },
+  {
+   "id": "q196",
+   "level": "feature",
+   "lang": "en",
+   "query": "Can you make forests and grass grow across the map? Trees should be scattered around, the grass should look thick and green, and maybe some bushes too.",
+   "source": "topup",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-terra-vegetation"
+   ],
+   "acceptable": [
+    "aiverse-terraweave"
+   ],
+   "template": null,
+   "intent": "forests-grass-vegetation",
+   "domain": "world-terrain",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q197",
+   "level": "feature",
+   "lang": "ru",
+   "query": "Сделай так, чтобы враги ходили группой и действовали вместе. Например, одни заходят сбоку, а другие атакуют спереди, и они предупреждают друг друга, если кого-то заметили.",
+   "source": "topup",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-action-bots",
+    "aiverse-stealth-senses"
+   ],
+   "acceptable": [
+    "aiverse-ai-perception",
+    "aiverse-behavior",
+    "aiverse-bots-combatant",
+    "aiverse-squads"
+   ],
+   "template": null,
+   "intent": "flanking-enemy-ai",
+   "domain": "ai-npc",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q198",
+   "level": "feature",
+   "lang": "en",
+   "query": "I want online play to feel smooth even when someone has a bad internet connection. The game shouldn't freeze or jump around for them. It should keep going and catch up when the connection gets better.",
+   "source": "topup",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-online-battles"
+   ],
+   "acceptable": [
+    "aiverse-network-session",
+    "aiverse-replica",
+    "aiverse-snapshot-delta"
+   ],
+   "template": null,
+   "intent": "rollback-netcode",
+   "domain": "multiplayer-social",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q199",
+   "level": "feature",
+   "lang": "ru",
+   "query": "Добавь свет в игру: красивый закат, чтобы небо меняло цвет, тени от предметов и фонари, которые светятся ночью. Хочу, чтобы вечером было уютно.",
+   "source": "topup",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-physical-sky",
+    "aiverse-lighting"
+   ],
+   "acceptable": [
+    "aiverse-look",
+    "aiverse-prisma",
+    "aiverse-weather-timeline"
+   ],
+   "template": null,
+   "intent": "sunset-sky-lighting-lamps",
+   "domain": "visuals-vfx",
+   "labels": "agreed",
+   "seeded": false
+  },
+  {
+   "id": "q200",
+   "level": "feature",
+   "lang": "en",
+   "query": "Can the characters move more naturally? When they walk, they should swing their arms and legs, and when they stop they shouldn't just freeze in place. I want the movement to look smooth and alive.",
+   "source": "topup",
+   "paraphrase_of": null,
+   "paraphrase_type": null,
+   "expect": [
+    "aiverse-motionweave"
+   ],
+   "acceptable": [
+    "aiverse-animation-ecs",
+    "aiverse-assets-import",
+    "aiverse-modeling"
+   ],
+   "template": null,
+   "intent": "natural-character-animation",
+   "domain": "visuals-vfx",
+   "labels": "agreed",
+   "seeded": false
+  }
+ ]
+}
