@@ -4216,6 +4216,16 @@
       ],
       "roadmap": [
         {
+          "id": "wizard-agent-utf8-clip",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Строки агента мастера обрезаются по целым символам UTF-8",
+          "titleEn": "Wizard agent lines are cut at whole UTF-8 characters",
+          "text": "Строки агента мастера обрезаются по целым символам UTF-8.",
+          "textEn": "AgentRun shortened agent texts, tool inputs and errors to 120-400 bytes with substr, which can cut a Cyrillic (or any multi-byte) character in half and show a broken character before the ellipsis. clip() now uses utf8Prefix, the helper the wizard idea cut uses since #436."
+        },
+        {
           "id": "studio-surface-tests-actor-client",
           "status": "done",
           "date": "2026-12-12",
