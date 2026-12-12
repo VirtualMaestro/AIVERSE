@@ -3007,6 +3007,16 @@
           "titleEn": "SPATIUM: spherical structures and icosphere",
           "text": "Пространственные структуры на сфере, включая разбиение на икосфере, для запросов по поверхности планет; у каждой будет версия для видеокарты.",
           "textEn": "Spatial structures on a sphere, including icosphere subdivision, for queries over planet surfaces; each with a GPU version."
+        },
+        {
+          "id": "compute-gpu-twins",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "GPU-двойники вычислительных алгоритмов вне SPATIUM и NAV",
+          "titleEn": "GPU twins of compute algorithms outside SPATIUM and NAV",
+          "text": "Целочисленный шум, точные сеточные поля, BC-сжатие текстур, генерация карт, туман войны и меш пещер считаются на GPU (Vulkan, OpenGL ES, Metal) с результатом бит-в-бит как на CPU. Запекание лайтмапов на GPU сверяется с CPU по допуску.",
+          "textEn": "Integer noise, exact grid fields, BC texture encoding, map generation, fog of war and cave meshes run on the GPU (Vulkan, OpenGL ES, Metal) with results bit-identical to the CPU. GPU lightmap baking is checked against the CPU within a tolerance."
         }
       ]
     },
