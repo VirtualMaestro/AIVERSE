@@ -2517,6 +2517,14 @@
         "id": "wizard-unmatched-idea-reason"
       },
       "api_paths": []
+    },
+    "wizard-utf8-idea-cut": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "wizard-utf8-idea-cut"
+      },
+      "api_paths": []
     }
   },
   "claims": []

@@ -1468,6 +1468,8 @@ TEST(game_wizard_makes_a_playable_project) {
     s.levels = 2;
     s.ads = true;
     s.purchases = true;
+    s.idea = "X";                                                  // bytes 300 and 400 fall inside two-byte letters
+    for (int i = 0; i < 250; ++i) s.idea += "я";
     GameMaker maker(ws, s);
     int steps = 0;
     while (maker.step()) ++steps;
@@ -1484,6 +1486,9 @@ TEST(game_wizard_makes_a_playable_project) {
     CHECK(m["maps"].size() == 3 + Json::parse(readSource("templates/skirmish/game.json"))["maps"].size() && m["maps"][0].getStr("file") == "maps/wiz_level_1.json" && m["maps"][2].getStr("file") == "maps/wiz_tutorial.json");
     CHECK(m.getStr("name") == "Wizard Test" && m["store"]["products"].size() == 3 && m["ads"].isObject() && m["plugins"].has("mock-ads"));
     CHECK(m["icons"].getStr("default") == "branding/wiz_icon.png" && m["splash"].getStr("image") == "content/art/key_art.png");
+    // the idea is cut by whole UTF-8 characters, never inside one
+    CHECK(m.getStr("description") == s.idea.substr(0, 299));
+    CHECK(slurp(dir / "WIZARD.md").find("Идея игры: " + s.idea.substr(0, 399) + ". ") != std::string::npos);
     Json lv = Json::parseFile((dir / "maps/wiz_level_1.json").string());
     CHECK(lv["generate"].getStr("preset") == "classic" && lv["generate"].getStr("template") == "maps/valley.json");
     // the tutorial: steps from the rules, its scripts, hidden panel commands
