@@ -20,7 +20,10 @@ The byte limits are unchanged. No other wizard cut of the spec text exists (the 
 
 ## Verification
 
-Not run locally (no Windows build). Linux gcc fork CI result: see the next handoff entry.
+Fix commit: 612a7e0cc944a478053501ff4b7f1b591b4d411a.
+
+- Linux x64 gcc, fork Verify workflow, inputs `platforms=linux-gcc`, `targets=aiverse_tests`, `ctest=^aiverse_tests$`: https://github.com/VirtualMaestro/AIVERSE/actions/runs/48921187262 — success on attempt 2. Attempt 1 failed before the build: apt got 403 from packages.microsoft.com. The log shows `aiverse_editor_core` (GameWizard.cpp, GameWizardMeta.cpp) and `tests/tests_editor.cpp` compiled, so the wizard tests were in the binary; `aiverse_tests` passed (1/1, 83.6 s).
+- Not run: Windows MSVC, macOS, MinGW, web, Android; the MCP `game_make` / `game_info` reproduction after the fix; the merged-tree Mac quick gate.
 
 ## Not changed
 

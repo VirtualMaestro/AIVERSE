@@ -95,8 +95,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "game_wizard_makes_a_playable_project now uses a Cyrillic idea cut inside a letter; results are recorded in the handoff.",
-      "evidence": []
+      "note": "No recorded test report yet. game_wizard_makes_a_playable_project now uses a Cyrillic idea cut inside a letter; aiverse_tests passed on Linux gcc fork CI (run 48921187262), see the handoff.",
+      "evidence": [
+        "tests/tests_editor.cpp",
+        "docs/agent-handoffs/wizard-utf8-idea-cut-initial.md"
+      ]
     },
     "handoff": {
       "status": "pass",
