@@ -4119,6 +4119,16 @@
       ],
       "roadmap": [
         {
+          "id": "wizard-unmatched-idea-reason",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Мастер не пишет «идея не задана», когда идея есть",
+          "titleEn": "Wizard no longer says the idea is missing when it is given",
+          "text": "Если ни одно слово идеи не совпало с шаблоном, мастер сам выбирает сбалансированный шаблон и так и пишет, а не «идея не задана».",
+          "textEn": "When no word of the idea matches a template, the wizard still picks a well-rounded one, and now says so instead of reporting that no idea was given."
+        },
+        {
           "id": "ui-font-weight-range",
           "status": "done",
           "date": "2026-12-08",

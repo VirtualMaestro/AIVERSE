@@ -1416,6 +1416,14 @@ TEST(game_wizard_plan_picks_a_template_by_the_idea) {
     CHECK(pick("StarCraft: три расы в космосе") == "starfall");
     CHECK(pick("Zombie hordes attack the colony, survive the waves") == "lastcolony");
     CHECK(pick("") == pick(""));                                   // the same answers make the same game
+    // an idea with no template word still gets a safe template, but is not reported as missing
+    s.idea = "zzqx vvbk";
+    Json unmatched = planGame(AIVERSE_SOURCE_DIR, s);
+    const std::string safe = unmatched.getStr("template");
+    CHECK(safe == "skirmish" || safe == "mushrooms" || safe == "ironfront" || safe == "starfall");
+    CHECK(unmatched.getStr("reason") == "в идее нет слов ни одного шаблона: мастер выбрал сам");
+    s.idea = "  ";
+    CHECK(planGame(AIVERSE_SOURCE_DIR, s).getStr("reason") == "идея не задана: мастер выбрал сам");
     s.idea.clear();
     s.orientation = "portrait";
     const std::string portrait = planGame(AIVERSE_SOURCE_DIR, s).getStr("template");
