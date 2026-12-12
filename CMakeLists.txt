@@ -28,7 +28,7 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
         endif()
     endif()
 endif()
-project(AIVERSE VERSION 3.2.0 LANGUAGES C CXX)
+project(AIVERSE VERSION 3.3.0 LANGUAGES C CXX)
 include(platform/cmake/WebExceptions.cmake)
 include(platform/cmake/WebShaderWarmup.cmake)
 if(EMSCRIPTEN AND AIVERSE_BUILD_RENDERBENCH)
@@ -100,6 +100,27 @@ if(EMSCRIPTEN)
         add_compile_options("$<$<CONFIG:Release,MinSizeRel>:-Oz>" "$<$<CONFIG:Release,MinSizeRel>:-flto>")
         add_link_options("$<$<CONFIG:Release,MinSizeRel>:-Oz>" "$<$<CONFIG:Release,MinSizeRel>:-flto>")
     endif()
+endif()
+
+# Protected build, Stage 3 (docs/protected-build.md): make a shipped binary harder to read.
+# Set by aiversebuild when protection is on; OFF leaves every build byte-for-byte as before and
+# never touches Debug. Hidden default visibility shrinks the symbol surface a reverse-engineer
+# reads; symbols that must stay exported keep attribute((visibility("default"))) — Android JNI
+# entry points are JNIEXPORT, so they survive. The symbol table is then stripped at link (Windows
+# Release already omits it; web drops the wasm name/debug sections with -g0). Applied before any
+# target so engine, third-party and client objects are built the same way.
+set(AIVERSE_PROTECT_STRIP OFF CACHE BOOL "Protected build: hidden symbol visibility + strip the symbol table")
+if(AIVERSE_PROTECT_STRIP)
+    add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-fvisibility=hidden>"
+                        "$<$<NOT:$<CONFIG:Debug>>:-fvisibility-inlines-hidden>")
+    if(EMSCRIPTEN)
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:-g0>")
+    elseif(APPLE)
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:-x>")
+    elseif(NOT MSVC)
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:LINKER:-s>")
+    endif()
+    message(STATUS "AIVERSE protected build: symbol stripping on")
 endif()
 
 set(AIVERSE_DESKTOP OFF)
@@ -674,6 +695,9 @@ set_source_files_properties(third_party/monocypher/monocypher.c PROPERTIES COMPI
 target_include_directories(aiverse_crypto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_library(aiverse_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/PackCrypto.cpp engine/pack/ProtectedKey.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${AIVERSE_PACK_HTTP})
+if(WIN32)
+    target_link_libraries(aiverse_pack PRIVATE bcrypt)   # PackCrypto: BCryptGenRandom
+endif()
 # Protected build (docs/protected-build.md): aiversebuild passes the build's scrambled resource key
 # as a comma-separated byte list; the runtime reconstructs it in ProtectedKey.cpp. Empty = ordinary
 # build (no encryption, protectedBuildKey() returns null).
@@ -681,9 +705,32 @@ set(AIVERSE_PROTECTED_KEY "" CACHE STRING "Scrambled per-build resource key (byt
 if(AIVERSE_PROTECTED_KEY)
     target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECTED_KEY=${AIVERSE_PROTECTED_KEY}")
 endif()
+# Online ("server") key source, Stage 4: AIVERSE_PROTECTED_KEY then holds the scrambled build secret, and
+# the runtime fetches the build's grant from the key server before mounting the pack (ProtectedKey.cpp).
+# All byte lists; empty = not a server-key build.
+set(AIVERSE_PROTECT_SERVER_URL "" CACHE STRING "Protected build: key server URL (byte list), set by aiversebuild")
+set(AIVERSE_PROTECT_BUILD_ID "" CACHE STRING "Protected build: 16-byte build id (byte list)")
+set(AIVERSE_PROTECT_KCV "" CACHE STRING "Protected build: 8-byte key check value (byte list)")
+set(AIVERSE_PROTECT_CACHE "" CACHE STRING "Protected build: keep the server grant on the device (1/0)")
+if(AIVERSE_PROTECT_SERVER_URL)
+    if(NOT AIVERSE_PROTECTED_KEY OR NOT AIVERSE_PROTECT_BUILD_ID OR NOT AIVERSE_PROTECT_KCV)
+        message(FATAL_ERROR "AIVERSE_PROTECT_SERVER_URL needs AIVERSE_PROTECTED_KEY, AIVERSE_PROTECT_BUILD_ID and AIVERSE_PROTECT_KCV")
+    endif()
+    target_compile_definitions(aiverse_pack PRIVATE
+        "AIVERSE_PROTECT_SERVER_URL=${AIVERSE_PROTECT_SERVER_URL}"
+        "AIVERSE_PROTECT_BUILD_ID=${AIVERSE_PROTECT_BUILD_ID}"
+        "AIVERSE_PROTECT_KCV=${AIVERSE_PROTECT_KCV}")
+    if(NOT AIVERSE_PROTECT_CACHE STREQUAL "")
+        target_compile_definitions(aiverse_pack PRIVATE "AIVERSE_PROTECT_CACHE=${AIVERSE_PROTECT_CACHE}")
+    endif()
+endif()
 find_package(Threads)
 if(Threads_FOUND)
     target_link_libraries(aiverse_pack PUBLIC Threads::Threads)
+endif()
+if(WIN32)
+    # PackCrypto::randomKey uses BCryptGenRandom (MSVC and MinGW).
+    target_link_libraries(aiverse_pack PUBLIC bcrypt)
 endif()
 if(AIVERSE_PLATFORM STREQUAL "windows")
     target_link_libraries(aiverse_pack PUBLIC winhttp)
@@ -8073,6 +8120,15 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_livepatch_object_tests PRIVATE aiverse_game aiverse_actor aiverse_pack)
     add_test(NAME livepatch_object COMMAND aiverse_livepatch_object_tests)
     set_tests_properties(livepatch_object PROPERTIES LABELS "LIVEPATCH")
+endif()
+
+# LivePatch Stage 38: UI file overlay patches (Kind Ui): address rules, text validation, preview/rollback/accept.
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_livepatch_ui_tests tests/livepatch/ui_patch.cpp)
+    target_include_directories(aiverse_livepatch_ui_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_compile_features(aiverse_livepatch_ui_tests PRIVATE cxx_std_20)
+    add_test(NAME livepatch_ui COMMAND aiverse_livepatch_ui_tests)
+    set_tests_properties(livepatch_ui PROPERTIES LABELS "LIVEPATCH")
 endif()
 
 # LivePatch Stage 33: live data reload (recorded chunk commands, rules tuning owner, rollback, replay, save load).
