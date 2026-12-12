@@ -690,6 +690,9 @@ set_source_files_properties(third_party/monocypher/monocypher.c PROPERTIES COMPI
 target_include_directories(aiverse_crypto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_library(aiverse_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/PackCrypto.cpp engine/pack/ProtectedKey.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${AIVERSE_PACK_HTTP})
+if(WIN32)
+    target_link_libraries(aiverse_pack PRIVATE bcrypt)   # PackCrypto: BCryptGenRandom
+endif()
 # Protected build (docs/protected-build.md): aiversebuild passes the build's scrambled resource key
 # as a comma-separated byte list; the runtime reconstructs it in ProtectedKey.cpp. Empty = ordinary
 # build (no encryption, protectedBuildKey() returns null).
