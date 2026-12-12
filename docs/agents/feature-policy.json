@@ -1,6 +1,14 @@
 {
   "schema": 1,
   "features": {
+    "wizard-utf8-idea-cut": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "wizard-utf8-idea-cut"
+      },
+      "api_paths": []
+    },
     "protected-build": {
       "requires": [],
       "roadmap": {

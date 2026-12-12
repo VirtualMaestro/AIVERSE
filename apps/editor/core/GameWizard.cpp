@@ -537,7 +537,7 @@ GameMaker::GameMaker(Workspace& ws, WizardSpec spec) : ws_(ws), spec_(std::move(
         c.manifest.set("id", Json::string("com." + studio + "." + slug));
         c.manifest.set("version", Json::string(c.spec.version.empty() ? "0.1.0" : c.spec.version));
         c.manifest.set("build", Json::number(int64_t(1)));
-        if (!c.spec.idea.empty()) c.manifest.set("description", Json::string(c.spec.idea.substr(0, 300)));
+        if (!c.spec.idea.empty()) c.manifest.set("description", Json::string(utf8Prefix(c.spec.idea, 300)));
         c.manifest.set("orientation", Json::string(c.plan.getStr("orientation", "landscape")));
         c.manifest.set("languages", strings(c.spec.languages));
         c.manifest.set("sourceLanguage", Json::string(c.mainLang));

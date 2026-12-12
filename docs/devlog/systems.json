@@ -4119,6 +4119,16 @@
       ],
       "roadmap": [
         {
+          "id": "wizard-utf8-idea-cut",
+          "status": "in-progress",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Мастер режет идею по целым символам UTF-8",
+          "titleEn": "The wizard cuts the idea at whole UTF-8 characters",
+          "text": "Мастер «Сделать игру» обрезал идею до 300 байт для описания в game.json и до 400 байт для WIZARD.md прямо посреди русской буквы, и файлы получали неверный UTF-8. Теперь обрезка отступает к началу символа.",
+          "textEn": "The Make a game wizard cut the idea to 300 bytes for the game.json description and to 400 bytes for WIZARD.md in the middle of a Cyrillic letter, so the files held invalid UTF-8. The cut now steps back to a character start."
+        },
+        {
           "id": "ui-font-weight-range",
           "status": "done",
           "date": "2026-12-08",
