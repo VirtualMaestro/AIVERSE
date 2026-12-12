@@ -381,7 +381,8 @@ Pick chooseTemplate(const std::string& engineDir, const WizardSpec& s, const std
                                                                            : std::vector<std::string>{"skirmish", "mushrooms", "ironfront", "starfall"};
         std::vector<std::string> have;
         for (auto& id : safe) if (fs::exists(fs::path(aiverse::platform::templatesDir(engineDir)) / id / "game.json")) have.push_back(id);
-        if (!have.empty()) return {have[seed % have.size()], "идея не задана: мастер выбрал сам", 0};
+        const bool noIdea = idea.find_first_not_of(" \t\r\n") == std::string::npos;
+        if (!have.empty()) return {have[seed % have.size()], noIdea ? "идея не задана: мастер выбрал сам" : "в идее нет слов ни одного шаблона: мастер выбрал сам", 0};
     }
     if (picks[0].reason.empty()) picks[0].reason = "лучше всего подходит к ответам";
     return picks[0];
