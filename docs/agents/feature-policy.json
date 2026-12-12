@@ -1,6 +1,14 @@
 {
   "schema": 1,
   "features": {
+    "studio-surface-tests-actor-client": {
+      "requires": [],
+      "roadmap": {
+        "system": "studio",
+        "id": "studio-surface-tests-actor-client"
+      },
+      "api_paths": []
+    },
     "protected-build": {
       "requires": [],
       "roadmap": {

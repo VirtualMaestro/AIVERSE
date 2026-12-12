@@ -4119,6 +4119,16 @@
       ],
       "roadmap": [
         {
+          "id": "studio-surface-tests-actor-client",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Тесты Studio на Windows снова конфигурируются",
+          "titleEn": "Studio tests configure on Windows again",
+          "text": "После переименования apps/fps/client.cpp в apps/actor/client.cpp цель aiverse_studio_game_surface_tests в StudioWindows.cmake ссылалась на старый файл, и CMake на Windows с AIVERSE_BUILD_TESTS=ON падал. Цель теперь берёт apps/actor/client.cpp, как и основная цель aiverse_studio.",
+          "textEn": "After apps/fps/client.cpp was renamed to apps/actor/client.cpp, the aiverse_studio_game_surface_tests target in StudioWindows.cmake still listed the old file, so CMake configure on Windows with AIVERSE_BUILD_TESTS=ON failed. The target now uses apps/actor/client.cpp, like the main aiverse_studio target."
+        },
+        {
           "id": "ui-font-weight-range",
           "status": "done",
           "date": "2026-12-08",
