@@ -124,6 +124,8 @@ jobs:
             thread)  SAN="-fsanitize=thread -fno-omit-frame-pointer -g1" ;;
             *)       SAN="" ;;
           esac
+          # gcc's flow analysis under sanitizers gives false maybe-uninitialized / array-bounds hits (libstdc++ std::function, stl_algo): keep them warnings
+          if [ -n "$SAN" ] && [ "${{ matrix.cc }}" = gcc ]; then SAN="$SAN -Wno-error=maybe-uninitialized -Wno-error=array-bounds -Wno-error=stringop-overflow"; fi
           cmake --preset linux-release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=$WERROR \
             ${SAN:+"-DCMAKE_C_FLAGS=$SAN" "-DCMAKE_CXX_FLAGS=$SAN" "-DCMAKE_EXE_LINKER_FLAGS=$SAN" "-DCMAKE_SHARED_LINKER_FLAGS=$SAN" "-DCMAKE_MODULE_LINKER_FLAGS=$SAN"} $CMAKE_EXTRA
       - name: Build
