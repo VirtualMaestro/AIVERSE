@@ -69,7 +69,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC test run only, see the handoff. Linux, macOS not run.",
+      "note": "Windows MSVC test run; Linux gcc compiles the header (fork verify, aiverse_tests passed), see the handoff. macOS not run.",
       "evidence": []
     },
     "dependencies": {

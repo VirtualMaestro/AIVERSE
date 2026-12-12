@@ -14,10 +14,11 @@ New static `ProjectHistory::labelPrefix()`: at most 256 bytes, moved back to a U
 
 - `apps/studio-native/tests/StudioOwnerHistoryTests.cpp` built with MSVC 2022 (with `engine/data/Json.cpp`, `engine/pack/Sha256.cpp`, `engine/core/Fixed.cpp`): all 10 PASS lines, new one `PASS labels cut at whole UTF-8 characters`.
 - The same test against the old header fails at the new check.
+- Fork verify run, Linux gcc, target `aiverse_tests`: https://github.com/VirtualMaestro/AIVERSE/actions/runs/48970192014 — `ProjectHistoryPersistence.cpp` and `Workspace.cpp` (both include the header) compiled into `aiverse_editor_core` with `-Werror`; `aiverse_tests` Passed (1/1, 105 s).
 
 ## Not run
 
-Linux, macOS; the CMake target `aiverse_studio_owner_history_tests`; Mac quick gate.
+macOS; the CMake target `aiverse_studio_owner_history_tests` on Linux (fork Linux CI has no webkit2gtk, so Studio targets are off); Mac quick gate.
 
 ## Next step
 
