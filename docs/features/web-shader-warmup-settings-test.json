@@ -6,6 +6,7 @@
     ".gitignore",
     "tests/build/web-shader-warmup/settings.cpp",
     "docs/devlog/systems.json",
+    "docs/agent-handoffs/web-shader-warmup-settings-test-initial.md",
     "docs/agents/feature-policy.json"
   ],
   "traits": {
