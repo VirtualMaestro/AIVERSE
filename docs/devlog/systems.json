@@ -5869,6 +5869,16 @@
           "titleEn": "Web: build option for which shaders link before the first frame",
           "text": "Опция сборки packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup и build_start shaderWarmup. В браузерах без KHR_parallel_shader_compile (Android Chrome) модели вне выбранного набора линкуются после первого кадра по одной программе за кадр (issue #427).",
           "textEn": "Build option packaging.targets.web.shaderWarmup (all, visible, after-first-frame), aiversebuild --shader-warmup and build_start shaderWarmup. In browsers without KHR_parallel_shader_compile (Android Chrome) models outside the chosen set link after the first frame, one program per frame (issue #427)."
+        },
+        {
+          "id": "web-shader-warmup-settings-test",
+          "status": "done",
+          "date": "2026-12-12",
+          "target": null,
+          "title": "Тест настройки shaderWarmup попал в репозиторий",
+          "titleEn": "The shaderWarmup settings test is in the repository",
+          "text": "Проверка web-shader-warmup-contract собирала tests/build/web-shader-warmup/settings.cpp, но файла не было в репозитории: правило build/ в .gitignore скрывает и tests/build/. Тест добавлен (значение по умолчанию, три режима, приоритет --shader-warmup, отказ на неверных значениях), а .gitignore больше не скрывает tests/build/.",
+          "textEn": "The web-shader-warmup-contract check compiled tests/build/web-shader-warmup/settings.cpp, but the file was not in the repository: the build/ rule in .gitignore also hides tests/build/. The test is added (default, the three modes, --shader-warmup wins, invalid values rejected), and .gitignore no longer hides tests/build/."
         }
       ]
     },

@@ -2507,6 +2507,14 @@
       },
       "api_paths": []
     },
+    "web-shader-warmup-settings-test": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "web-shader-warmup-settings-test"
+      },
+      "api_paths": []
+    },
     "studio-surface-tests-actor-client": {
       "requires": [],
       "roadmap": {
