@@ -69,7 +69,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC: configure with AIVERSE_BUILD_TESTS=ON succeeds after the fix; the Release build of the test target was not finished. The file is Windows-only; Linux and macOS do not read it and were not run. See the handoff.",
+      "note": "Windows MSVC: configure with tests on succeeds after the fix; Release build and run of the test target pass. The file is Windows-only; Linux and macOS do not read it and were not run. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/studio-surface-tests-actor-client-initial.md"
       ]
@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "aiverse_studio_game_surface_tests was not built to completion and not run; see the handoff. No test report file is recorded.",
+      "note": "Windows MSVC Release: studio_game_surface (aiverse_studio_game_surface_tests) passes, see the handoff. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/studio-surface-tests-actor-client-initial.md"
       ]
