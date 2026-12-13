@@ -132,10 +132,17 @@ jobs:
           esac
           # gcc's flow analysis under sanitizers gives false maybe-uninitialized / array-bounds hits (libstdc++ std::function, stl_algo): keep them warnings
           if [ -n "$SAN" ] && [ "${{ matrix.cc }}" = gcc ]; then SAN="$SAN -Wno-error=maybe-uninitialized -Wno-error=array-bounds -Wno-error=stringop-overflow"; fi
+          # gcc UBSan reports the address of a static thread_local (Json accessLog_) as a null pointer: 134 false failures in
+          # run 49029009899 that pass under clang ASan+UBSan. clang keeps the null checks.
+          if [ "${{ inputs.sanitize }}" = address ] && [ "${{ matrix.cc }}" = gcc ]; then SAN="$SAN -fno-sanitize=null"; fi
           cmake --preset linux-release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=$WERROR \
             ${SAN:+"-DCMAKE_C_FLAGS=$SAN" "-DCMAKE_CXX_FLAGS=$SAN" "-DCMAKE_EXE_LINKER_FLAGS=$SAN" "-DCMAKE_SHARED_LINKER_FLAGS=$SAN" "-DCMAKE_MODULE_LINKER_FLAGS=$SAN"} $CMAKE_EXTRA
       - name: Build
         run: ccache -z && cmake --build build/linux-release ${TARGETS:+--target $TARGETS} -- -k 0   # keep going: every object that compiles lands in the cache
+      # save right after the build: a runner lost during the tests (run 49044685179) must not drop hours of sanitizer objects
+      - uses: actions/cache/save@v5
+        if: always()
+        with: { path: .ccache, key: "ccache-linux-${{ (inputs.sanitize || 'none') != 'none' && format('{0}-', inputs.sanitize) || '' }}${{ matrix.arch }}-${{ matrix.cc }}-${{ github.run_id }}" }
       - name: Tests
         env:
           # leaks off: the night pass looks for memory errors, UB and races, not shutdown leaks
@@ -150,7 +157,7 @@ jobs:
           printf '%s\n' 'race:libvulkan_lvp' 'race:libgallium' 'race:libLLVM' 'deadlock:libLLVM' 'deadlock:libvulkan_lvp' 'deadlock:libgallium' > "$RUNNER_TEMP/tsan.supp"
           export TSAN_OPTIONS="$TSAN_OPTIONS:suppressions=$RUNNER_TEMP/tsan.supp"
           V=; [ "${{ inputs.gpu }}" = "true" ] && CTEST_GPU_LABELS="^(METAL|Metal|MetalGPU)$" && V=-V   # GPU tests on the software drivers, verbose (SKIP lines visible)
-          J=4; [ "$SANITIZE" = thread ] && J=2   # TSan + software GPU at -j4 ended in exit 143 (run 48244953694); suspected out of memory, -j2 run passed
+          J=4; [ "$SANITIZE" != none ] && J=2   # TSan + software GPU at -j4 ended in exit 143 (run 48244953694), clang ASan at -j4 lost the runner (49044685179); suspected out of memory, -j2 run passed
           xvfb-run -a ctest --test-dir build/linux-release --output-on-failure $V -j$J -LE "$CTEST_GPU_LABELS" ${CTEST_RE:+-R "$CTEST_RE"} && exit 0
           status=$?
           if [ "${{ inputs.gdb }}" = "true" ]; then
@@ -172,9 +179,6 @@ jobs:
       - name: ccache stats
         if: always()
         run: ccache -s
-      - uses: actions/cache/save@v5
-        if: always()
-        with: { path: .ccache, key: "ccache-linux-${{ (inputs.sanitize || 'none') != 'none' && format('{0}-', inputs.sanitize) || '' }}${{ matrix.arch }}-${{ matrix.cc }}-${{ github.run_id }}" }
 
   mingw:
     needs: plan
