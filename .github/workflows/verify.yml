@@ -21,7 +21,7 @@ on:
       sanitize:  { description: 'Linux only: none, address (ASan+UBSan) or thread (TSan); own ccache scope', type: choice, options: [none, address, thread], default: none }
 
 concurrency:
-  group: verify-${{ inputs.ref || github.ref }}-${{ inputs.platforms }}-${{ inputs.ctest }}-${{ inputs.sanitize }}   # different runs on one ref do not cancel each other
+  group: verify-${{ github.run_id }}   # every run its own group: runs never cancel each other, and a long ctest regex or target list cannot overflow the group name
   cancel-in-progress: true
 
 env:
