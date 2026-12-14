@@ -16,7 +16,7 @@ on:
       gdb:       { description: 'Linux: rerun each failed test under gdb and print backtraces', type: boolean, default: false }
       gpu:       { description: 'Linux: also run GPU-labelled tests (software Vulkan lavapipe, Mesa GLES)', type: boolean, default: false }
       cmake:     { description: 'Extra CMake -D arguments for linux, mingw, web and android configure (e.g. -DAIVERSE_CLIENT_WITH_FX=OFF)', default: '' }
-      emsdk:     { description: 'Emscripten version for the web job', default: '3.1.74' }
+      emsdk:     { description: 'Emscripten version for the web job', default: '6.0.13' }
       merge:     { description: 'Fork branches merged into ref before building, space separated (unmerged fixes it depends on)', default: '' }
       sanitize:  { description: 'Linux only: none, address (ASan+UBSan) or thread (TSan); own ccache scope', type: choice, options: [none, address, thread], default: none }
 
