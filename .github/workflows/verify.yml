@@ -176,7 +176,10 @@ jobs:
               dir=$(printf '%s\n' "$info" | sed -n 's/^.*Working Directory: //p' | head -1)
               eval "set -- $cmd"
               echo "::group::gdb $name"
-              (cd "${dir:-build/linux-release}" && xvfb-run -a gdb -batch -ex run -ex "thread apply all bt 25" --args "$@" 2>&1 | tail -150) || true
+              # no ctest timeout here; after 40 min SIGINT stops the test and gdb prints where it hangs
+              t0=$(date +%s)
+              (cd "${dir:-build/linux-release}" && xvfb-run -a timeout -s INT 2400 gdb -batch -ex run -ex "thread apply all bt 25" --args "$@" 2>&1 | tail -150) || true
+              echo "gdb $name: $(( $(date +%s) - t0 )) s"
               echo "::endgroup::"
             done < build/linux-release/Testing/Temporary/LastTestsFailed.log
           fi
