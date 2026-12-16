@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [1ce069c60a902b8afa5e3e19b5658fe44b8c8c6e, 5c16a62d29ec9d62592c95db1f98075f07aa1258, 3278bee47117f9f68c21437896ff035430d14eb4, 633204c04d496b74e215e209b2b6b708e063b7f5, 23ade9dc2816ab39f59a9003bf3bd10ee056cbf5, cf491b0eadac86ac9ccb27b990ad58cc1509ea90, 9e3fb433943ee73ad4e0380aa004f484a5150f74, 18136f6b1b2fd0924e5d1c4423aff8cda32cb4a3, f849173574539eef6dbc89a689c47feb77d49e38, affc2c4b13399ef2a48d1397e686e646b932b2d8]
+        sha: [3ec2d2488941ef326b5e9a6f6707056ed1bb7ed9, 0ee2c24be5003ba17ea2dcb32eafd90d72688f5e, 7291513b49ab014796c944e100958e5356fd93cb, b2f7fd0500c8ef94b5a8862bcb57df956e436384, ddc49fadb68f7ee2bf2d721b7738174f9581f6cf, 7801d63e4ed630f5ea8826b25b5687ffc54d5609, 7e311614fec1b2c83b3989fa1f159897bccac29d, c9f5d38fc41a969b7a2ab9d71ccaa25d9bff1ec7]
     steps:
       - uses: actions/checkout@v5
         with: { ref: "affc2c4b13399ef2a48d1397e686e646b932b2d8", path: tool }
@@ -43,7 +43,7 @@ jobs:
       - name: APK
         run: |
           export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973
-          host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --engine "$PWD/engine" --target android --config Release --jobs 4 --out "$PWD/out"
+          for t in 1 2 3; do host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --engine "$PWD/engine" --target android --config Release --jobs 4 --out "$PWD/out" && break; grep -q . out/android/*.apk 2>/dev/null && break; sleep 60; done   # Gradle downloads fail at times
           ls -l out/android
       - uses: actions/upload-artifact@v6
         with: { name: "apk-${{ matrix.sha }}", path: out/android/*.apk, if-no-files-found: error }
