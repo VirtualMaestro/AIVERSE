@@ -1,0 +1,49 @@
+# Release arm64 skirmish APKs of several engine commits, to compare them on a phone.
+# The build tool and the game project are the same for all; only the engine sources differ.
+name: APK
+on:
+  push:
+    branches: [ci/apk]
+permissions:
+  contents: read
+env:
+  AIVERSE_TEMPLATES_DIR: ${{ github.workspace }}/templates
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [1ce069c60a902b8afa5e3e19b5658fe44b8c8c6e, 5c16a62d29ec9d62592c95db1f98075f07aa1258, 3278bee47117f9f68c21437896ff035430d14eb4, 633204c04d496b74e215e209b2b6b708e063b7f5, 23ade9dc2816ab39f59a9003bf3bd10ee056cbf5, cf491b0eadac86ac9ccb27b990ad58cc1509ea90, 9e3fb433943ee73ad4e0380aa004f484a5150f74, 18136f6b1b2fd0924e5d1c4423aff8cda32cb4a3, f849173574539eef6dbc89a689c47feb77d49e38, affc2c4b13399ef2a48d1397e686e646b932b2d8]
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "affc2c4b13399ef2a48d1397e686e646b932b2d8", path: tool }
+      - uses: actions/checkout@v5
+        with: { ref: "${{ matrix.sha }}", path: engine }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+        with: { gradle-version: '8.10.2' }
+      - name: Build tool, game project, NDK
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+          python3 tool/tools/pkg/fetch_templates.py
+          cmake -S tool -B host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF
+          cmake --build host --target aiversebuild
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" > /dev/null
+      - name: Known Android build breaks of these commits, fixed later
+        working-directory: engine
+        run: |
+          sed -i 's/aiversebuild --ar/aiversebuild ar/' platform/android/template/app/src/main/AndroidManifest.xml
+          grep -q 'EXISTS.*games/voxel-sandbox/native' CMakeLists.txt || sed -i '/^add_subdirectory(games\/voxel-sandbox\/native /d' CMakeLists.txt
+          f=engine/video/android/VideoEncoderAndroid.cpp
+          [ ! -f $f ] || sed -i 's/= AMediaCodec_getInputFormat(io_.get())/= nullptr/' $f
+          git diff --stat
+      - name: APK
+        run: |
+          export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973
+          host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --engine "$PWD/engine" --target android --config Release --jobs 4 --out "$PWD/out"
+          ls -l out/android
+      - uses: actions/upload-artifact@v6
+        with: { name: "apk-${{ matrix.sha }}", path: out/android/*.apk, if-no-files-found: error }
