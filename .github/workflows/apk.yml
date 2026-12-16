@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [67f600ec70bdb2fa0ddcb474bcec596bf4272d1b, 36e6a1f2e4e560e72a4c0f7750c63bce379f3f3a]
+        sha: [348e0e3f871bccf89109113ccf4b02baba893b8c]
     steps:
       - uses: actions/checkout@v5
         with: { ref: "affc2c4b13399ef2a48d1397e686e646b932b2d8", path: tool }
@@ -43,6 +43,13 @@ jobs:
           [ ! -f $f ] || sed -i 's/= AMediaCodec_getInputFormat(io_.get())/= nullptr/' $f
           # Maven Central answers 429 to GitHub runners: use Google's mirror
           grep -rl 'mavenCentral()' platform/android/template | xargs sed -i 's#mavenCentral()#maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }#'
+          sed -i 's/LINKER:-s>/LINKER:--build-id>/' CMakeLists.txt   # keep the symbol table for the profiler
+          # simpleperf may attach to the release app
+          python3 - <<'P'
+          import re
+          p='platform/android/template/app/src/main/AndroidManifest.xml'; s=open(p).read()
+          n,c=re.subn(r'(<application\b[^>]*[^/]>)', r'\1\n        <profileable android:shell="true"/>', s, count=1); assert c==1; open(p,'w').write(n)
+          P
           git diff --stat
       - name: APK
         run: |
