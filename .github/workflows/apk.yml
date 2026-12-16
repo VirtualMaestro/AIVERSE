@@ -21,6 +21,8 @@ jobs:
         with: { ref: "affc2c4b13399ef2a48d1397e686e646b932b2d8", path: tool }
       - uses: actions/checkout@v5
         with: { ref: "${{ matrix.sha }}", path: engine }
+      - uses: actions/checkout@v5
+        with: { path: self }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v5
@@ -48,6 +50,7 @@ jobs:
           p='platform/android/template/app/src/main/AndroidManifest.xml'; s=open(p).read()
           n,c=re.subn(r'(<application\b[^>]*[^/]>)', r'\1\n        <profileable android:shell="true"/>', s, count=1); assert c==1; open(p,'w').write(n)
           P
+          python3 ../self/count.py
           git diff --stat
       - name: APK
         run: |
