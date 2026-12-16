@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [3ec2d2488941ef326b5e9a6f6707056ed1bb7ed9, 0ee2c24be5003ba17ea2dcb32eafd90d72688f5e, 7291513b49ab014796c944e100958e5356fd93cb, b2f7fd0500c8ef94b5a8862bcb57df956e436384, ddc49fadb68f7ee2bf2d721b7738174f9581f6cf, 7801d63e4ed630f5ea8826b25b5687ffc54d5609, 7e311614fec1b2c83b3989fa1f159897bccac29d, c9f5d38fc41a969b7a2ab9d71ccaa25d9bff1ec7]
+        sha: [7291513b49ab014796c944e100958e5356fd93cb, 545f42b40731f2a9ccc3a00dd937facccb9950b7, b2f7fd0500c8ef94b5a8862bcb57df956e436384, 0a9d123ee21e182fec6bcd09fd112b1d5e787e94]
     steps:
       - uses: actions/checkout@v5
         with: { ref: "affc2c4b13399ef2a48d1397e686e646b932b2d8", path: tool }
@@ -39,6 +39,8 @@ jobs:
           grep -q 'EXISTS.*games/voxel-sandbox/native' CMakeLists.txt || sed -i '/^add_subdirectory(games\/voxel-sandbox\/native /d' CMakeLists.txt
           f=engine/video/android/VideoEncoderAndroid.cpp
           [ ! -f $f ] || sed -i 's/= AMediaCodec_getInputFormat(io_.get())/= nullptr/' $f
+          # Maven Central answers 429 to GitHub runners: use Google's mirror
+          grep -rl 'mavenCentral()' platform/android/template | xargs sed -i 's#mavenCentral()#maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }#'
           git diff --stat
       - name: APK
         run: |
