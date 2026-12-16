@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [7291513b49ab014796c944e100958e5356fd93cb, 545f42b40731f2a9ccc3a00dd937facccb9950b7, b2f7fd0500c8ef94b5a8862bcb57df956e436384, 0a9d123ee21e182fec6bcd09fd112b1d5e787e94]
+        sha: [0a9d123ee21e182fec6bcd09fd112b1d5e787e94, f849173574539eef6dbc89a689c47feb77d49e38]
     steps:
       - uses: actions/checkout@v5
         with: { ref: "affc2c4b13399ef2a48d1397e686e646b932b2d8", path: tool }
@@ -41,11 +41,21 @@ jobs:
           [ ! -f $f ] || sed -i 's/= AMediaCodec_getInputFormat(io_.get())/= nullptr/' $f
           # Maven Central answers 429 to GitHub runners: use Google's mirror
           grep -rl 'mavenCentral()' platform/android/template | xargs sed -i 's#mavenCentral()#maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }#'
+          sed -i 's/LINKER:-s>/LINKER:--build-id>/' CMakeLists.txt   # keep the symbol table for the profiler
+          # simpleperf may attach to the release app
+          python3 - <<'P'
+          import re
+          p='platform/android/template/app/src/main/AndroidManifest.xml'; s=open(p).read()
+          n,c=re.subn(r'(<application\b[^>]*[^/]>)', r'\1\n        <profileable android:shell="true"/>', s, count=1); assert c==1; open(p,'w').write(n)
+          P
           git diff --stat
       - name: APK
         run: |
           export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973
           for t in 1 2 3; do host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --engine "$PWD/engine" --target android --config Release --jobs 4 --out "$PWD/out" && break; grep -q . out/android/*.apk 2>/dev/null && break; sleep 60; done   # Gradle downloads fail at times
           ls -l out/android
+          mkdir sym; so=$(find out -path '*merged_native_libs*' -name '*.so' | grep arm64 | xargs ls -S | head -1); ls -l $so; cp $so sym/
       - uses: actions/upload-artifact@v6
         with: { name: "apk-${{ matrix.sha }}", path: out/android/*.apk, if-no-files-found: error }
+      - uses: actions/upload-artifact@v6
+        with: { name: "sym-${{ matrix.sha }}", path: sym/*.so, if-no-files-found: error }
