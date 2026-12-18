@@ -246,6 +246,16 @@ private:
     std::string graphSourceAsset(const std::string& name,bool allowGpu);
     bool rebuildEntityEffects(const Json& layer, std::string* why, bool live);
     fx::SpectraFxEntityEffects entities_;
+    // Everything the selectors of a presented object depend on. Objects that share it share the resolved rule.
+    struct RuleSource {
+        uint16_t type = 0, firerType = 0;
+        uint8_t owner = 0;
+        int8_t shotWeapon = -1;
+        bool projectile = false;
+        auto operator<=>(const RuleSource&) const = default;
+    };
+    std::map<RuleSource, int> ruleMemo_;   // cleared with the table in rebuildEntityEffects
+    int entityRule(const game::SceneObject& o);
     Json entityRulesJson_, entityMap_, entityLayer_;
     uint64_t entityLayerVersion_ = 0;
     bool entityInputsSet_ = false;

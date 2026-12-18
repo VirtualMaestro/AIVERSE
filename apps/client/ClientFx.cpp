@@ -131,6 +131,7 @@ bool ClientFx::rebuildEntityEffects(const Json& layer, std::string* why, bool li
     if(!ok) std::fprintf(stderr,"SpectraFX entity effects: %s\n",error.c_str());
     if(!ok&&why) *why=error;
     entities_.reset(!live);
+    ruleMemo_.clear();
     if(!ok || table.empty() || !dev_) {entities_.configure({}, {}, live);return ok;}
     ensureGpuPlayback(*dev_);
     fx::SpectraFxEntityEffects::Backend backend;
@@ -150,6 +151,24 @@ bool ClientFx::rebuildEntityEffects(const Json& layer, std::string* why, bool li
     return true;
 }
 
+// Hot: called for every presented object. The selector strings are built once per RuleSource.
+int ClientFx::entityRule(const game::SceneObject& o) {
+    const auto& types=rules_->types;
+    RuleSource source{.type=o.type,.owner=o.owner,.projectile=o.isProjectile};
+    if(o.isProjectile) {source.firerType=o.firerType;source.shotWeapon=o.shotWeapon;}
+    const auto [it,fresh]=ruleMemo_.try_emplace(source,-1);
+    if(!fresh) return it->second;
+    const auto& type=types[o.type];
+    std::vector<std::string> selectors{"*",o.isProjectile?"projectile":type.structure?"structure":"unit",
+                                       "type:"+type.id,"player:"+std::to_string(o.owner)};
+    if(o.isProjectile && o.firerType<types.size() && o.shotWeapon>=0 &&
+       size_t(o.shotWeapon)<types[o.firerType].weapons.size()) {
+        const auto& weapon=types[o.firerType].weapons[size_t(o.shotWeapon)].id;
+        if(!weapon.empty()) selectors.push_back("weapon:"+weapon);
+    }
+    return it->second=entities_.rule(selectors);
+}
+
 void ClientFx::presentEntityEffects(Simulation& sim, const game::GameScene& scene, float dt) {
     (void)sim;
     if(!entities_.enabled() || !rules_ || planet_) return;
@@ -157,15 +176,7 @@ void ClientFx::presentEntityEffects(Simulation& sim, const game::GameScene& scen
     entities_.beginFrame(dt);
     for(const auto& o:scene.objects) {
         if(!o.entity.valid() || !o.visible || o.blip || o.type>=types.size()) continue;
-        const auto& type=types[o.type];
-        std::string weapon;
-        if(o.isProjectile && o.firerType<types.size() && o.shotWeapon>=0 &&
-           size_t(o.shotWeapon)<types[o.firerType].weapons.size())
-            weapon=types[o.firerType].weapons[size_t(o.shotWeapon)].id;
-        std::vector<std::string> selectors{"*",o.isProjectile?"projectile":type.structure?"structure":"unit",
-                                           "type:"+type.id,"player:"+std::to_string(o.owner)};
-        if(!weapon.empty()) selectors.push_back("weapon:"+weapon);
-        const int rule=entities_.rule(selectors);
+        const int rule=entityRule(o);
         fx::SpectraFxEntityEffects::Pose pose{o.pos,o.facing};
         entities_.entity(o.entity.packed(),rule,pose,o.isProjectile||o.hp>0,o.isProjectile?-1.0f:o.hp);
     }
