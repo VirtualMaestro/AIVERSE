@@ -2385,6 +2385,16 @@
       ],
       "roadmap": [
         {
+          "id": "client-fx-rule-memo",
+          "status": "in-progress",
+          "date": "2026-12-18",
+          "target": "5.0.0",
+          "title": "Клиент определяет правило эффектов один раз на вид объекта, а не для каждого объекта в каждом кадре",
+          "titleEn": "The client resolves entity effect rules once per object kind, not per object per frame",
+          "text": "Клиент определяет правило эффектов один раз на вид объекта, а не для каждого объекта в каждом кадре.",
+          "textEn": "For every presented object the client built the selector strings and looked up the effect rule again in each frame. It now remembers the rule per object type, owner and weapon. On a Lenovo Tab M10 a skirmish frame goes from 17.37 to 16.98 ms."
+        },
+        {
           "status": "done",
           "date": "2026-10-28",
           "title": "Начало работы над системой эффектов",
