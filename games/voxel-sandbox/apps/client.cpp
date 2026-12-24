@@ -151,7 +151,7 @@ int voxelClientMain(int argc,char** argv){
         }else{auto conn=net::connectTo(connect);if(!conn)throw std::runtime_error("invalid server address");app.client=std::make_unique<voxelgame::Client>(app.rules,app.map,std::move(conn));}
         platform::AppConfig cfg;cfg.title=data.manifest.getStr("name","AIVERSE Blocks");cfg.width=1280;cfg.height=720;
         // The shared loading screen (game.json "splash"; apps/client/HostBoot.h) shows while the app loads.
-        client::useEngineAssets(engineRoot);
+        client::useEngineAssets(engineRoot,platform::hostExecutablePath(argv[0]));
         platform::AppCallbacks cb;client::HostBoot boot;boot.install(cb,app,data.manifest["splash"],project);
         return platform::run(cfg,cb);
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}

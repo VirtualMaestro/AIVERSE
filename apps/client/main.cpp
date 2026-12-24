@@ -82,7 +82,7 @@ int aiverseMain(int argc, char** argv) {
         if (error) { std::fprintf(stderr, "Could not select the project content directory\n"); return 1; }
     }
 #if defined(AIVERSE_SOURCE_DIR)
-    useEngineAssets(platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv[0]));   // the engine's loading screen art in dev runs on a project folder
+    useEngineAssets(platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv[0]), platform::hostExecutablePath(argv[0]));   // the engine's loading screen art in dev runs on a project folder
 #endif
     static GameClient client;
     static ClientBoot boot;   // splash / loading screen (ClientSplash.h)

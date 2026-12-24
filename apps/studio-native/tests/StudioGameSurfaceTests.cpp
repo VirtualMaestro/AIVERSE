@@ -1,10 +1,11 @@
 // Play / Stop / Play of the in-process game. Studio stops outside a GPU frame, so the stopped client gets no
 // completion fence; it must still be released before the next client starts (each GameClient owns RmlUi,
 // a process-wide singleton) instead of living on until Studio closes. No GPU or game assets needed.
-#include "apps/client/HostBoot.h"
 #include "apps/studio-native/StudioGameSurface.h"
 #include "apps/studio-native/StudioMarkupDraft.h"
 #include "tests/TestCheck.h"
+#include "apps/client/HostBoot.h"
+#include "engine/platform/EngineDir.h"
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -120,9 +121,9 @@ int aiverseMain(int, char**) {
     fs::remove_all(root);
     AIVERSE_TEST_CHECK(error.find("engine/lang/en.json") != std::string::npos);
     // The standalone player finds the engine files in its own package when there is no engine folder around it.
-    const fs::path packaged = aiverse::platform::hostExecutablePath(nullptr).parent_path() / "content/engine";
+    const fs::path player = aiverse::platform::hostExecutablePath(nullptr), packaged = player.parent_path() / "content/engine";
     fs::create_directories(packaged / "branding");
-    aiverse::client::useEngineAssets("");
+    aiverse::client::useEngineAssets("", player);
     AIVERSE_TEST_CHECK(fs::equivalent(aiverse::platform::engineAssetsDir(), packaged));
     return 0;
 }

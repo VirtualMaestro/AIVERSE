@@ -1583,7 +1583,7 @@ int actorClientMain(int argc,char** argv) {
         }
         platform::AppConfig cfg;cfg.title="AIVERSE FPS";cfg.width=1280;cfg.height=720;
         // The shared loading screen (game.json "splash"; apps/client/HostBoot.h) shows while the app loads.
-        client::useEngineAssets(engineRoot);
+        client::useEngineAssets(engineRoot,platform::hostExecutablePath(argv[0]));
         platform::AppCallbacks cb;client::HostBoot boot;boot.install(cb,app,data.manifest["splash"],project);
         return platform::run(cfg,cb);
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
