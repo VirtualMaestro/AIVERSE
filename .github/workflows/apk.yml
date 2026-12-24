@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [d041688cf19241aedfb72ba2819cea1e925d891b, 990fcdb136b760c796edf5043f5bf6f4dcd7f335]
+        sha: [5d1363e5c6654f7dc761acc6ce276b6549c36566]
+        abi: [arm64-v8a, armeabi-v7a]
     steps:
       - uses: actions/checkout@v5
         with: { ref: "${{ matrix.sha }}", path: tool }
@@ -54,16 +55,16 @@ jobs:
       - name: APK
         run: |
           export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973
-          python3 - "$AIVERSE_TEMPLATES_DIR/starfall/game.json" <<'J'
+          python3 - "$AIVERSE_TEMPLATES_DIR/skirmish/game.json" <<'J'
           import re, sys   # game.json has comments: insert the setting as text
           s = open(sys.argv[1], encoding='utf8').read(); assert '"packaging"' not in s
-          s, n = re.subn(r'(?m)^\{', '{ "packaging": {"targets": {"android": {"abis": ["arm64-v8a"]}}},', s, count=1); assert n == 1
+          s, n = re.subn(r'(?m)^\{', '{ "packaging": {"targets": {"android": {"abis": ["${{ matrix.abi }}"]}}},', s, count=1); assert n == 1
           open(sys.argv[1], 'w', encoding='utf8').write(s)
           J
-          for t in 1 2 3; do host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/starfall" --engine "$PWD/engine" --target android --config Release --jobs 4 --out "$PWD/out" && break; grep -q . out/android/*.apk 2>/dev/null && break; sleep 60; done   # Gradle downloads fail at times
+          for t in 1 2 3; do host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --engine "$PWD/engine" --target android --config Release --jobs 4 --out "$PWD/out" && break; grep -q . out/android/*.apk 2>/dev/null && break; sleep 60; done   # Gradle downloads fail at times
           ls -l out/android
-          mkdir sym; so=$(find out -path '*merged_native_libs*' -name '*.so' | grep arm64 | xargs ls -S | head -1); ls -l $so; cp $so sym/
+          mkdir sym; so=$(find out -path '*merged_native_libs*' -name '*.so' | grep ${{ matrix.abi }} | xargs ls -S | head -1); ls -l $so; cp $so sym/
       - uses: actions/upload-artifact@v6
-        with: { name: "starfall-${{ matrix.sha }}", path: out/android/*.apk, if-no-files-found: error }
+        with: { name: "order-${{ matrix.abi }}", path: out/android/*.apk, if-no-files-found: error }
       - uses: actions/upload-artifact@v6
-        with: { name: "starfall-sym-${{ matrix.sha }}", path: sym/*.so, if-no-files-found: error }
+        with: { name: "order-sym-${{ matrix.abi }}", path: sym/*.so, if-no-files-found: error }
