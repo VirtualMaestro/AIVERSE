@@ -3,7 +3,6 @@
 //   AiverseGame [--project DIR] [--listen | --connect udp://host:27200]
 // Controls: mouse look (click to capture), WASD, Space jump / swim, Shift sprint, Ctrl sneak, LMB dig / hit,
 // RMB place, 1-9 or wheel pick a hotbar slot, F3 debug, Esc release the mouse.
-#include "engine/platform/TemplatesDir.h"
 #include "games/voxel-sandbox/native/VoxelSession.h"
 #include "games/voxel-sandbox/native/Project.h"
 #include "games/voxel-sandbox/native/view/VoxelView.h"
@@ -135,10 +134,9 @@ struct App{
 int voxelClientMain(int argc,char** argv){
     try{
         App app;auto engineRoot=platform::resolveEngineDir(AIVERSE_SOURCE_DIR,argv[0]);
-        std::string project=aiverse::platform::templatesDir(engineRoot)+"/voxel_sandbox",connect;
-        for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--project"&&i+1<argc)project=argv[++i];else if(a=="--connect"&&i+1<argc)connect=argv[++i];else if(a=="--listen")app.listen=true;
+        std::string project=platform::contentRoot(),connect;   // an exported game; --project otherwise
+        for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--project"&&i+1<argc)project=std::filesystem::absolute(argv[++i]).string();else if(a=="--connect"&&i+1<argc)connect=argv[++i];else if(a=="--listen")app.listen=true;
             else throw std::runtime_error("usage: AiverseGame [--project DIR] [--listen | --connect udp://host:27200]");}
-        project=std::filesystem::absolute(project).string();
         if(app.listen&&!connect.empty())throw std::runtime_error("choose --listen or --connect");
         auto data=voxelgame::readProject([&](const auto& file,auto& text){return platform::readContentFile(project+"/"+file,text);});
         app.rules=data.rules;app.map=data.map;app.content=voxelgame::readContent(app.rules);

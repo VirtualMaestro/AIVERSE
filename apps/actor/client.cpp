@@ -1,4 +1,3 @@
-#include "engine/platform/TemplatesDir.h"
 #include <aiverselib/net/Admission.h>
 #include "engine/game/GameCore.h"
 #include "engine/net/authority/Session.h"
@@ -1541,8 +1540,8 @@ int actorClientMain(int argc,char** argv) {
         size_t mapIndex=0;
         std::string sessionTokenFile,standby,worldId;
         uint32_t silenceMs=3000;
-        std::string project=aiverse::platform::templatesDir(engineRoot)+"/fps_training",connect;
-        for(int i=1;i<argc;++i){std::string arg=argv[i];if(arg=="--project"&&i+1<argc)project=argv[++i];else if(arg=="--connect"&&i+1<argc)connect=argv[++i];else if(arg=="--standby"&&i+1<argc)standby=argv[++i];
+        std::string project=platform::contentRoot(),connect;   // an exported game; --project otherwise
+        for(int i=1;i<argc;++i){std::string arg=argv[i];if(arg=="--project"&&i+1<argc)project=std::filesystem::absolute(argv[++i]).string();else if(arg=="--connect"&&i+1<argc)connect=argv[++i];else if(arg=="--standby"&&i+1<argc)standby=argv[++i];
             else if(arg=="--world-id"&&i+1<argc)worldId=argv[++i];
             else if(arg=="--failover-ms"&&i+1<argc){
                 std::string n=argv[++i];
@@ -1550,7 +1549,6 @@ int actorClientMain(int argc,char** argv) {
                     throw std::runtime_error("invalid failover timeout");
                 silenceMs=uint32_t(std::stoul(n));
             }else if(arg=="--map-index"&&i+1<argc){const std::string index=argv[++i];if(index.empty()||index.find_first_not_of("0123456789")!=std::string::npos)throw std::runtime_error("Invalid map index");mapIndex=std::stoull(index);}else if(arg=="--session-token-file"&&i+1<argc)sessionTokenFile=argv[++i];else if(arg=="--listen")app.listen=true;else throw std::runtime_error("usage: AiverseGame --project DIR [--map-index N] [--connect udp://host:27100 | --listen] [--session-token-file FILE] [--standby ADDRESS --world-id UUID [--failover-ms 500..60000]]");}
-        project=std::filesystem::absolute(project).string();
         if(standby.empty()!=worldId.empty()||(!standby.empty()&&(connect.empty()||connect==standby))||
            (standby.empty()&&silenceMs!=3000))throw std::runtime_error("failover requires distinct --connect and --standby with --world-id");
         if(!sessionTokenFile.empty()&&(app.listen||connect.empty()))throw std::runtime_error("session token requires --connect");
