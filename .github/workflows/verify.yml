@@ -153,8 +153,8 @@ jobs:
       - name: Tests
         env:
           # leaks off: the night pass looks for memory errors, UB and races, not shutdown leaks
-          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:detect_stack_use_after_return=1
-          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:detect_stack_use_after_return=1:log_path=/tmp/san-report
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1:log_path=/tmp/san-report
           TSAN_OPTIONS: second_deadlock_stack=1:history_size=4
         run: |
           # TSan: the software GPU drivers (lavapipe, Mesa gallium) race inside their own threads (night 2026-12-08/09:
@@ -186,6 +186,9 @@ jobs:
       - name: Bot matches
         if: inputs.bots
         run: .github/scripts/headless-checksums.sh build/linux-release/aiverse_headless checksums-linux-${{ matrix.arch }}-${{ matrix.cc }}.txt
+      - name: Sanitizer reports of child processes
+        if: always()
+        run: for f in /tmp/san-report*; do [ -f "$f" ] && { echo "== $f"; head -150 "$f"; }; done; true
       - name: ccache stats
         if: always()
         run: ccache -s
