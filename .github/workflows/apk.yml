@@ -55,9 +55,10 @@ jobs:
         run: |
           export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973
           python3 - "$AIVERSE_TEMPLATES_DIR/skirmish/game.json" <<'J'
-          import json, sys
-          g = json.load(open(sys.argv[1])); t = g.setdefault('packaging', {}).setdefault('targets', {}).setdefault('android', {})
-          t['abis'] = ['armeabi-v7a']; json.dump(g, open(sys.argv[1], 'w'), indent=2)
+          import re, sys   # game.json has comments: insert the setting as text
+          s = open(sys.argv[1], encoding='utf8').read(); assert '"packaging"' not in s
+          s, n = re.subn(r'(?m)^\{', '{ "packaging": {"targets": {"android": {"abis": ["armeabi-v7a"]}}},', s, count=1); assert n == 1
+          open(sys.argv[1], 'w', encoding='utf8').write(s)
           J
           for t in 1 2 3; do host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --engine "$PWD/engine" --target android --config Release --jobs 4 --out "$PWD/out" && break; grep -q . out/android/*.apk 2>/dev/null && break; sleep 60; done   # Gradle downloads fail at times
           ls -l out/android
