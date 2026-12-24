@@ -415,10 +415,10 @@ struct App {
             roads.init(device,rules["roadTypes"],[this](const std::string& path,std::string& text){return platform::readContentFile(projectRoot+"/"+path,text);});
             roads.setMap(map);hasRoads=true;
         }
-        gui.init(device,"engine/assets/fonts/ui.ttf",17);
+        gui.init(device,"engine/fonts/ui.ttf",17);
         render::MeshBuilder builder;builder.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=builder.upload(device);
         loadAnimatedCharacter(device);
-        lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/assets/lang"});
+        lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/lang"});
         Simulation sim({1,config.tickRate,0},std::make_unique<game::GameCore>());sim.setup(rules,map);
         geometry=actor::host(sim).collision();
         rotatedBoxes.clear();
@@ -429,7 +429,7 @@ struct App {
         if(const char* mode=std::getenv("AIVERSE_AUDIO")){ac.openDevice=std::string(mode)!="off";ac.nullBackend=std::string(mode)=="null";}
         if(const char* wav=std::getenv("AIVERSE_AUDIO_CAPTURE"))ac.capturePath=wav;
         audio.init(ac);std::string bank,error;
-        if(platform::readContentFile(projectRoot+"/audio.json",bank)||platform::readContentFile("engine/assets/actor_audio.json",bank))if(!audio.loadBank(Json::parse(bank),[](const auto& file,auto& out){return platform::readContentFile(file,out);},&error))std::fprintf(stderr,"FPS audio: %s\n",error.c_str());
+        if(platform::readContentFile(projectRoot+"/audio.json",bank)||platform::readContentFile("engine/actor_audio.json",bank))if(!audio.loadBank(Json::parse(bank),[](const auto& file,auto& out){return platform::readContentFile(file,out);},&error))std::fprintf(stderr,"FPS audio: %s\n",error.c_str());
     }
 
     // Source-owned resource publication; MotionWeave and the presentation
@@ -1551,7 +1551,6 @@ int actorClientMain(int argc,char** argv) {
                 silenceMs=uint32_t(std::stoul(n));
             }else if(arg=="--map-index"&&i+1<argc){const std::string index=argv[++i];if(index.empty()||index.find_first_not_of("0123456789")!=std::string::npos)throw std::runtime_error("Invalid map index");mapIndex=std::stoull(index);}else if(arg=="--session-token-file"&&i+1<argc)sessionTokenFile=argv[++i];else if(arg=="--listen")app.listen=true;else throw std::runtime_error("usage: AiverseGame --project DIR [--map-index N] [--connect udp://host:27100 | --listen] [--session-token-file FILE] [--standby ADDRESS --world-id UUID [--failover-ms 500..60000]]");}
         project=std::filesystem::absolute(project).string();
-        std::filesystem::current_path(engineRoot);
         if(standby.empty()!=worldId.empty()||(!standby.empty()&&(connect.empty()||connect==standby))||
            (standby.empty()&&silenceMs!=3000))throw std::runtime_error("failover requires distinct --connect and --standby with --world-id");
         if(!sessionTokenFile.empty()&&(app.listen||connect.empty()))throw std::runtime_error("session token requires --connect");

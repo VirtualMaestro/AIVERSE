@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <string>
 
+#include "engine/platform/EngineDir.h"
 #include "engine/platform/Platform.h"
 #include "engine/splash/SplashBoot.h"
 
@@ -22,10 +23,18 @@ inline splash::Boot::Mode hostBootMode() {
 
 // Engine assets for "engine/x" content paths when the client runs straight on a project folder.
 // Only a fallback: files under the content root (a package's content/engine) still win.
+// Studio's player package has no engine folder: its copy is content/engine, which --project hides as content root.
 inline void useEngineAssets(const std::string& engineRoot) {
-    std::error_code ec;
-    if (platform::engineAssetsDir().empty() && std::filesystem::is_directory(engineRoot + "/engine/assets/branding", ec))
-        platform::setEngineAssetsDir(engineRoot + "/engine/assets");
+    if (!platform::engineAssetsDir().empty()) return;
+    namespace fs = std::filesystem;
+    const fs::path bin = platform::hostExecutablePath(nullptr).parent_path();
+    for (const fs::path& dir : {fs::path(engineRoot) / "engine/assets", bin / "content/engine",
+                                bin.parent_path() / "Resources/content/engine"}) {   // the last one: a macOS bundle
+        std::error_code ec;
+        if (!fs::is_directory(dir / "branding", ec)) continue;
+        platform::setEngineAssetsDir(dir.string());
+        return;
+    }
 }
 
 // Wires an app with init(dev) / frame(dev, dt) / event(e) / shutdown(dev) into the platform callbacks:

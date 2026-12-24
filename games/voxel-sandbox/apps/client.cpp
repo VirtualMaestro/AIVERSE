@@ -36,9 +36,9 @@ struct App{
     bool breakHeld=false,placeHeld=false,jumpQueued=false,debug=false;int selected=0;double accumulated=0,fpsTime=0;int frames=0,fps=0;
     void init(gfx::Device& device){
         renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);renderer.lighting.tonemap=false;
-        gui.init(device,"engine/assets/fonts/ui.ttf",17);
+        gui.init(device,"engine/fonts/ui.ttf",17);
         render::MeshBuilder b;b.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=b.upload(device);
-        lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/assets/lang"});
+        lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/lang"});
     }
     void releaseInput(){platform::setPointerLock(false);keys.clear();breakHeld=placeHeld=jumpQueued=false;}
     void event(const platform::Event& e){
@@ -138,7 +138,7 @@ int voxelClientMain(int argc,char** argv){
         std::string project=aiverse::platform::templatesDir(engineRoot)+"/voxel_sandbox",connect;
         for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--project"&&i+1<argc)project=argv[++i];else if(a=="--connect"&&i+1<argc)connect=argv[++i];else if(a=="--listen")app.listen=true;
             else throw std::runtime_error("usage: AiverseGame [--project DIR] [--listen | --connect udp://host:27200]");}
-        project=std::filesystem::absolute(project).string();std::filesystem::current_path(engineRoot);
+        project=std::filesystem::absolute(project).string();
         if(app.listen&&!connect.empty())throw std::runtime_error("choose --listen or --connect");
         auto data=voxelgame::readProject([&](const auto& file,auto& text){return platform::readContentFile(project+"/"+file,text);});
         app.rules=data.rules;app.map=data.map;app.content=voxelgame::readContent(app.rules);
