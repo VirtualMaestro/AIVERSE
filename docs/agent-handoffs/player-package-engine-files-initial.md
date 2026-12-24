@@ -27,7 +27,8 @@ Windows 11 x64, MSVC Release:
 
 - `aiversebuild --target windows` for `racing` without the fix: the strategy menu opens with `rules: no types defined`. With the fix the race starts.
 - The same export of `voxel_sandbox` with the fix: the world and the HUD are drawn, the picture looks the same as with `--project`. It was not exported without the fix.
-- Both exported games also ran with the source path in the exe replaced by a folder that does not exist.
+- The same export of `skirmish` with the fix: the menu opens and a match runs with the HUD.
+- The three exported games also ran with the source path in the exe replaced by a folder that does not exist.
 - Player in a Studio package without the engine folder, with the fix: `fps_arena`, `racing`, `voxel_sandbox`, `skirmish` start with texts and HUD. The development build runs the same projects, also with a relative `--project`.
 - `studio_game_surface` fails without the fix and passes with it.
 - Packaged Studio, Play in the Game panel: `fps_arena`, `racing`, `skirmish` pass and show the texts. This run was made before the content root commit.
@@ -36,7 +37,7 @@ Linux x64 gcc: `aiverse_client` builds, `aiverse_hosted_view_tests` passes with 
 
 ## Not run
 
-macOS, an export of a strategy project with this change, protected builds, the full test suite with this change, the Mac quick gate.
+macOS, protected builds, the full test suite with this change, the Mac quick gate.
 
 ## Next step
 
