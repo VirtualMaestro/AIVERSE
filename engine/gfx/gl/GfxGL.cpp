@@ -1500,7 +1500,7 @@ public:
         const uint64_t key = programKey(s, hdr);
         if (auto it = jobsBySource_.find(key); it != jobsBySource_.end())
             if (auto j = it->second.lock(); j && j->state.load() != detail::ProgramBuildJob::Claimed) { ++workerStats_.shared; return j; }
-        auto j = buildPool_->submit(s.prelude + hdr + s.vs, s.prelude + hdr + s.fs);
+        auto j = buildPool_->submit(s.prelude + hdr + s.vs, s.prelude + hdr + s.fs, buildPool_->mode ? key : 0);
         jobsBySource_[key] = j;
         if (jobsBySource_.size() > 512)
             for (auto it = jobsBySource_.begin(); it != jobsBySource_.end();) it = it->second.expired() ? jobsBySource_.erase(it) : std::next(it);
@@ -1518,6 +1518,7 @@ public:
         EGLConfig cfg = nullptr; EGLint n = 0;
         if (!eglChooseConfig(dpy, cfgAttrs, &cfg, 1, &n) || n == 0) return;
         auto pool = std::make_unique<detail::ProgramBuildPool>();
+        if (const char* e = std::getenv("AIVERSE_GL_POOL_EXP")) pool->mode = std::atoi(e);
         struct Worker { EGLContext ctx = EGL_NO_CONTEXT; EGLSurface surf = EGL_NO_SURFACE; };
         static thread_local Worker worker;
         const std::string prelude = info_.backend == Backend::GL33 ? kGlCoreShaderPrelude : kGlesShaderPrelude;
@@ -1535,7 +1536,7 @@ public:
                 }
                 return true;
             },
-            [prelude](detail::ProgramBuildJob& j) {
+            [prelude, dir = programCache_.dir](detail::ProgramBuildJob& j) {
                 const auto t0 = std::chrono::steady_clock::now();
                 auto compile = [&](GLenum type, const std::string& body) {
                     const std::string src = prelude + body;
@@ -1560,6 +1561,8 @@ public:
                     j.binary.resize(size_t(std::max<GLsizei>(got, 0)));
                     j.format = format;
                     j.ok = got > 0;
+                    // Here and not when it is adopted: also for a program this session does not draw with.
+                    if (j.ok && j.key) j.stored = writeProgramFile(dir, j.key, j.format, j.binary.data(), j.binary.size());
                 }
                 glDeleteShader(vs); glDeleteShader(fs); glDeleteProgram(prog);
                 glFinish();
@@ -1578,10 +1581,7 @@ public:
         }
     }
     // Deferred builds start on a worker as soon as the shader exists, unless its binary is cached.
-    // EXPERIMENT AIVERSE_GL_POOL_EXP: 0 as before, 3 bound programs first, 4 no prefetch
-    int poolExp_ = [] { const char* e = std::getenv("AIVERSE_GL_POOL_EXP"); return e ? std::atoi(e) : 0; }();
     void prefetchBuild(GLShader& s) {
-        if (poolExp_ == 4) return;
         if (!buildPool_ || !deferredBuild_ || s.requireLinked || s.job || s.state != GLShaderState::Source) return;
         const std::string hdr = colorShaderPrefix(false, s.linear);
         if (!programCache_.dir.empty()) {
@@ -1609,14 +1609,16 @@ public:
         if (!ok) { glDeleteProgram(p); return false; }
         s.program = p;
         s.fromWorker = true;
-        if (s.cacheKey) writeCachedProgram(s.cacheKey, j->format, j->binary.data(), j->binary.size());
+        if (j->stored) { j->stored = false; ++programCache_.stored; }
+        else if (s.cacheKey && !j->key) writeCachedProgram(s.cacheKey, j->format, j->binary.data(), j->binary.size());
         return true;
     }
-    std::string programCachePath(uint64_t key) const {
+    static std::string programCachePath(const std::string& dir, uint64_t key) {
         char name[32];
         std::snprintf(name, sizeof name, "%016llx.glp", static_cast<unsigned long long>(key));
-        return programCache_.dir + "/" + name;
+        return dir + "/" + name;
     }
+    std::string programCachePath(uint64_t key) const { return programCachePath(programCache_.dir, key); }
     bool loadCachedProgram(GLShader& s) {
         std::ifstream f(programCachePath(s.cacheKey), std::ios::binary);
         if (!f) { ++programCache_.missing; return false; }
@@ -1652,16 +1654,19 @@ public:
         writeCachedProgram(s.cacheKey, format, bin.data(), size_t(got));
     }
     void writeCachedProgram(uint64_t key, uint32_t format, const char* data, size_t size) {
-        if (programCache_.dir.empty() || !size) return;
-        const std::string path = programCachePath(key), tmp = path + ".tmp";
+        if (writeProgramFile(programCache_.dir, key, format, data, size)) ++programCache_.stored;
+    }
+    static bool writeProgramFile(const std::string& dir, uint64_t key, uint32_t format, const char* data, size_t size) {   // any thread
+        if (dir.empty() || !size) return false;
+        const std::string path = programCachePath(dir, key), tmp = path + ".tmp";
         {
             std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-            if (!f) return;   // no cache directory: stay silent, compile next time too
+            if (!f) return false;   // no cache directory: stay silent, compile next time too
             f.write(reinterpret_cast<const char*>(&format), sizeof format);
             f.write(data, std::streamsize(size));
-            if (!f) { f.close(); std::remove(tmp.c_str()); return; }
+            if (!f) { f.close(); std::remove(tmp.c_str()); return false; }
         }
-        if (std::rename(tmp.c_str(), path.c_str()) == 0) ++programCache_.stored;
+        return std::rename(tmp.c_str(), path.c_str()) == 0;
     }
     // One line per frame that built programs: how many came from source and from the cache, and how long.
     void logProgramBuilds() {
@@ -1689,6 +1694,7 @@ public:
         // On a worker: the program stays 0 until finishBuild adopts the worker's binary.
         if (background && buildPool_ && deferredBuild_ && !s.requireLinked && !passRequiresLinked_) {
             if (!s.job) s.job = submitBuild(s, hdr);
+            if (buildPool_->mode) buildPool_->want(s.job);
             s.state = GLShaderState::Linking;
             return;
         }
@@ -1821,12 +1827,7 @@ public:
         // ready, and the programs first used in one frame build at the same time instead of one after another.
         // Never for requireLinkedProgram shaders or inside a requireLinkedPrograms pass (PendingProgramBind.h).
         if (bindMaySkipPendingProgram({deferredBuild_, parallelCompile_, blockingBinds_, s->requireLinked,
-                                       passRequiresLinked_}) && buildPending(*s)) {
-#if defined(__ANDROID__)
-            if (poolExp_ == 3 && !s->skippedBinds && s->job) buildPool_->prioritize(s->job);
-#endif
-            ++s->skippedBinds; return 0;
-        }
+                                       passRequiresLinked_}) && buildPending(*s)) { ++s->skippedBinds; return 0; }
         if (!finishBuild(*s)) return 0; // finishBuild printed the info log once
         return s->program;
     }
@@ -2199,6 +2200,7 @@ public:
         activateWindow();
         completeFrame();
 #if defined(__ANDROID__)
+        if (buildPool_) buildPool_->frame();
         logProgramBuilds();
 #endif
 #if defined(_WIN32)

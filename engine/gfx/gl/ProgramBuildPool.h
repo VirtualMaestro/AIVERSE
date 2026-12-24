@@ -9,8 +9,14 @@
 // The pool knows nothing of GL: ThreadInit / ThreadExit make and release a worker's context and
 // Work builds one job. A job the device thread needs before a worker took it is claimed by the
 // device thread (claim()), which builds it itself instead of waiting behind the queue.
+//
+// Jobs are submitted ahead of use, for every shader a loading scene creates. The ones the device thread
+// draws with (want()) go first, the smallest first. One that nobody wanted within kAheadFrames frames is
+// probably not used by this scene: it waits until somebody wants it. Building it anyway is not free: the
+// PowerVR driver compiles every new program a second time on a thread of its own (3-5 s per model program).
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -29,6 +35,9 @@ struct ProgramBuildJob {
     std::string vs, fs;            // complete sources, as glShaderSource gets them
     std::vector<char> binary;      // glGetProgramBinary of the linked program (empty on failure)
     uint32_t format = 0;           // its binary format
+    uint64_t key = 0;              // program cache key
+    uint32_t frame = 0;            // pool frame at submit
+    bool stored = false;           // the worker wrote the binary to the program cache
     bool ok = false;               // linked and the binary was read
     double ms = 0;                 // compile + link + read on the worker
     bool counted = false;          // device thread only: counted in its statistics
@@ -71,10 +80,13 @@ public:
     }
     int threads() const { return live_; }
 
-    std::shared_ptr<ProgramBuildJob> submit(std::string vs, std::string fs) {
+    static constexpr uint32_t kAheadFrames = 30;
+    std::shared_ptr<ProgramBuildJob> submit(std::string vs, std::string fs, uint64_t key = 0) {
         auto j = std::make_shared<ProgramBuildJob>();
         j->vs = std::move(vs);
         j->fs = std::move(fs);
+        j->key = key;
+        j->frame = frame_.load(std::memory_order_relaxed);
         {
             std::lock_guard<std::mutex> l(m_);
             queue_.push_back(j);
@@ -82,16 +94,21 @@ public:
         cv_.notify_one();
         return j;
     }
+    // The device thread wants to draw with the job's program.
+    void want(const std::shared_ptr<ProgramBuildJob>& j) {
+        if (j->state.load(std::memory_order_acquire) != ProgramBuildJob::Queued) return;
+        {
+            std::lock_guard<std::mutex> l(m_);
+            wanted_.push_back(j);   // its entry in queue_, if still there, is skipped: the state is no longer Queued
+        }
+        cv_.notify_one();
+    }
+    void frame() { frame_.fetch_add(1, std::memory_order_relaxed); }   // device thread, once per frame
     // The device thread needs the job now. True: it was still queued and is now the caller's to build
     // (the workers skip it). False: a worker has it; wait() for it.
     static bool claim(ProgramBuildJob& j) {
         int expected = ProgramBuildJob::Queued;
         return j.state.compare_exchange_strong(expected, ProgramBuildJob::Claimed, std::memory_order_acq_rel);
-    }
-    // The device thread wants to draw with this job's program: build it before the ones nobody asked for yet.
-    void prioritize(std::shared_ptr<ProgramBuildJob> j) {
-        std::lock_guard<std::mutex> l(m_);
-        if (j->state.load() == ProgramBuildJob::Queued) urgent_.push_back(std::move(j));   // its entry in queue_ is skipped later
     }
     void wait(ProgramBuildJob& j) {
         std::unique_lock<std::mutex> l(m_);
@@ -108,7 +125,7 @@ public:
             if (t.joinable()) t.join();
         workers_.clear();
         queue_.clear();
-        urgent_.clear();
+        wanted_.clear();
         live_ = 0;
     }
 
@@ -118,11 +135,17 @@ private:
             std::shared_ptr<ProgramBuildJob> j;
             {
                 std::unique_lock<std::mutex> l(m_);
-                cv_.wait(l, [&] { return stopping_ || !queue_.empty() || !urgent_.empty(); });
+                cv_.wait(l, [&] { return stopping_ || !queue_.empty() || !wanted_.empty(); });
                 if (stopping_) return;
-                auto& q = urgent_.empty() ? queue_ : urgent_;
-                j = std::move(q.front());
-                q.pop_front();
+                if (!wanted_.empty()) {
+                    auto it = mode == 6 ? wanted_.begin() : std::min_element(wanted_.begin(), wanted_.end(), [](auto& a, auto& b) { return a->fs.size() < b->fs.size(); });
+                    j = std::move(*it);
+                    wanted_.erase(it);
+                } else {
+                    j = std::move(queue_.front());
+                    queue_.pop_front();
+                    if (mode && frame_.load(std::memory_order_relaxed) - j->frame > kAheadFrames) continue;
+                }
             }
             int expected = ProgramBuildJob::Queued;
             if (!j->state.compare_exchange_strong(expected, ProgramBuildJob::Running, std::memory_order_acq_rel))
@@ -138,7 +161,11 @@ private:
 
     Work work_;
     std::vector<std::thread> workers_;
-    std::deque<std::shared_ptr<ProgramBuildJob>> queue_, urgent_;
+    std::deque<std::shared_ptr<ProgramBuildJob>> queue_, wanted_;
+    std::atomic<uint32_t> frame_{0};
+public:
+    int mode = 0;   // EXPERIMENT: 0 as before, 5 all, 6 wanted in bind order
+private:
     std::mutex m_;
     std::condition_variable cv_, doneCv_;
     bool stopping_ = false;
