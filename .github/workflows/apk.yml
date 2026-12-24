@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [cacaf83df685ad02fb3f27d6c7c61906a3ca9d6a]
+        sha: [43dfba07bb6c80709ed0232b133677dc9cbd71d4]
     steps:
       - uses: actions/checkout@v5
         with: { ref: "${{ matrix.sha }}", path: tool }
