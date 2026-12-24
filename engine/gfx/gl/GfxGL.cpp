@@ -1521,35 +1521,22 @@ public:
         struct Worker { EGLContext ctx = EGL_NO_CONTEXT; EGLSurface surf = EGL_NO_SURFACE; };
         static thread_local Worker worker;
         const std::string prelude = info_.backend == Backend::GL33 ? kGlCoreShaderPrelude : kGlesShaderPrelude;
-        // EXPERIMENT: AIVERSE_GL_POOL_EXP 0 keep the idle context current, 1 make it not current, 2 destroy it
-        const char* e = std::getenv("AIVERSE_GL_POOL_EXP");
-        const int mode = e ? std::atoi(e) : 0;
-        auto open = [dpy, cfg] {
-            if (worker.ctx != EGL_NO_CONTEXT) return eglMakeCurrent(dpy, worker.surf, worker.surf, worker.ctx) == EGL_TRUE;
-            const EGLint ctxAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-            const EGLint surfAttrs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
-            worker.ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, ctxAttrs);
-            if (worker.ctx == EGL_NO_CONTEXT) return false;
-            worker.surf = eglCreatePbufferSurface(dpy, cfg, surfAttrs);
-            if (worker.surf == EGL_NO_SURFACE || !eglMakeCurrent(dpy, worker.surf, worker.surf, worker.ctx)) {
-                if (worker.surf != EGL_NO_SURFACE) eglDestroySurface(dpy, worker.surf);
-                eglDestroyContext(dpy, worker.ctx);
-                worker = {};
-                return false;
-            }
-            return true;
-        };
-        auto close = [dpy] {
-            if (worker.ctx == EGL_NO_CONTEXT) return;
-            eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-            eglDestroySurface(dpy, worker.surf);
-            eglDestroyContext(dpy, worker.ctx);
-            worker = {};
-        };
-        const int live = pool->start(threads, open,
-            [prelude, open, mode](detail::ProgramBuildJob& j) {
+        const int live = pool->start(threads,
+            [dpy, cfg] {
+                const EGLint ctxAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+                const EGLint surfAttrs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+                worker.ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, ctxAttrs);
+                if (worker.ctx == EGL_NO_CONTEXT) return false;
+                worker.surf = eglCreatePbufferSurface(dpy, cfg, surfAttrs);
+                if (worker.surf == EGL_NO_SURFACE || !eglMakeCurrent(dpy, worker.surf, worker.surf, worker.ctx)) {
+                    if (worker.surf != EGL_NO_SURFACE) eglDestroySurface(dpy, worker.surf);
+                    eglDestroyContext(dpy, worker.ctx);
+                    return false;
+                }
+                return true;
+            },
+            [prelude](detail::ProgramBuildJob& j) {
                 const auto t0 = std::chrono::steady_clock::now();
-                if (mode && !open()) return;   // j.ok stays false: the device thread builds the program
                 auto compile = [&](GLenum type, const std::string& body) {
                     const std::string src = prelude + body;
                     const char* p = src.c_str();
@@ -1577,11 +1564,13 @@ public:
                 glDeleteShader(vs); glDeleteShader(fs); glDeleteProgram(prog);
                 glFinish();
                 j.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                static std::atomic<int> n{0};
+                std::printf("[gfx] pool job %d: %.0f ms, fs %zu bytes\n", ++n, j.ms, j.fs.size());
             },
-            close,
-            [dpy, close, mode] {
-                if (mode == 1) eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-                if (mode == 2) close();
+            [dpy] {
+                eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                eglDestroySurface(dpy, worker.surf);
+                eglDestroyContext(dpy, worker.ctx);
             });
         if (live > 0) {
             buildPool_ = std::move(pool);
@@ -1589,7 +1578,10 @@ public:
         }
     }
     // Deferred builds start on a worker as soon as the shader exists, unless its binary is cached.
+    // EXPERIMENT AIVERSE_GL_POOL_EXP: 0 as before, 3 bound programs first, 4 no prefetch
+    int poolExp_ = [] { const char* e = std::getenv("AIVERSE_GL_POOL_EXP"); return e ? std::atoi(e) : 0; }();
     void prefetchBuild(GLShader& s) {
+        if (poolExp_ == 4) return;
         if (!buildPool_ || !deferredBuild_ || s.requireLinked || s.job || s.state != GLShaderState::Source) return;
         const std::string hdr = colorShaderPrefix(false, s.linear);
         if (!programCache_.dir.empty()) {
@@ -1829,7 +1821,12 @@ public:
         // ready, and the programs first used in one frame build at the same time instead of one after another.
         // Never for requireLinkedProgram shaders or inside a requireLinkedPrograms pass (PendingProgramBind.h).
         if (bindMaySkipPendingProgram({deferredBuild_, parallelCompile_, blockingBinds_, s->requireLinked,
-                                       passRequiresLinked_}) && buildPending(*s)) { ++s->skippedBinds; return 0; }
+                                       passRequiresLinked_}) && buildPending(*s)) {
+#if defined(__ANDROID__)
+            if (poolExp_ == 3 && !s->skippedBinds && s->job) buildPool_->prioritize(s->job);
+#endif
+            ++s->skippedBinds; return 0;
+        }
         if (!finishBuild(*s)) return 0; // finishBuild printed the info log once
         return s->program;
     }

@@ -49,9 +49,8 @@ public:
 
     // Starts `threads` workers. Returns how many have a context (0: the pool is not usable and the
     // caller builds everything itself). Waits for the workers' init so the answer is known.
-    int start(int threads, ThreadInit init, Work work, ThreadExit exit = {}, ThreadExit idle = {}) {
+    int start(int threads, ThreadInit init, Work work, ThreadExit exit = {}) {
         work_ = std::move(work);
-        idle_ = std::move(idle);
         std::atomic<int> ready{0}, answered{0};
         for (int i = 0; i < threads; ++i)
             workers_.emplace_back([this, init, exit, &ready, &answered] {
@@ -89,6 +88,11 @@ public:
         int expected = ProgramBuildJob::Queued;
         return j.state.compare_exchange_strong(expected, ProgramBuildJob::Claimed, std::memory_order_acq_rel);
     }
+    // The device thread wants to draw with this job's program: build it before the ones nobody asked for yet.
+    void prioritize(std::shared_ptr<ProgramBuildJob> j) {
+        std::lock_guard<std::mutex> l(m_);
+        if (j->state.load() == ProgramBuildJob::Queued) urgent_.push_back(std::move(j));   // its entry in queue_ is skipped later
+    }
     void wait(ProgramBuildJob& j) {
         std::unique_lock<std::mutex> l(m_);
         doneCv_.wait(l, [&] { return j.done(); });
@@ -104,6 +108,7 @@ public:
             if (t.joinable()) t.join();
         workers_.clear();
         queue_.clear();
+        urgent_.clear();
         live_ = 0;
     }
 
@@ -111,17 +116,13 @@ private:
     void run() {
         for (;;) {
             std::shared_ptr<ProgramBuildJob> j;
-            if (idle_) {
-                bool empty;
-                { std::lock_guard<std::mutex> l(m_); empty = queue_.empty() && !stopping_; }
-                if (empty) idle_();
-            }
             {
                 std::unique_lock<std::mutex> l(m_);
-                cv_.wait(l, [&] { return stopping_ || !queue_.empty(); });
+                cv_.wait(l, [&] { return stopping_ || !queue_.empty() || !urgent_.empty(); });
                 if (stopping_) return;
-                j = std::move(queue_.front());
-                queue_.pop_front();
+                auto& q = urgent_.empty() ? queue_ : urgent_;
+                j = std::move(q.front());
+                q.pop_front();
             }
             int expected = ProgramBuildJob::Queued;
             if (!j->state.compare_exchange_strong(expected, ProgramBuildJob::Running, std::memory_order_acq_rel))
@@ -136,9 +137,8 @@ private:
     }
 
     Work work_;
-    ThreadExit idle_;   // on the worker, each time it runs out of jobs
     std::vector<std::thread> workers_;
-    std::deque<std::shared_ptr<ProgramBuildJob>> queue_;
+    std::deque<std::shared_ptr<ProgramBuildJob>> queue_, urgent_;
     std::mutex m_;
     std::condition_variable cv_, doneCv_;
     bool stopping_ = false;
