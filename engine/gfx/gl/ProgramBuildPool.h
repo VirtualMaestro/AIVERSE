@@ -49,8 +49,9 @@ public:
 
     // Starts `threads` workers. Returns how many have a context (0: the pool is not usable and the
     // caller builds everything itself). Waits for the workers' init so the answer is known.
-    int start(int threads, ThreadInit init, Work work, ThreadExit exit = {}) {
+    int start(int threads, ThreadInit init, Work work, ThreadExit exit = {}, ThreadExit idle = {}) {
         work_ = std::move(work);
+        idle_ = std::move(idle);
         std::atomic<int> ready{0}, answered{0};
         for (int i = 0; i < threads; ++i)
             workers_.emplace_back([this, init, exit, &ready, &answered] {
@@ -110,6 +111,11 @@ private:
     void run() {
         for (;;) {
             std::shared_ptr<ProgramBuildJob> j;
+            if (idle_) {
+                bool empty;
+                { std::lock_guard<std::mutex> l(m_); empty = queue_.empty() && !stopping_; }
+                if (empty) idle_();
+            }
             {
                 std::unique_lock<std::mutex> l(m_);
                 cv_.wait(l, [&] { return stopping_ || !queue_.empty(); });
@@ -130,6 +136,7 @@ private:
     }
 
     Work work_;
+    ThreadExit idle_;   // on the worker, each time it runs out of jobs
     std::vector<std::thread> workers_;
     std::deque<std::shared_ptr<ProgramBuildJob>> queue_;
     std::mutex m_;
