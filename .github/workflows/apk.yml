@@ -1,5 +1,5 @@
 # Release arm64 skirmish APKs of several engine commits, to compare them on a phone.
-# The build tool and the game project are the same for all; only the engine sources differ.
+# Each commit is built with its own build tool, as a user of that version would.
 name: APK
 on:
   push:
@@ -15,10 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha: [7a77580d0e8ab1287fe83b7f2b917d7c16dc2390]
+        sha: [4f8862a36c4deae1bd56efd661e74354c49c662c, d041688cf19241aedfb72ba2819cea1e925d891b]
     steps:
       - uses: actions/checkout@v5
-        with: { ref: "affc2c4b13399ef2a48d1397e686e646b932b2d8", path: tool }
+        with: { ref: "${{ matrix.sha }}", path: tool }
       - uses: actions/checkout@v5
         with: { ref: "${{ matrix.sha }}", path: engine }
       - uses: actions/checkout@v5
